@@ -48,6 +48,10 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Documentation
 
+- Clarify that JSON is the existing portable cursor envelope format, not a
+  requirement for portability or a cross-provider resume mechanism. Distinguish
+  DynamoDB's 15-minute iterator lifetime from sequence-number checkpointing,
+  native record retention and the SDK token-age cap; applications own persistence.
 - Align development Map examples with source-installed module versions and
   application-owned mapping and SDK-owned cursor encoding. Clarify missing point-read payloads
   and result ownership. These documentation corrections do not change runtime

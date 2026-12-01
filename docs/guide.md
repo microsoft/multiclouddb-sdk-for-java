@@ -826,6 +826,15 @@ opaque String; no JSON callback, client configuration, or document mapper is
 needed. Each restored cursor retains only immutable position data, not a mapper
 or client. Application document mapping and Spanner storage encoding are separate.
 
+The portable cursor needs a serialized envelope because it combines provider
+positions (potentially from multiple partitions) with provider/resource binding,
+anchor, issued-at time, retention and codec version. JSON is the existing v1 wire
+format, not a requirement of portability itself; Base64URL encodes that JSON as
+an opaque String. Keeping this format preserves existing persisted tokens.
+"Portable" means a common API across providers, not interchangeable bookmarks:
+a hydrated Cosmos cursor cannot resume a DynamoDB or Spanner feed, nor a different
+resource. JSON library ownership is a separate choice from the wire format.
+
 ```java
 String saved = cursor.toToken();
 ChangeFeedCursor resumed = ChangeFeedCursor.fromToken(saved);
@@ -1747,13 +1756,16 @@ while (true) {
 Encoding and decoding are [SDK-owned](#sdk-owned-cursor-encoding);
 no application JSON configuration is needed.
 
-`ChangeFeedCursor` is engineered so a single `String` is the complete state.
-Persist `cursor.toToken()` after **every successful** batch — typically in the
-same transaction as the downstream side-effect to guarantee at-least-once
-delivery:
+`ChangeFeedCursor` is engineered so a single `String` is the complete cursor state.
+The SDK does not automatically save checkpoints to a database or file. The
+application must persist the token from `page.nextCursor()` after successfully
+processing the page. Coordinate checkpoint storage with downstream side effects;
+if processing succeeds but checkpoint storage fails, events may be replayed,
+so downstream processing should be idempotent. Resume remains subject to expiry
+and retention limits.
 
 ```java
-String token = cursor.toToken();
+String token = page.nextCursor().toToken(); // after processing this page
 saveTokenToDurableStore(workerId, token);
 
 // On restart:
@@ -1768,10 +1780,44 @@ The token carries:
 - The per-partition continuation positions.
 - An issued-at timestamp, refreshed every time the SDK returns a `nextCursor`.
 
-If a restored token's issued-at is more than **24 hours** in the past, the
-SDK throws `CursorExpiredException` client-side without contacting the
-provider — see the [recovery guidance](#recovering-from-an-expired-cursor)
-below.
+By default, a position-bearing token whose issued-at is more than **24 hours**
+in the past fails the SDK's client-side age check; supported extended-retention
+tokens carry their configured age cap. This is not a guarantee that the native
+bookmark or records remain available for that entire period. Encoding a token
+does not refresh its issued-at or extend native retention.
+
+#### DynamoDB: iterator lifetime versus sequence-number checkpoints
+
+These are distinct native states, tracked independently for each shard:
+
+| State | What the SDK puts in the next cursor | How the next read resumes |
+|---|---|---|
+| Live-tip initialization, before observing a record | A resolved shard iterator; an empty page carries the returned next iterator. | Reuses that iterator. Each iterator expires **15 minutes after it is returned by DynamoDB**, not after 15 minutes of inactivity. |
+| A page supplies a record sequence number, with the shard still open | The last observed sequence number. | Requests a fresh iterator using `AFTER_SEQUENCE_NUMBER`. The old iterator's expiry does not prevent this resume. |
+| An empty page after a sequence-number checkpoint | The same sequence number. | Requests another fresh iterator; no switch back to a temporary iterator. |
+
+A saved sequence-number checkpoint can therefore resume after a pause longer
+than 15 minutes, **provided its position is still available within DynamoDB
+Streams' 24-hour record retention and it passes the SDK token-age check**.
+Saving a token, receiving an empty page, or refreshing the SDK's issued-at
+does not renew the age of the checkpointed records.
+This is not a new 24-hour guarantee starting when the application saves the token.
+
+An idle shard may still have only an iterator-based position while another shard
+has a sequence-number checkpoint. One shard observing records does not make all
+positions in a multi-shard cursor durable beyond iterator expiry. Continue polling
+each active shard promptly; a fresh `nextShardIterator` has its own expiry.
+An unhydrated `now()` sentinel is not a checkpoint: restoring it starts at the
+live tip of the subsequent read.
+
+If a saved iterator expires before a sequence-number checkpoint is available,
+the SDK reports `CURSOR_EXPIRED/ITERATOR_EXPIRED`; it does not silently replace
+the position with `LATEST`. Re-bootstrap with `listCursors()` only if accepting
+the skipped interval is appropriate. Trimmed sequence-number positions instead
+report `PROVIDER_TRIMMED`. See the recovery table below.
+
+Native contracts: [GetShardIterator](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_streams_GetShardIterator.html)
+and [GetRecords](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_streams_GetRecords.html).
 
 ### Recovering from an expired cursor
 
@@ -1782,9 +1828,9 @@ be honoured. The reason is exposed in
 
 | `reason` | Cause | Recovery |
 |---|---|---|
-| `TOKEN_AGED_OUT` | The cursor's issued-at is > 24 h old. | Mint a fresh `ChangeFeedCursor.now()` and accept the gap. |
+| `TOKEN_AGED_OUT` | The cursor's issued-at exceeds its age cap (24 h by default, or the supported configured extended-retention window). | Mint a fresh `ChangeFeedCursor.now()` and accept the gap. |
 | `PROVIDER_TRIMMED` | The provider trimmed events the cursor was about to read (Cosmos 410, Dynamo `TrimmedDataAccessException`, Spanner partition outside retention). | Re-bootstrap with `listCursors()` and accept the gap. |
-| `ITERATOR_EXPIRED` | A persisted server-side iterator handle aged out before its next read (today: DynamoDB Streams' ~5-minute inactivity window on a persisted shard iterator). Events at that position may still exist but the bookmark is no longer addressable. | Re-bootstrap with `listCursors()` from the live tip; records produced between the expired iterator's position and the new live tip will be skipped. |
+| `ITERATOR_EXPIRED` | A persisted DynamoDB Streams shard iterator expired 15 minutes after issuance, before its next read. Events at that position may still exist, but the iterator is no longer usable. This differs from a sequence-number checkpoint, which obtains a fresh iterator on resume. | Re-bootstrap with `listCursors()` from the live tip; records produced between the expired iterator's position and the new live tip will be skipped. |
 | `MALFORMED` / `VERSION_UNSUPPORTED` | Token isn't a valid SDK token, or was minted by a newer codec. | Reject the token and start fresh. |
 | `PROVIDER_MISMATCH` / `RESOURCE_MISMATCH` | Token was minted against a different provider or `database/collection`. | Operator / configuration error — do not silently restart; alert. |
 

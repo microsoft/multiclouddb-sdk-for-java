@@ -24,8 +24,9 @@ import com.multiclouddb.api.MulticloudDbException;
  *       {@code INVALID_ARGUMENT}). The {@code reason} detail is
  *       {@code PROVIDER_TRIMMED}.</li>
  *   <li><b>Iterator expired</b> — a persisted server-side iterator handle has
- *       aged out (DynamoDB Streams' ~5-minute inactivity window on a
- *       persisted shard iterator) before the cursor observed its next page.
+ *       aged out (DynamoDB Streams iterators expire 15 minutes after issuance)
+ *       before its next read. A sequence-number checkpoint instead obtains a
+ *       fresh iterator on resume, subject to record retention.
  *       The {@code reason} detail is {@code ITERATOR_EXPIRED}; recovery is to
  *       re-bootstrap with {@code listCursors()} from the live tip.</li>
  *   <li><b>Token mismatch</b> — the token was minted by a different provider

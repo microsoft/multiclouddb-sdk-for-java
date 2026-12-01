@@ -9,6 +9,11 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- Correct iterator-expiry documentation and error text: DynamoDB Streams shard
+  iterators expire 15 minutes after issuance, not after five minutes of inactivity
+  as previously described in the beta.2 entry below. Explain per-shard
+  sequence-number checkpoint resume, native retention limits and application-owned
+  persistence; checkpoint behavior and error categories are unchanged.
 - Make `DynamoItemMapper` and its conversion methods package-private provider
   implementation details. Applications should use the portable client API rather
   than calling the native mapper directly.

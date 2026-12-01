@@ -192,12 +192,18 @@ Three primitives on `MulticloudDbClient`:
 
 Plus two cursor factories: `ChangeFeedCursor.now()` (live-tip sentinel) and `ChangeFeedCursor.fromToken(token)` (resume from a previously persisted token). Tokens are opaque Base64URL JSON carrying provider id, resource binding, anchor, partition list, and an `issuedAt` epoch-ms with a 24h portable age cap (CursorTokenCodec.MAX_TOKEN_AGE_MILLIS).
 
+JSON is the existing serialization format for this common envelope, not a
+requirement of portability. Tokens remain bound to their provider and resource.
+Applications persist the next cursor after processing; the SDK does not save
+checkpoints automatically. Token-age validation does not extend native record
+retention or iterator lifetimes.
+
 ### Per-provider mapping
 
 | Provider | Native API | Notes |
 |---|---|---|
 | Cosmos | `CosmosContainer.queryChangeFeed(CosmosChangeFeedRequestOptions, Object.class)` + `getFeedRanges()` | Always reads in All-Versions-and-Deletes (AVAD) mode and unwraps the AVAD envelope (`{current, previous, metadata}`) so `ChangeEvent.type()` and `ChangeEvent.data()` match the Dynamo / Spanner contract. The Cosmos container the caller targets must be provisioned with an AVAD change-feed policy (`ChangeFeedPolicy.createAllVersionsAndDeletesPolicy`); a non-AVAD container surfaces a Cosmos 400 BadRequest through the SDK's normalised error envelope on the first read. 410 GONE → `CursorExpiredException(PROVIDER_TRIMMED)`. Under the opt-in path (`ChangeFeedConfig.extendedRetention`), `ensureContainer(...)` drives provisioning end-to-end — creating the container with the AVAD `ChangeFeedPolicy` carrying the requested retention — and the Continuous-Backup-required failure is re-mapped into `UNSUPPORTED_CAPABILITY(continuous_backup_required)`. |
-| Dynamo | `DynamoDbStreams.getRecords(GetRecordsRequest)` with `ShardIteratorType=AT_SEQUENCE_NUMBER`/`LATEST` | Requires the table to have a stream enabled (`StreamSpecification` with `NEW_AND_OLD_IMAGES`). `TrimmedDataAccessException` → `CursorExpiredException(PROVIDER_TRIMMED)`. |
+| Dynamo | `GetShardIterator` (`LATEST`, `AFTER_SEQUENCE_NUMBER`, or `TRIM_HORIZON`) then `GetRecords` | Requires `NEW_AND_OLD_IMAGES`. Before a live-tip shard yields a sequence number, its saved iterator expires 15 minutes after issuance (`ITERATOR_EXPIRED`). After observing records, retain the last sequence number across empty pages and request a fresh iterator on resume. Pauses beyond 15 minutes are supported only while the position remains within native 24-hour retention and the SDK token-age cap. Conditions apply per shard; `TrimmedDataAccessException` maps to `PROVIDER_TRIMMED`. |
 | Spanner | `READ_<stream>(start_timestamp, end_timestamp, partition_token, heartbeat_milliseconds)` TVF in single-use read-only TX | Each `data_change_record.mod` → one `ChangeEvent`. `child_partitions_record` rows rotate the partition set in place (no cursor re-bootstrap required). `OUT_OF_RANGE` → `CursorExpiredException(PROVIDER_TRIMMED)`. Requires `CREATE CHANGE STREAM <name> FOR <collection> OPTIONS (value_capture_type='NEW_ROW')` provisioned out-of-band by default; under the opt-in path (`ChangeFeedConfig.extendedRetention`), `ensureContainer(...)` drives the SDK to emit the DDL itself, including the requested `OPTIONS (retention_period = '…')` clause, and the stream name honours the `changeStream.<collection>` connection-key override so the producer and reader resolve the same stream. |
 
 ### Conformance coverage

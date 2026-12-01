@@ -87,8 +87,8 @@ public final class CursorTokenCodec {
     public static final String REASON_PROVIDER_TRIMMED     = "PROVIDER_TRIMMED";
     /**
      * Server-side iterator handle expired. The provider's bookmark addressing
-     * the next page has aged out (e.g., DynamoDB Streams' ~5-minute inactivity
-     * window on a persisted shard iterator); events at that position may still
+     * the next page has aged out (e.g., a DynamoDB Streams shard iterator expires
+     * 15 minutes after issuance); events at that position may still
      * exist in the stream but the bookmark is no longer addressable. Recovery:
      * re-bootstrap with {@link com.multiclouddb.api.MulticloudDbClient#listCursors(
      * com.multiclouddb.api.ResourceAddress)} from the live tip. Records produced

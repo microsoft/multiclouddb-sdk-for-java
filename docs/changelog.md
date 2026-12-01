@@ -60,6 +60,12 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Documentation:**
 
+- Correct DynamoDB iterator lifetime to 15 minutes after issuance (not an inactivity
+  timeout), distinguish sequence-number checkpoints from temporary iterators, and
+  remove the blanket promise that every saved token can resume for 24 hours.
+  Explain application-owned checkpoint storage and why the existing JSON envelope
+  does not imply cross-provider resume. Iterator-expiry error text is corrected;
+  runtime checkpoint behavior and error categories are unchanged.
 - Development Map examples now use the coordinated source-installed API/Cosmos/
   Dynamo `0.1.0-beta.2-SNAPSHOT` and Spanner `0.1.0-beta.1-SNAPSHOT`.
   Correct Map example symbols, payload ownership, SDK-owned cursor encoding and
