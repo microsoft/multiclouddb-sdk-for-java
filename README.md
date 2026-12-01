@@ -542,7 +542,7 @@ OperationOptions opts = OperationOptions.builder()
 
 client.create(address, key, doc, opts);
 client.upsert(address, key, doc, opts);
-client.update(address, key, updatedDoc, opts);
+// update() rejects ttlSeconds; set TTL through create/upsert only.
 ```
 
 TTL requires collection-level configuration first (enable "Default TTL" on the
@@ -591,6 +591,16 @@ empty containers count and scalar values do not add a level. Passing these
 checks does not guarantee storage success. See the
 [Developer Guide](docs/guide.md#document-size-enforcement) for native accounting,
 partial-update limitations and the depth contract.
+
+**Breaking update contract:** `update(address, key, fields)` now performs an
+atomic shallow top-level partial update on Cosmos DB and DynamoDB, preserving
+omitted fields. Check `Capability.PARTIAL_UPDATE`; Spanner declares unsupported.
+Pass 1 to 10 fields without TTL options or reserved system names. Native
+resulting-size limits and existing TTL expiry timing remain provider-dependent.
+Full replace-if-present is deferred to
+[issue #115](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115);
+`upsert()` can create missing documents and is not an equivalent replacement.
+See the [update contract and migration](docs/guide.md#update---partial-update).
 
 ---
 

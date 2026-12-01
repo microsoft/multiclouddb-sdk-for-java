@@ -54,11 +54,15 @@ public interface MulticloudDbProviderClient extends AutoCloseable {
     DocumentResult read(ResourceAddress address, MulticloudDbKey key, OperationOptions options);
 
     /**
-     * Update an existing document. Fails if the key does not exist.
+     * Atomically set/replace supplied top-level fields, preserving omitted fields.
+     * The shared client validates neutral values and update field/TTL limits before
+     * calling this method, and requires {@link com.multiclouddb.api.Capability#PARTIAL_UPDATE}.
+     * Providers must opt in only after implementing this contract; legacy provider
+     * implementations are not delegated to when the capability is absent.
      *
      * @throws MulticloudDbException with category NOT_FOUND if the key does not exist
      */
-    void update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options);
+    void update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options);
 
     /**
      * Upsert (create or replace) a document.

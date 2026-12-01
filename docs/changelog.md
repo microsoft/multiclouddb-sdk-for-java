@@ -21,6 +21,15 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Changed:**
 
+- **Breaking partial updates:** `update()` now sets/replaces 1 to 10 literal
+  top-level fields on Cosmos/Dynamo in one native write, preserving omitted
+  fields and rejecting missing items. `partial_update` gates Spanner and legacy
+  providers as unsupported. Reserved-name and TTL-option checks run before I/O;
+  neutral-value/numeric/depth validation is retained without serialized-size
+  estimation or new read/query filtering. Existing expiry timing and native
+  resulting-size acceptance remain provider-dependent. `replace()` is deferred
+  to [#115](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115);
+  upsert is not replace-if-present. See [migration](guide.md#update---partial-update).
 - **Breaking numeric write contract:** create/update/upsert accept only
   Integer/Long within inclusive +/-9007199254740991 and finite Double that is
   zero or has inclusive absolute magnitude [1E-130, 9007199254740991], including
@@ -285,7 +294,9 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Breaking changes:**
 
-- `update()` is a partial update preserving previously written fields (read-modify-write transaction). **Known cross-provider asymmetry:** Cosmos and DynamoDB `update()` are still full-document replaces.
+- The legacy Spanner SPI update transaction preserves previously written fields.
+  Portable `update()` now declares unsupported on Spanner; Cosmos and Dynamo
+  implement the capability-gated shallow partial-update contract.
 - Document field named `data` is rejected with `MulticloudDbException(INVALID_REQUEST)` (case-insensitive — Spanner resolves column names case-insensitively). The `data` column is reserved for the internal `FIELD_DATA` metadata.
 - `upsert()` is a full document replace; columns absent from the upserted document become NULL on read (matches the Cosmos / DynamoDB upsert contract).
 - Customer-managed tables require a `data STRING(MAX)` column. Tables created by `ensureContainer()` already include it; tables provisioned outside the SDK must run `ALTER TABLE <table> ADD COLUMN data STRING(MAX);`.

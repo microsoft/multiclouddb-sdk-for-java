@@ -24,8 +24,9 @@ import java.util.Map;
  * <h2>Document values and ownership</h2>
  * The document Map passed to create, update, or upsert may contain supported
  * neutral Maps, Lists and scalar values. A null root or unsupported value is
- * rejected with {@code INVALID_REQUEST} before native I/O; empty Maps and nested
- * nulls are valid. Applications map their objects explicitly.
+ * rejected with {@code INVALID_REQUEST} before native I/O; empty Maps are valid
+ * for create/upsert, and nested nulls are valid for all writes.
+ * Applications map their objects explicitly.
  * <p>
  * Numeric document inputs must be exactly Integer, Long or Double. Integers
  * must lie within [-9007199254740991, 9007199254740991], inclusive. Double must
@@ -90,25 +91,37 @@ public interface MulticloudDbClient extends AutoCloseable {
     }
 
     /**
-     * Update an existing document. Fails if a document with the given key does not
-     * exist.
-     * Cosmos and DynamoDB replace the document body; Spanner retains its existing
-     * partial-update behavior for the supplied fields.
+     * Atomically set or replace supplied literal top-level fields on an existing
+     * document, preserving omitted fields. Nested Maps and Lists replace their
+     * entire field value; this is not a recursive merge. Null is a stored value,
+     * not a deletion. Dots, slashes and tildes in names are literal, not paths.
+     * <p>
+     * Requires {@link Capability#PARTIAL_UPDATE}, currently supported by Cosmos
+     * and DynamoDB, not Spanner. Missing declarations are treated as unsupported.
+     * Accepted updates use one native write with no pre-read or read/merge.
+     * Native size limits apply to the resulting item; input validation does not
+     * guarantee identical native size acceptance. Existing TTL expiry timing is
+     * provider-dependent; do not use this operation when fixed absolute expiry
+     * must be preserved.
      *
      * @param address  target database + collection
      * @param key      document key
-     * @param document document payload
-     * @param options  operation options
+     * @param fields   1 to 10 fields; names must be non-blank and at most 50,000
+     *                 UTF-8 bytes. Case-insensitive id, partitionKey, sortKey,
+     *                 ttl, ttlExpiry, data and underscore-prefixed names are reserved.
+     * @param options  operation options; ttlSeconds must be null
      * @throws MulticloudDbException with category NOT_FOUND if the key does not exist
+     * @throws MulticloudDbException with category INVALID_REQUEST for invalid input
+     * @throws MulticloudDbException with category UNSUPPORTED_CAPABILITY if unsupported
      */
-    void update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options);
+    void update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options);
 
     /**
-     * Update an existing document using default options. Fails if key does not
-     * exist.
+     * Partially update an existing document using default options.
+     * @see #update(ResourceAddress, MulticloudDbKey, Map, OperationOptions)
      */
-    default void update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document) {
-        update(address, key, document, OperationOptions.defaults());
+    default void update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields) {
+        update(address, key, fields, OperationOptions.defaults());
     }
 
     /**
@@ -141,8 +154,8 @@ public interface MulticloudDbClient extends AutoCloseable {
      * {@link #read(ResourceAddress, MulticloudDbKey, OperationOptions)} — it
      * returns {@code null} on every provider when the key does not exist, and
      * does not mutate state. {@code update()} also throws {@code NOT_FOUND} on
-     * a missing key, but it requires a document body and <strong>overwrites</strong>
-     * the existing document on hit, so it is not a safe pure existence probe.
+     * a missing key on supporting providers, but it modifies supplied fields on
+     * a hit, so it is not a safe pure existence probe.
      *
      * @param address target database + collection
      * @param key     document key

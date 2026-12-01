@@ -108,8 +108,8 @@ Each run exercises the full CRUD surface on a `products` collection:
 |------|-----------|------------|
 | 1 | Create 5 products | `client.upsert(...)` |
 | 2 | Read one by ID | `client.read(...)` |
-| 3 | Update a product | `client.upsert(...)` |
-| 4 | Verify update | `client.read(...)` |
+| 3 | Partially update a product when `partial_update` is supported | `client.update(...)` |
+| 4 | Verify changed price/stock and preserved name/category | `client.read(...)` |
 | 5 | List all (paged) | `client.query(...)` |
 | 6 | Filter by category | `client.query(expression)` |
 | 7 | Filter in-stock + price | `client.query(expression)` |
@@ -121,6 +121,9 @@ This product example uses ordinary price values; it does not verify numeric
 boundaries. The shared [CRUD conformance tests](../multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/CrudConformanceTests.java)
 cover numeric limits, nested values, and read/query/rewrite behavior across
 providers using schema-compatible fixtures.
+
+The partial-update step runs on Cosmos DB and DynamoDB and is explicitly skipped
+on Spanner. It does not claim TTL-expiry or native resulting-size parity.
 
 ---
 

@@ -30,6 +30,7 @@ import java.util.Map;
  */
 public class Main {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Main.class);
     private final MulticloudDbClient client;
     private final ResourceAddress address;
 
@@ -107,18 +108,22 @@ public class Main {
         }
         System.out.println();
 
-        // ── UPDATE ────────────────────────────────────────────────────
-        System.out.println("── UPDATE (prod-005: mark in-stock, new price) ────────────────");
-        upsert("prod-005", "USB-C Hub", "electronics", 54.99, true);
-        System.out.println();
-
-        // ── READ (verify update) ──────────────────────────────────────
-        System.out.println("── READ (verify update) ───────────────────────────────────────");
-        DocumentResult updateResult = read("prod-005");
-        if (updateResult == null) {
-            throw new AssertionError("Expected document for prod-005 after update but got null");
+        if (client.capabilities().isSupported(Capability.PARTIAL_UPDATE)) {
+            LOG.info("Partial update prod-005: mark in-stock and change price");
+            client.update(address, MulticloudDbKey.of("prod-005", "prod-005"),
+                    Map.of("price", 54.99, "inStock", true));
+            DocumentResult updateResult = read("prod-005");
+            if (updateResult == null
+                    || !"USB-C Hub".equals(updateResult.document().get("name"))
+                    || !"electronics".equals(updateResult.document().get("category"))
+                    || !Boolean.TRUE.equals(updateResult.document().get("inStock"))
+                    || !(updateResult.document().get("price") instanceof Number price)
+                    || Double.compare(price.doubleValue(), 54.99) != 0) {
+                throw new AssertionError("Partial update must change supplied fields and preserve omitted fields");
+            }
+        } else {
+            LOG.info("Skipping partial update: provider does not support {}", Capability.PARTIAL_UPDATE);
         }
-        System.out.println();
 
         // ── LIST (full scan, paged) ───────────────────────────────────
         System.out.println("── LIST (pageSize=3) ──────────────────────────────────────────");

@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.cloud.spanner.*;
 import com.multiclouddb.api.*;
 import com.multiclouddb.provider.spanner.SpannerConstants;
+import com.multiclouddb.provider.spanner.SpannerProviderClient;
+import com.multiclouddb.spi.MulticloudDbProviderClient;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
@@ -54,7 +56,7 @@ class NativeWriteMappingTest {
                 Map.of("large", "x".repeat(409600)));
     }
 
-    private static void write(MulticloudDbClient client, String operation, MulticloudDbKey key,
+    private static void write(MulticloudDbProviderClient client, String operation, MulticloudDbKey key,
                               Map<String, Object> document, OperationOptions options) {
         switch (operation) {
             case "create" -> client.create(ADDRESS, key, document, options);
@@ -64,7 +66,7 @@ class NativeWriteMappingTest {
         }
     }
     @Test
-    void spannerAllWriteOperationsMatchLegacyBindingsAndMetadataTransactions() throws Exception {
+    void spannerSpiRetainsLegacyBindingsWhilePortableUpdateIsCapabilityGated() throws Exception {
         SpannerOptions.Builder builder = mock(SpannerOptions.Builder.class, RETURNS_SELF);
         SpannerOptions options = mock(SpannerOptions.class);
         Spanner spanner = mock(Spanner.class);
@@ -93,7 +95,7 @@ class NativeWriteMappingTest {
         });
         try (MockedStatic<SpannerOptions> factories = mockStatic(SpannerOptions.class)) {
             factories.when(SpannerOptions::newBuilder).thenReturn(builder);
-            try (MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
+            try (MulticloudDbProviderClient client = new SpannerProviderClient(MulticloudDbClientConfig.builder()
                     .provider(ProviderId.SPANNER)
                     .connection(Map.of("projectId", "project", "instanceId", "instance", "databaseId", "database"))
                     .build())) {
@@ -136,7 +138,8 @@ class NativeWriteMappingTest {
                 }
                 clearInvocations(sdk, runner, txn);
                 prior.set(Struct.newBuilder().set("data").to("null").build());
-                assertDoesNotThrow(() -> client.update(ADDRESS, KEYS.get(0), Map.of("newField", "new")));
+                assertDoesNotThrow(() -> client.update(ADDRESS, KEYS.get(0), Map.of("newField", "new"),
+                        OperationOptions.defaults()));
                 Mutation update = captured.get();
                 assertEquals(Mutation.Op.UPDATE, update.getOperation());
                 assertEquals(Set.of("partitionKey", "sortKey", "newField"), update.asMap().keySet(),
@@ -153,7 +156,7 @@ class NativeWriteMappingTest {
                 when(sdk.singleUse()).thenReturn(read);
                 when(read.executeQuery(any(Statement.class)))
                         .thenAnswer(call -> ResultSets.forRows(row.getType(), List.of(row)));
-                Map<String, Object> restored = client.read(ADDRESS, KEYS.get(0)).document();
+                Map<String, Object> restored = client.read(ADDRESS, KEYS.get(0), OperationOptions.defaults()).document();
                 assertEquals("preserved", restored.get("oldField"));
                 assertEquals("new", restored.get("newField"));
                 assertTrue(restored.containsKey("oldNull"));
@@ -162,7 +165,7 @@ class NativeWriteMappingTest {
                 clearInvocations(sdk, runner, txn);
                 prior.set(null);
                 assertEquals(MulticloudDbErrorCategory.NOT_FOUND, assertThrows(MulticloudDbException.class,
-                        () -> client.update(ADDRESS, KEYS.get(0), Map.of())).error().category());
+                        () -> client.update(ADDRESS, KEYS.get(0), Map.of(), OperationOptions.defaults())).error().category());
                 verify(txn, never()).buffer(any(Mutation.class));
                 for (String op : List.of("create", "update", "upsert")) {
                     clearInvocations(sdk, runner, txn);

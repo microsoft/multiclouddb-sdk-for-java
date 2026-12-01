@@ -9,6 +9,13 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** `update()` now performs capability-gated shallow top-level partial
+  updates, preserving omitted fields. Cosmos/Dynamo support `partial_update`;
+  Spanner and legacy providers without the capability fail before delegation.
+  Require 1 to 10 fields, reject reserved names and update-time TTL assignments,
+  and reuse neutral-value validation without a JSON size gate. No replace API is
+  added; upsert can create missing items. Native size acceptance and existing
+  TTL expiry timing remain provider-dependent. See [migration](../docs/guide.md#update---partial-update).
 - **Breaking:** Limit create/update/upsert document numbers to Integer/Long in
   inclusive +/-9007199254740991 and finite Double that is zero or has inclusive
   absolute magnitude [1E-130, 9007199254740991]. Reject other numeric classes and

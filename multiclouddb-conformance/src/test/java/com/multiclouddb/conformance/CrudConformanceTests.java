@@ -3,6 +3,7 @@
 
 package com.multiclouddb.conformance;
 
+import com.multiclouddb.api.Capability;
 import com.multiclouddb.api.CapabilitySet;
 import com.multiclouddb.api.DocumentResult;
 import com.multiclouddb.api.MulticloudDbClient;
@@ -142,10 +143,12 @@ public abstract class CrudConformanceTests {
         try {
             client.create(getAddress(), key, Map.of());
             assertNotNull(client.read(getAddress(), key));
-            client.update(getAddress(), key, Map.of());
+            assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, assertThrows(MulticloudDbException.class,
+                    () -> client.update(getAddress(), key, Map.of())).error().category());
             client.upsert(getAddress(), key, Map.of());
             assertNotNull(client.read(getAddress(), key));
             for (String operation : List.of("create", "update", "upsert")) {
+                if (operation.equals("update") && !client.capabilities().isSupported(Capability.PARTIAL_UPDATE)) continue;
                 if (operation.equals("create")) safeDelete(key);
                 Map<String, Object> inner = new LinkedHashMap<>();
                 inner.put("nullable", null);
@@ -189,6 +192,68 @@ public abstract class CrudConformanceTests {
             case "update" -> client.update(getAddress(), key, document);
             case "upsert" -> client.upsert(getAddress(), key, document);
             default -> throw new AssertionError(operation);
+        }
+    }
+
+    @Test
+    void partialUpdatePreservesOmittedFieldsAndReplacesNestedValues() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(client.capabilities().isSupported(Capability.PARTIAL_UPDATE));
+        MulticloudDbKey key = MulticloudDbKey.of("conf-partial", UUID.randomUUID().toString());
+        try {
+            client.create(getAddress(), key, Map.of("status", "NEW", "owner", "ana",
+                    "nestedObj", Map.of("old", 1, "shared", 2), "arrayField", List.of(1, 2)));
+            var fields = new LinkedHashMap<String, Object>();
+            fields.put("status", "DONE");
+            fields.put("nestedObj", Map.of("new", 3));
+            fields.put("arrayField", List.of());
+            fields.put("nullable", null);
+            fields.put("emptyObj", Map.of());
+            client.update(getAddress(), key, fields);
+            Map<String, Object> stored = client.read(getAddress(), key).document();
+            assertEquals("ana", stored.get("owner"));
+            assertEquals("DONE", stored.get("status"));
+            Map<?, ?> nested = assertInstanceOf(Map.class, stored.get("nestedObj"));
+            assertEquals(Set.of("new"), nested.keySet());
+            assertEquals(3, ((Number) nested.get("new")).intValue());
+            assertEquals(List.of(), stored.get("arrayField"));
+            assertTrue(stored.containsKey("nullable"));
+            assertNull(stored.get("nullable"));
+            assertEquals(Map.of(), stored.get("emptyObj"));
+            assertEquals(5, fields.size());
+        } finally {
+            safeDelete(key);
+        }
+    }
+
+    @Test
+    void partialUpdateUsesLiteralNamesAndEnforcesFieldCountWithoutChangingStoredState() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(client.capabilities().isSupported(Capability.PARTIAL_UPDATE));
+        MulticloudDbKey key = MulticloudDbKey.of("conf-partial-literal", UUID.randomUUID().toString());
+        try {
+            client.create(getAddress(), key, Map.of("owner", "ana", "a", Map.of("b", "untouched")));
+            var fields = new LinkedHashMap<String, Object>();
+            fields.put("a.b", 1);
+            fields.put("a/b~c", 2);
+            fields.put(".", 3);
+            fields.put("/", 4);
+            fields.put("~", 5);
+            fields.put("size", 6);
+            fields.put(" customer ", 7);
+            for (int i = 7; i < 10; i++) fields.put("field" + i, i);
+            client.update(getAddress(), key, fields);
+            Map<String, Object> stored = client.read(getAddress(), key).document();
+            assertEquals("ana", stored.get("owner"));
+            assertEquals(Map.of("b", "untouched"), stored.get("a"));
+            fields.forEach((name, value) -> assertEquals(((Number) value).intValue(),
+                    ((Number) stored.get(name)).intValue()));
+            fields.put("eleventh", 11);
+            var error = assertThrows(MulticloudDbException.class,
+                    () -> client.update(getAddress(), key, fields));
+            assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, error.error().category());
+            assertEquals("partial_update_field_count_limit", error.error().providerDetails().get("reason"));
+            assertEquals(stored, client.read(getAddress(), key).document());
+        } finally {
+            safeDelete(key);
         }
     }
 

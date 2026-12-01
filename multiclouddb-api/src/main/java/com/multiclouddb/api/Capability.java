@@ -65,6 +65,7 @@ public final class Capability {
     public static final String ENDS_WITH                    = "ends_with";
     public static final String REGEX_MATCH                  = "regex_match";
     public static final String CASE_FUNCTIONS               = "case_functions";
+    public static final String PARTIAL_UPDATE               = "partial_update";
 
     // ── Pre-built singleton instances ─────────────────────────────────────────
     // Each well-known capability has a SUPPORTED and an _UNSUPPORTED singleton.
@@ -140,6 +141,11 @@ public final class Capability {
     public static final Capability CASE_FUNCTIONS_CAP               = intern(CASE_FUNCTIONS, true);
     /** Unsupported singleton — case functions. */
     public static final Capability CASE_FUNCTIONS_UNSUPPORTED       = intern(CASE_FUNCTIONS, false);
+
+    /** Supported singleton — shallow top-level partial updates of existing documents. */
+    public static final Capability PARTIAL_UPDATE_CAP               = intern(PARTIAL_UPDATE, true);
+    /** Unsupported singleton — portable partial update. */
+    public static final Capability PARTIAL_UPDATE_UNSUPPORTED       = intern(PARTIAL_UPDATE, false);
 
     // ── Instance fields ───────────────────────────────────────────────────────
 

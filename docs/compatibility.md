@@ -25,9 +25,22 @@ structural validation is not a storage-success guarantee.
 |-----------|-------------|
 | **Create** | Insert a new document (fails if the key already exists) |
 | **Read** | Point-read by partition key + sort key |
-| **Update** | Replace an existing document (fails if not found) |
+| **Update** | Capability-gated top-level partial update; Cosmos/Dynamo only, NOT_FOUND if missing |
 | **Upsert** | Create or replace - always succeeds |
 | **Delete** | Remove by key (idempotent — silent on missing; use `read()` to detect a missing key, since `read()` returns `null` on every provider) |
+
+`partial_update` is supported by Cosmos DB and DynamoDB and explicitly unsupported
+by Spanner. An absent declaration also means unsupported, preventing delegation
+to legacy replacement implementations. Accepted updates use one native write,
+preserve omitted fields and replace supplied nested objects/arrays as whole
+values. Empty updates, more than 10 fields, reserved identity/TTL/data/system
+names and update-time `ttlSeconds` fail before provider I/O.
+
+**Breaking:** update no longer means full replacement on Cosmos/Dynamo, and
+Spanner updates through the portable client now fail with `UNSUPPORTED_CAPABILITY`.
+There is no replace-if-present API yet; upsert can create missing items and is
+not equivalent. Native resulting-size acceptance and existing TTL expiry timing
+are not normalized. See the [complete update contract and migration](guide.md#update---partial-update).
 
 ### Query - Portable Expression DSL
 
@@ -92,9 +105,9 @@ The raw HTTP or gRPC status code is also available via `error.statusCode()`.
 | `INVALID_REQUEST`  | HTTP 400, 413  | ValidationException, HTTP 400  | INVALID_ARGUMENT, FAILED_PRECONDITION  |
 | `AUTHENTICATION_FAILED`  | HTTP 401  | UnrecognizedClientException, HTTP 401/403  | UNAUTHENTICATED  |
 | `AUTHORIZATION_FAILED`  | HTTP 403  | AccessDeniedException  | PERMISSION_DENIED  |
-| `NOT_FOUND`  | HTTP 404  | ResourceNotFoundException, HTTP 404  | NOT_FOUND  |
+| `NOT_FOUND`  | HTTP 404  | ResourceNotFoundException, HTTP 404; update existence-condition failure | NOT_FOUND  |
 | `CONFLICT` (409 - duplicate key)  | HTTP 409  | `ConditionalCheckFailedException` from `create()` - `attribute_not_exists` guard fails when the item already exists  | ALREADY_EXISTS  |
-| `CONFLICT` (412 - precondition)  | HTTP 412  | `ConditionalCheckFailedException` from `update()`/`upsert()` with a condition expression¹  | ABORTED  |
+| `CONFLICT` (412 - precondition)  | HTTP 412  | Other native conditional failures¹ | ABORTED  |
 | `THROTTLED`  | HTTP 429  | ProvisionedThroughputExceededException, ThrottlingException  | RESOURCE_EXHAUSTED  |
 | `TRANSIENT_FAILURE`  | HTTP 449, 500, 502, 503  | HTTP 500–5xx  | UNAVAILABLE  |
 | `PERMANENT_FAILURE`  | -  | ItemCollectionSizeLimitExceededException  | -  |
@@ -111,10 +124,9 @@ affect application switches, metrics and custom retry policies. The native
 status, message, cause, provider details and diagnostics are preserved, and
 `retryable` remains false. Other status mappings are unchanged.
 
-> ¹ DynamoDB uses `ConditionalCheckFailedException` for both the 409 (duplicate-key on `create`) and 412
-> (precondition failure on conditional `update`/`upsert`) cases - both currently map to `CONFLICT`.
-> The portable API does not yet expose ETag-based conditional updates; when it does, the 412-equivalent
-> path will be split into a dedicated `PRECONDITION_FAILED` category (tracked in issue #29).
+> ¹ DynamoDB create's existence guard maps to CONFLICT; update's existence guard
+> maps to NOT_FOUND. Other native conditional failures map to CONFLICT. The
+> portable API does not expose ETag-based conditional writes yet (issue #29).
 
 ## Payload and numeric limitations
 
