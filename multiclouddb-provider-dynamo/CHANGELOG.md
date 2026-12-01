@@ -7,6 +7,15 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- Decode exponent-only native `N` tokens (for example `1E+3` and `1e-130`) as
+  Double on point-read, query and change-feed paths, including nested values.
+  Existing plain Integer/Long and dotted Double representations are retained.
+  This does not add arbitrary-precision reads, plain integer overflow support
+  or a new native number-set policy.
+  ([PR #131](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/131))
+
 ### Changed
 
 - Correct iterator-expiry documentation and error text: DynamoDB Streams shard
@@ -14,6 +23,16 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   as previously described in the beta.2 entry below. Explain per-shard
   sequence-number checkpoint resume, native retention limits and application-owned
   persistence; checkpoint behavior and error categories are unchanged.
+- Include matched-version STS, SSO and SSOOIDC modules inside the isolated runtime
+  so default-chain web-identity/profile/token factories remain discoverable.
+  Application-side AWS modules cannot satisfy relocated factory names.
+  ([PR #130](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/130))
+- Replace the default provider JAR with provider-local relocated AWS SDK and
+  its JSON, HTTP, Netty and other Java dependencies. API/SLF4J remain external.
+  Preserve the explicit JPMS module name and service discovery. Native exception
+  cause class identities change; portable errors, storage and API semantics do not.
+  Applications using AWS SDK types directly must declare their own SDK dependency.
+  See the [dependency boundary and migration guidance](../docs/guide.md).
 - Make `DynamoItemMapper` and its conversion methods package-private provider
   implementation details. Applications should use the portable client API rather
   than calling the native mapper directly.
@@ -23,8 +42,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   images remain empty Maps, and native NULL attributes remain null-valued fields.
   Common write validation now rejects null document roots before native I/O.
   This is not support for the full native type system: binary values are outside
-  the portable vocabulary, and existing exponent/integer-overflow decoding
-  limitations remain. See the [numeric guidance](../docs/guide.md#supported-values-and-numeric-precision).
+  the portable vocabulary. Exponent-only decoding is repaired separately above;
+  plain integer-overflow limitations remain. See the [numeric guidance](../docs/guide.md#supported-values-and-numeric-precision).
   **Breaking result-type migration:** see the [migration guide](../docs/guide.md#migrating-from-beta2).
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 

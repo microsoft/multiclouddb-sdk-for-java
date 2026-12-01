@@ -17,6 +17,14 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   numeric/parser compatibility, sentinel behavior, retention and binding checks
   are preserved. Jackson stays test-only in the API module; Gson is a runtime
   dependency with no public JSON-library types or configuration.
+- **Breaking:** Limit create/update/upsert document numbers to Integer/Long in
+  inclusive +/-9007199254740991 and finite Double that is zero or has inclusive
+  absolute magnitude [1E-130, 9007199254740991]. Reject other numeric classes and
+  out-of-range values before provider I/O with non-retryable `INVALID_REQUEST`,
+  including nested values. Negative zero is allowed without guaranteed sign
+  preservation. No implicit conversion is added. Query/read/feed/cursor policies
+  remain unchanged; readable documents can fail when written back.
+  ([PR #131](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/131))
 - Validate shared Map/List subgraphs once per call, retaining cycle checks and
   checking cached subtree height at every write-depth reuse.
   This bounds validation traversal, not native serialization expansion.

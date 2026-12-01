@@ -39,9 +39,25 @@ the same revision; see [Quick Start](getting-started.md#2-add-dependencies).
 The common API uses an internal Gson streaming codec for cursor tokens, without
 exposing JSON-library types or callback configuration. Jackson is test-only in
 the API module. Applications own document mapping; client-level document
-serialization is not implemented. Native provider dependencies remain visible:
-Cosmos still uses native Jackson, DynamoDB its AWS JSON stack, and Spanner an
-explicit production Gson dependency (Jackson is test-only in that module).
+serialization is not implemented. Each provider's default published JAR embeds
+its native SDK and Java dependencies under its own
+`com.multiclouddb.shaded.{cosmos,dynamo,spanner}` namespace. This includes Cosmos
+Jackson, DynamoDB's AWS JSON stack and Spanner's production Gson (Jackson remains
+test-only in the Spanner module). API/SPI and SLF4J are shared, not copied.
+Cosmos JNA/JNA-platform and Spanner Conscrypt remain normal external dependencies:
+their fixed JNI names prevent safe bytecode-only relocation. Their versions still
+participate in application dependency mediation.
+
+Packaging runs after source tests: flatten the publication model, shade without
+minimization, replace the flattened POM with the reduced dependency model, then
+generate a descriptor for the final JAR. The existing explicit provider module
+names and qualified API exports are retained. The final descriptors replace
+native-SDK `requires` with shared/JDK requirements and declare internal service
+`uses`/`provides`; only JNA's reflective MSAL/identity access gets qualified opens.
+Service metadata, license/notice text, multi-release paths and Netty native loader
+names must travel with the relocated code. Dependency upgrades therefore require
+both source-level tests and the independent final-JAR conformance lane described
+in the [guide](guide.md).
 `ItemMapper` (Cosmos), `DynamoItemMapper` and `SpannerRowMapper` are package-private
 implementation helpers, not an application mapping extension point. Spanner's
 row mapper also owns its required stored/metadata/change-stream JSON processing.
