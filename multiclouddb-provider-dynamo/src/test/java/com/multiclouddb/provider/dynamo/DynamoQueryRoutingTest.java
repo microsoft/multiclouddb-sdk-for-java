@@ -8,6 +8,7 @@ import com.multiclouddb.api.QueryRequest;
 import com.multiclouddb.api.ResourceAddress;
 import com.multiclouddb.api.ResourceConsumption;
 import com.multiclouddb.api.StatusCodeDomain;
+import com.multiclouddb.api.MulticloudDbKey;
 import com.multiclouddb.api.query.TranslatedQuery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +24,10 @@ import software.amazon.awssdk.awscore.DefaultAwsResponseMetadata;
 import software.amazon.awssdk.services.dynamodb.model.ExecuteStatementRequest;
 import software.amazon.awssdk.services.dynamodb.model.ExecuteStatementResponse;
 import software.amazon.awssdk.services.dynamodb.model.ReturnConsumedCapacity;
+import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
+import software.amazon.awssdk.services.dynamodb.model.DynamoDbResponseMetadata;
 
 import java.util.Collections;
 import java.util.List;
@@ -235,5 +240,54 @@ class DynamoQueryRoutingTest {
             assertEquals(ResourceConsumption.Unit.DYNAMODB_CAPACITY_UNIT, diag.consumption().unit());
             assertEquals(ResourceConsumption.Coverage.UNKNOWN, diag.consumption().coverage());
         }
+    }
+
+    @Test
+    void readAndEveryQueryRouteDecodeNativeExponentValuesWithoutRestrictingLegacyReads() {
+        ResourceAddress address = new ResourceAddress("testdb", "users");
+        Map<String, AttributeValue> item = Map.of(
+                "n", AttributeValue.fromN("1e3"),
+                "nested", AttributeValue.fromL(List.of(AttributeValue.fromN("-1E-130"))),
+                "legacy", AttributeValue.fromN("9223372036854775807"));
+        Map<String, Object> expected = Map.of("n", 1000.0D, "nested", List.of(-1E-130),
+                "legacy", Long.MAX_VALUE);
+        SdkHttpResponse http = SdkHttpResponse.builder().statusCode(200).build();
+        var readResponse = mock(GetItemResponse.class);
+        var queryResponse = mock(QueryResponse.class);
+        var scanResponse = mock(ScanResponse.class);
+        var statementResponse = mock(ExecuteStatementResponse.class);
+        when(readResponse.hasItem()).thenReturn(true);
+        when(readResponse.item()).thenReturn(item);
+        when(queryResponse.items()).thenReturn(List.of(item));
+        when(scanResponse.items()).thenReturn(List.of(item));
+        when(statementResponse.items()).thenReturn(List.of(item));
+        var metadata = mock(DynamoDbResponseMetadata.class);
+        when(readResponse.responseMetadata()).thenReturn(metadata);
+        when(statementResponse.responseMetadata()).thenReturn(metadata);
+        when(queryResponse.sdkHttpResponse()).thenReturn(http);
+        when(scanResponse.sdkHttpResponse()).thenReturn(http);
+        when(statementResponse.sdkHttpResponse()).thenReturn(http);
+        when(mockDynamoClient.getItem(any(GetItemRequest.class)))
+                .thenReturn(readResponse);
+        when(mockDynamoClient.query(any(software.amazon.awssdk.services.dynamodb.model.QueryRequest.class)))
+                .thenReturn(queryResponse);
+        when(mockDynamoClient.scan(any(ScanRequest.class)))
+                .thenReturn(scanResponse);
+        when(mockDynamoClient.executeStatement(any(ExecuteStatementRequest.class)))
+                .thenReturn(statementResponse);
+        assertEquals(expected, client.read(address, MulticloudDbKey.of("tenant", "id"), null).result().document());
+        for (QueryRequest request : List.of(
+                QueryRequest.builder().build(),
+                QueryRequest.builder().partitionKey("tenant").build(),
+                QueryRequest.builder().expression("n = :n").parameters(Map.of(":n", 1000)).build(),
+                QueryRequest.builder().partitionKey("tenant").expression("n = :n")
+                        .parameters(Map.of(":n", 1000)).build(),
+                QueryRequest.builder().nativeExpression("SELECT * FROM users").build())) {
+            assertEquals(List.of(expected), client.query(address, request, null).items());
+        }
+        var translated = TranslatedQuery.withPositionalParameters(
+                "SELECT * FROM users WHERE n = ?", "n = ?", List.of(1000));
+        assertEquals(List.of(expected), client.queryWithTranslation(
+                address, translated, QueryRequest.builder().build(), null).items());
     }
 }

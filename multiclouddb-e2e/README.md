@@ -130,6 +130,11 @@ Status domain and consumption amount/unit/coverage are checked when present.
 It does not require Spanner consumption, complete retry totals, or ordered
 wall-clock timestamps. Query pagination and payload checks remain unchanged.
 
+This product example uses ordinary price values; it does not verify numeric
+boundaries. The shared [CRUD conformance tests](../multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/CrudConformanceTests.java)
+cover numeric limits, nested values, and read/query/rewrite behavior across
+providers using schema-compatible fixtures.
+
 ---
 
 ## Switching providers
