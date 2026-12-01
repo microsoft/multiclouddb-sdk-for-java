@@ -572,20 +572,40 @@ PlainCustomerMapping.Customer restored = mapping.fromMap(result.document());
 The document root must be a non-null Map; create, update and upsert reject a null
 root with `INVALID_REQUEST` before native I/O. Empty Maps and nested null values
 remain supported. Values allow non-null string-keyed Maps, ordered Lists, Strings, Booleans, null,
-and exactly Byte, Short, Integer, Long, Float, Double, BigInteger and BigDecimal.
-Float/Double must be finite. Cycles, arrays, sets, arbitrary POJOs, invalid keys
+and exactly **Integer, Long and Double** for numeric document inputs.
+Cycles, arrays, sets, arbitrary POJOs, invalid keys
 and other Number implementations fail with `INVALID_REQUEST` before native I/O.
 Shared acyclic subtrees are valid. Missing keys differ from present nulls; use
 `containsKey`. Equality follows JDK Map/List/Number semantics.
 
-**Conservative portability recommendation:** supply integers as `Integer` or
+**Enforced write numeric contract:** supply integers as `Integer` or
 `Long` within **-9,007,199,254,740,991 through +9,007,199,254,740,991, inclusive**.
-This lowest-common-denominator (LCD) recommendation uses the JSON/binary64
+`Double` must be finite and either zero or have an absolute value between
+**1E-130 and 9,007,199,254,740,991, inclusive**. Both `0.0` and `-0.0` are accepted;
+preservation of the zero sign is not guaranteed. The validator does not change
+the input value, round, truncate, stringify, or perform a second document traversal.
+These same rules apply to every numeric value in nested Maps and Lists.
+
+The integer lowest-common-denominator (LCD) bound uses the JSON/binary64
 interoperability interval in [RFC 8259 section 6](https://www.rfc-editor.org/rfc/rfc8259#section-6).
-It is not a new validation bound or a native storage cap; values outside it are
-not necessarily rejected or damaged. It does not guarantee lossless behavior
-for every accepted Number class or every read, query and change-feed path,
-nor restoration of the original Java subtype.
+The nonzero lower bound accounts for DynamoDB's minimum numeric magnitude.
+These are conservative SDK input bounds, not each service's maximum capacity.
+Violations fail before provider I/O with non-retryable `INVALID_REQUEST` and
+the write operation name, without including the numeric value in the error.
+
+**Breaking migration:** Byte, Short, Float, BigInteger, BigDecimal, custom Number
+implementations (including AtomicInteger/AtomicLong), and out-of-range Long/Double
+are not accepted as document write inputs. Configure application-owned mapping
+to produce supported values, or explicitly use String where numeric database
+operations are not needed. Do not blindly call `doubleValue()` on precise numbers:
+that may lose information before SDK validation. Float support requires a
+separate conversion contract and is not enabled by these bounds.
+
+The restrictions apply only to `create`, `update` and `upsert` document arguments.
+Query parameters/literals, reads, query results, change feeds and cursor callbacks
+do not receive this new write policy. Existing readable data can therefore fail
+when resubmitted as a write, even if only an unrelated field was edited.
+Original Java numeric subtypes and exact decimal precision/scale are not promised.
 
 For fractional values, magnitude is not decimal precision: even `0.1` is not
 exactly representable in binary floating point. **When exact large integers,
@@ -601,9 +621,9 @@ Provider schema and representation rules still apply; see
 Spanner change feeds currently expose SDK-encoded nested Map/List fields as
 marked JSON STRINGs rather than decoded containers. This is a
 [known SDK portability issue](#known-spanner-nested-value-decoding-issue),
-not an accepted provider limitation; the LCD recommendation does not fix it.
+not an accepted provider limitation; the LCD write policy does not fix it.
 The [write-depth contract and native size limits](#document-size-enforcement)
-also apply; the integer recommendation is not a new numeric validation bound.
+also apply; passing numeric validation does not establish native storage acceptance.
 
 For example, choose String before calling the SDK:
 
@@ -686,6 +706,10 @@ implementations) and non-finite floating-point values are now rejected with
 `INVALID_REQUEST`. Explicitly map them to the supported Map/List/scalar vocabulary
 in the application; there is no implicit `toString()` fallback. A null document
 root is also invalid for create/update/upsert; empty Maps and nested nulls remain valid.
+Numeric writes now accept only Integer, Long and Double within the
+[supported numeric bounds](#supported-values-and-numeric-precision), including
+nested values. Previously accepted numeric types or out-of-range values must be
+explicitly mapped by the application before writing.
 
 Write nesting is now limited to **32 Map/List levels below the root Map**, rather
 than the previous 1000-container traversal limit that included the root. The
@@ -709,11 +733,11 @@ For the Jackson examples in this guide, add an application dependency:
 
 Use the [source-installed module versions](getting-started.md#2-add-dependencies)
 for this development API; installing the reactor does not change a consumer's
-explicit release dependency. JSON library/version compatibility remains the
-application's responsibility, including mediation with native provider dependencies.
+explicit release dependency. Applications choose and maintain their own JSON
+libraries; provider-private JSON libraries no longer participate in that mediation.
 
-Spanner now declares its explicit internal Gson 2.15 dependency; this does not add a
-JSON-library requirement to the common API.
+Spanner uses internal, relocated Gson 2.15 for stored JSON, field metadata and
+change-stream parsing. This does not add a JSON-library requirement to the common API.
 
 Cursor persistence now takes explicit callbacks: `cursor.toToken(serialize)`
 and `ChangeFeedCursor.fromToken(token, deserialize)`. Existing v1 JSON tokens
@@ -727,8 +751,8 @@ handled internally by its provider, not application callbacks.
 | Provider | Multicloud mapping | Encoding and limitations retained |
 |---|---|---|
 | Cosmos | Detached request Maps; `Map.class` point reads; root-only system-field filtering | Native Cosmos JSON/wire encoding, key/id/TTL overwrite and decimal normalization. Feed bodies do not use point-read filtering |
-| DynamoDB | Direct Map/List/scalar to AttributeValue and back | Native encoding; dotted N values read as Double, others as Integer then Long. Existing exponent/overflow limitations and unsupported native binary null fallback remain |
-| Spanner | Typed mutations/rows; nested Map/List values use marked JSON STRINGs; FIELD_DATA selects visible fields | Protobuf/gRPC and required persisted JSON. Integer/Long use INT64, Float/Double use FLOAT64; root Byte/Short/BigInteger/BigDecimal retain STRING fallback. Native BYTES rows retain Base64 text conversion |
+| DynamoDB | Direct Map/List/scalar to AttributeValue and back | Native encoding; decimal or exponent N values read as Double, plain integers as Integer then Long. Plain integer overflow still fails; arbitrary-precision fidelity is not added. Native NS retains List<Double>; unsupported native binary retains null fallback |
+| Spanner | Typed mutations/rows; nested Map/List values use marked JSON STRINGs; FIELD_DATA selects visible fields | Protobuf/gRPC and required persisted JSON. Accepted Integer/Long writes use INT64, Double uses FLOAT64. Previously written STRING numeric fallbacks remain Strings on read. Native BYTES rows retain Base64 text conversion |
 
 Spanner's JSON marker, FIELD_DATA and update transaction are existing storage
 contracts, not redundant serialization to remove. Change-feed images retain
@@ -743,12 +767,97 @@ without schema introspection; that can fail for a non-STRING column. Common
 support for null values does not remove this native schema limitation. Nested
 nulls inside marked JSON STRINGs follow the JSON representation instead.
 
-The API does not require a JSON library, but native provider SDKs may still depend
-on one. These dependencies are not isolated from your application's dependencies.
+The API does not require a JSON library. The default Cosmos, DynamoDB and Spanner
+provider JARs now embed their native SDKs and Java runtime dependencies under
+provider-specific `com.multiclouddb.shaded.{cosmos,dynamo,spanner}` namespaces.
+Cosmos Jackson and Spanner Gson are included in this isolation boundary.
+Artifact coordinates and the portable API are unchanged; there is no separate
+shaded classifier to select.
+
+API/SPI classes and SLF4J remain shared. **JNI exceptions:** Cosmos retains
+`net.java.dev.jna:jna` and `jna-platform`, and Spanner retains
+`org.conscrypt:conscrypt-openjdk-uber`, as normal external dependencies. Maven/Gradle
+resolves these automatically; they are not `provided` dependencies. Their native
+binaries use fixed Java names, so they are not relocated. Application version
+mediation still applies to these exceptions: this is not complete isolation of
+every native dependency. Netty/gRPC native resources are bundled with the matching
+relocated loader prefixes.
+
+Applications using a cloud SDK directly must declare that SDK themselves. Do not
+import the relocated implementation packages, pass native SDK objects across the
+portable API, or cast exception causes to application SDK exception classes.
+Native causes are retained for diagnosis, but their class identities/names change;
+use `MulticloudDbException` and its portable error category instead. Native SDK
+ServiceLoader extensions, agents and reflection-based integrations targeting the
+original namespaces do not automatically apply to the private copies.
+This also affects public **implementation helpers on the classpath**, not just
+exception causes. For example, `CosmosErrorMapper.map(CosmosException, String)`
+now has a relocated native parameter in its bytecode descriptor: existing binaries
+must not link against the old signature. `DynamoContinuationToken.decode(String)`
+still erases to `Map`, but its values are private `AttributeValue` instances;
+casting them to the application's AWS `AttributeValue` fails at runtime.
+These provider packages were already unexported on JPMS. Use the portable API
+instead of importing implementation helpers; no portable API signature changes.
+Native SDK logger categories are relocated too; apply existing level/filter
+policies to the corresponding `com.multiclouddb.shaded.<provider>` prefix.
+An application `jcl-over-slf4j` bridge does not replace the providers' private
+Commons Logging. With that bridge present, the private Apache HTTP clients select
+`Jdk14Logger` (JUL) rather than the application's `SLF4JLog`. Without the bridge,
+JUL was already the baseline. This describes adapter selection, not guaranteed
+end-to-end log delivery; configure JUL/bridging explicitly for your deployment.
+
+Some tuning keys and resource names are also relocated. Verified examples in the
+current packaged artifacts are `com.multiclouddb.shaded.cosmos.io.netty.leakDetection.level`
+and `com.multiclouddb.shaded.dynamo.io.netty.leakDetection.level`, plus Cosmos
+`com.multiclouddb.shaded.cosmos.reactor.netty.ioWorkerCount` and
+`com.multiclouddb.shaded.cosmos.reactor.netty.pool.maxConnections`.
+Do not apply a blanket prefix replacement to every `io.netty`, `reactor` or
+`io.grpc` setting: inspect the specific packaged constant/resource and recheck
+after SDK upgrades. AWS's global execution-interceptor lookup now targets
+`com/multiclouddb/shaded/dynamo/software/amazon/awssdk/global/handlers/execution.interceptors`.
+Its referenced class names are private too; an application resource targeting
+the original SDK is not a provider extension point.
+
+Dynamo embeds the matched AWS STS, SSO and SSOOIDC modules needed by its default
+credential chain, including profile and web-identity factory discovery. Applications
+still supply their usual credential/profile/token configuration; this does not
+perform SSO login or guarantee that a configured role or token is authorized.
+JAR sizes increase, and embedded dependency/security updates require a new provider
+release rather than an application dependency override.
+
+Storage formats, numeric conversion, Unicode handling and cursor callbacks are
+unchanged by packaging; the existing Spanner limitations below still apply.
+The Java 17 classpath and explicit JPMS module names remain supported.
+GraalVM native-image packaging and arbitrary native-SDK instrumentation are not
+covered by this isolation change.
 
 JPMS applications require
 `com.multiclouddb.api`; opening DTO packages to an application mapper is the
 application's responsibility.
+
+For contributors, `mvn install -Punit` retains the source-level/native-mocking
+test lane. Then run the existing conformance harness against installed artifacts,
+outside the reactor:
+
+```bash
+mvn -f multiclouddb-conformance/pom.xml clean verify -DpackagedArtifacts
+```
+
+This forks clean and competing-dependency consumers on both classpath and
+module-path, checking published POMs, class origins, services, MR-JAR selection,
+JSON codecs and native loading. Standalone lanes retain only each provider's
+published runtime closure and exercise public factory/error paths. AWS profile
+probes exercise STS, SSO and SSOOIDC discovery with synthetic profiles and an
+unexpired fake token cache in a temporary home; they do not log in or contact AWS.
+Java argument files keep child JVM launches independent of classpath command-line
+length. White-box probes open selected packages **only
+in the test JVM**; provider modules do not export their private implementation.
+For local emulator conformance, add `-DpackagedEmulator -Pemulator-dynamo`
+(or `emulator-cosmos` / `emulator-spanner`) and the existing emulator connection
+properties. CI also consumes the deployed staging repository with a fresh Maven
+cache, so reactor classes or previously installed artifacts cannot conceal
+publication errors. These checks do not replace real-account authentication or
+validation on each supported OS/architecture.
 
 ##### Known Spanner nested-value decoding issue
 
@@ -2146,8 +2255,9 @@ metadata, so its final stored/commit size cannot be determined from the supplied
 fields alone. Cosmos and DynamoDB `update()` currently replace the document.
 
 Native failures continue through the existing provider error normalization.
-For example, Cosmos HTTP 413 retains the default non-retryable `PROVIDER_ERROR`
-classification, with its native status and cause preserved. DynamoDB
+For example, Cosmos HTTP 413 maps to non-retryable `INVALID_REQUEST`
+wherever it reaches the common Cosmos error mapper, with its native status,
+message, cause, provider details and diagnostics preserved. DynamoDB
 `ValidationException` maps to non-retryable `INVALID_REQUEST`; Spanner `INVALID_ARGUMENT` maps to
 `INVALID_REQUEST` with native retryability. Do not treat every provider quota
 error as a size error, or every `INVALID_REQUEST` as a size failure. Native
@@ -2155,6 +2265,10 @@ validation may occur after network I/O and incur cost. Inspect the normalized
 category/status and documented provider constraints; do not blindly retry an
 unchanged oversized request. No automatic chunking, offload or bypass option is
 provided.
+
+Cosmos HTTP 413 previously mapped to `PROVIDER_ERROR`. Update category-based
+switches, metrics and custom retry policies to account for `INVALID_REQUEST`;
+the native status remains 413 and `retryable` remains false.
 
 ### Exact input validation and nesting
 
