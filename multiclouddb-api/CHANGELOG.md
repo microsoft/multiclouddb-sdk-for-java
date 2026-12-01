@@ -70,9 +70,10 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Documentation
 
-- Explain application-side cost estimates from observed diagnostics, with a
-  Cosmos serverless example, separate Dynamo read/write pricing, missing-data
-  reporting and provisioned/Spanner billing limitations. No SDK pricing API.
+- Explain application-side cost estimates through properties-based pricing
+  policies and a common estimator example, with separate Dynamo read/write
+  meters, explicit unavailable results and provisioned/Spanner limitations.
+  Configuration and estimation remain application-owned; no SDK pricing API.
 - Align development Map examples with source-installed module versions and
   application-owned mapping/cursor callbacks. Clarify missing point-read payloads
   and result ownership. These documentation corrections do not change runtime

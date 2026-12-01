@@ -2469,57 +2469,169 @@ Before estimating:
    transfer, other services, discounts, free allowances and taxes can change
    the final charge; they are not priced by this example.
 
-For example, this application-side helper prices only the **observed RU portion**
-of a Cosmos serverless workload. The caller must confirm that all observations
-belong to the same serverless billing group and period. Missing observations
-are reported, not silently treated as zero. Imports are from
-`com.multiclouddb.api`, `java.math` and `java.util.List`.
+**Keep the estimation interface portable; keep pricing policy application-owned.**
+The SDK supplies observations. The application supplies resource/account, region,
+billing mode, currency, price period and, for DynamoDB, the native read/write
+classification. These cannot all be inferred from `OperationDiagnostics`.
+Use an application-owned properties file, configuration service or another
+trusted configuration source; the SDK does not read pricing configuration.
+
+The following is an **application example, not new SDK types or configuration
+keys**. Each named profile represents a billing group and meter. Replace the
+invented rates with applicable published/contracted prices; all three rates
+below are arithmetic examples, not current provider prices.
+
+```properties
+# The application associates each profile with its resource, region and price period.
+orders.provider=cosmos
+orders.meter=COSMOS_SERVERLESS_RU
+orders.currency=USD
+orders.pricePerMillion=1.00
+
+catalogReads.provider=dynamo
+catalogReads.meter=DYNAMO_ON_DEMAND_READ
+catalogReads.currency=USD
+catalogReads.pricePerMillion=1.00
+
+catalogWrites.provider=dynamo
+catalogWrites.meter=DYNAMO_ON_DEMAND_WRITE
+catalogWrites.currency=USD
+catalogWrites.pricePerMillion=1.00
+
+# Use EXTERNAL_BILLING for Spanner or provisioned Cosmos/Dynamo workloads.
+ledger.provider=spanner
+ledger.meter=EXTERNAL_BILLING
+ledger.currency=USD
+```
+
+For DynamoDB, select the read or write profile from the known native request
+semantics, not simply the public method name. The common capacity unit cannot
+detect a wrong read/write profile. Split mixed workloads before estimating.
+Only choose the usage-priced profiles when the resource actually uses the
+specified billing model; a Cosmos RU observation alone does not prove serverless.
+
+This Java 17 helper uses the same estimation method for every profile. It returns
+an explicit status, currency, coverage and explanation. An unavailable estimate
+has a null amount, never a fabricated zero. Missing/invalid configuration fails
+explicitly rather than silently selecting a default price.
 
 ```java
-static void estimateObservedServerlessRu(
-        List<OperationDiagnostics> observations, BigDecimal pricePerMillionRu) {
-    if (pricePerMillionRu.signum() < 0) {
-        throw new IllegalArgumentException("Price must be non-negative");
+import com.multiclouddb.api.*;
+import java.math.BigDecimal;
+import java.util.Currency;
+import java.util.Properties;
+
+class ApplicationCostEstimator {
+    enum Meter {
+        COSMOS_SERVERLESS_RU, DYNAMO_ON_DEMAND_READ,
+        DYNAMO_ON_DEMAND_WRITE, EXTERNAL_BILLING
     }
-    BigDecimal observedRu = BigDecimal.ZERO;
-    int missing = 0;
-    int incompleteCoverage = 0;
-    for (OperationDiagnostics d : observations) {
-        if (!ProviderId.COSMOS.equals(d.provider())) {
-            throw new IllegalArgumentException("Expected a Cosmos serverless billing group");
+    enum Status { ESTIMATED, UNAVAILABLE }
+
+    record PricingPolicy(ProviderId provider, Meter meter, Currency currency,
+                         BigDecimal pricePerMillion) {
+        PricingPolicy {
+            java.util.Objects.requireNonNull(provider);
+            java.util.Objects.requireNonNull(meter);
+            java.util.Objects.requireNonNull(currency);
+            if (meter != Meter.EXTERNAL_BILLING) {
+                ProviderId expected = meter == Meter.COSMOS_SERVERLESS_RU
+                        ? ProviderId.COSMOS : ProviderId.DYNAMO;
+                if (!expected.equals(provider)) {
+                    throw new IllegalArgumentException("Provider does not match pricing meter");
+                }
+                if (pricePerMillion == null || pricePerMillion.signum() < 0) {
+                    throw new IllegalArgumentException("A non-negative price is required");
+                }
+            }
+        }
+    }
+    record CostEstimate(Status status, BigDecimal amount, Currency currency,
+                        ResourceConsumption.Coverage coverage, String note) {}
+
+    static PricingPolicy loadPolicy(Properties properties, String profile) {
+        String prefix = profile + ".";
+        Meter meter = Meter.valueOf(required(properties, prefix + "meter"));
+        return new PricingPolicy(
+                ProviderId.fromId(required(properties, prefix + "provider")),
+                meter, Currency.getInstance(required(properties, prefix + "currency")),
+                meter == Meter.EXTERNAL_BILLING ? null
+                        : new BigDecimal(required(properties, prefix + "pricePerMillion")));
+    }
+
+    private static String required(Properties properties, String key) {
+        String value = properties.getProperty(key);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Missing pricing property: " + key);
+        }
+        return value.trim();
+    }
+
+    static CostEstimate estimate(OperationDiagnostics d, PricingPolicy policy) {
+        if (!policy.provider().equals(d.provider())) {
+            throw new IllegalArgumentException("Diagnostics do not match pricing profile");
         }
         ResourceConsumption usage = d.consumption();
+        if (policy.meter() == Meter.EXTERNAL_BILLING) {
+            return new CostEstimate(Status.UNAVAILABLE, null, policy.currency(),
+                    usage == null ? null : usage.coverage(),
+                    "Requires capacity/deployment and billing data outside diagnostics");
+        }
         if (usage == null) {
-            missing++;
-            continue;
+            return new CostEstimate(Status.UNAVAILABLE, null, policy.currency(), null,
+                    "Provider consumption was not available");
         }
-        if (usage.unit() != ResourceConsumption.Unit.COSMOS_REQUEST_UNIT) {
-            throw new IllegalArgumentException("Cannot mix consumption units");
+        ResourceConsumption.Unit expected = policy.meter() == Meter.COSMOS_SERVERLESS_RU
+                ? ResourceConsumption.Unit.COSMOS_REQUEST_UNIT
+                : ResourceConsumption.Unit.DYNAMODB_CAPACITY_UNIT;
+        if (usage.unit() != expected) {
+            throw new IllegalArgumentException("Consumption unit does not match pricing profile");
         }
-        observedRu = observedRu.add(BigDecimal.valueOf(usage.amount()));
-        if (usage.coverage() != ResourceConsumption.Coverage.COMPLETE) {
-            incompleteCoverage++;
-        }
+        BigDecimal amount = BigDecimal.valueOf(usage.amount()).movePointLeft(6)
+                .multiply(policy.pricePerMillion());
+        return new CostEstimate(Status.ESTIMATED, amount, policy.currency(), usage.coverage(),
+                "Observed usage only; not a complete bill or guaranteed retry-inclusive total");
     }
-    BigDecimal estimatedUsageCharge = observedRu.movePointLeft(6)
-            .multiply(pricePerMillionRu);
-    System.out.printf(
-            "Observed RU=%s; estimated usage charge=%s; missing=%d; non-complete=%d%n",
-            observedRu, estimatedUsageCharge.toPlainString(), missing, incompleteCoverage);
 }
 ```
 
-With an **invented** price of 1.00 currency unit per million RU, 2,000,000
-observed RU would produce a usage estimate of 2.00 currency units. This is an
-arithmetic example, not a current Azure price. A zero result with missing
-observations does not mean the workload was free.
+Load configuration once at application startup, then reuse the selected policy.
+The call site below is unchanged across providers; `billingProfile` is selected
+by the application for the resource and request meter. Use the same approach
+with query/feed page diagnostics or available typed-failure diagnostics.
 
-For DynamoDB on-demand, apply the same scaling separately to observed read
-capacity and observed write capacity, using each meter's price per million
-request units, then add the two estimates in the same currency. Do not use
-`requestCharge()` for availability checks or apply a write price to all
-`DYNAMODB_CAPACITY_UNIT` values. Streams consumption and absent metadata cannot
-be priced from this API.
+```java
+Properties prices = new Properties();
+try (var reader = java.nio.file.Files.newBufferedReader(
+        java.nio.file.Path.of("pricing.properties"))) {
+    prices.load(reader); // Let configuration/I/O errors fail startup.
+}
+var policy = ApplicationCostEstimator.loadPolicy(prices, billingProfile);
+
+OperationDiagnostics d = response.diagnostics();
+var estimate = ApplicationCostEstimator.estimate(d, policy);
+if (estimate.status() == ApplicationCostEstimator.Status.ESTIMATED) {
+    System.out.printf("Observed usage estimate: %s %s; coverage=%s; %s%n",
+            estimate.amount().toPlainString(), estimate.currency().getCurrencyCode(),
+            estimate.coverage(), estimate.note());
+} else {
+    System.out.println("Estimate unavailable: " + estimate.note());
+}
+```
+
+With the **invented** rate of 1.00 per million units, 2,000,000 observed units
+produce an estimate of 2.00 in the configured currency. No rounding to cents
+is applied per call, so small estimates are not lost before aggregation.
+Sum estimates only within matching billing groups/currencies and track
+`UNAVAILABLE` counts and non-complete coverage separately. No observations, or
+only unavailable observations, is not evidence of a zero-cost workload.
+Even `COMPLETE` usage coverage would not include all other bill components.
+
+This makes the **application interface portable, not the underlying billing
+models equivalent**. Do not use `requestCharge()` to check availability. Streams
+consumption cannot be priced from this API, and provisioned/Spanner estimation
+would need a separate application policy with external billing inputs, not a
+latency-to-price conversion or a guessed per-request cost.
 
 For a forecast, measure a representative workload mix, estimate average observed
 units per logical operation including its pages, and multiply by the planned
