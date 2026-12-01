@@ -388,6 +388,11 @@ without importing native SDK types. These measurements are not monetary bills.
 capacity. Spanner does not expose an equivalent per-request charge; users
 consult Cloud Billing. ResultSetStats and commit mutation counts are not fees.
 
+Application-side estimation guidance in the [diagnostics guide](../../docs/guide.md#estimating-cost-from-diagnostics)
+may apply caller-supplied, billing-model-specific rates to observed usage.
+Missing usage and unknown coverage must remain explicit; this does not add an
+SDK pricing API, billing integration or a guarantee of complete monetary totals.
+
 **Independent Test**: The same consumer reads point-response timing/outcome and
 optional consumption across providers. A measured zero is distinguishable from
 unavailable; unavailable Spanner consumption is not a failure.

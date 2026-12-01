@@ -2431,6 +2431,107 @@ method. Existing native metadata getters remain; new diagnostics extensions
 are additive. SPI point calls return carriers whose metadata is finalized at
 the public wrapper; management/cursor SPI contracts remain unchanged.
 
+### Estimating Cost from Diagnostics
+
+Diagnostics report **observed resource usage, not a bill**. Applications can
+apply a matching price to that usage for a limited estimate; the SDK does not
+fetch prices, identify billing modes or calculate charges.
+
+| Billing model | How diagnostics help | What else is needed |
+|---|---|---|
+| Cosmos DB serverless | Sum observed `COSMOS_REQUEST_UNIT` amounts, divide by 1,000,000 and multiply by the applicable price per million RU | Account/region/currency-specific serverless price; other bill components are separate |
+| Cosmos DB manual/autoscale provisioned throughput | Measure workload RU demand and compare query/operation efficiency | Provisioned/autoscaled RU/s and applicable hourly billing rules; consumed RU is not provisioned RU/s |
+| DynamoDB on-demand | Sum observed read and write capacity separately, then apply the corresponding read/write request-unit prices | Verified request/meter classification, region, table class and applicable pricing; the common unit does not distinguish reads from writes |
+| DynamoDB provisioned capacity | Measure usage to inform capacity planning | Provisioned read/write capacity over time and its hourly prices; observed consumption is not reserved capacity |
+| Spanner | Compare operation latency and workload volume, not per-request monetary cost | Cloud Billing and deployment/storage/network information; `consumption()` is unavailable |
+
+Before estimating:
+
+1. Group observations by resource/account, region, billing mode, currency and
+   price period. Keep Cosmos RU and Dynamo capacity separate. For Dynamo,
+   separate read/write meters using the known native workload, not only
+   `operation()`: a public query may contain native PartiQL. Do not apply one
+   price to a mixed read/write batch or invent an index/replication breakdown.
+2. Collect each returned page or point diagnostic once, plus available typed
+   failure diagnostics. Do not multiply an observed amount by `itemCount()` or
+   apply item-size/consistency factors again: the native observation already
+   reflects the work it covers. Do not retry operations just to obtain a price.
+3. Count missing consumption separately from observed zero. Current
+   `coverage()` is `UNKNOWN`: hidden requests/retries, cursor hydration and
+   shard transitions are not guaranteed to be included. Do not add guessed
+   retries or call the result a complete total or guaranteed lower bound.
+4. Supply the applicable published or contracted rate yourself, and reconcile
+   against provider usage/billing reports. Storage, backup, replication, data
+   transfer, other services, discounts, free allowances and taxes can change
+   the final charge; they are not priced by this example.
+
+For example, this application-side helper prices only the **observed RU portion**
+of a Cosmos serverless workload. The caller must confirm that all observations
+belong to the same serverless billing group and period. Missing observations
+are reported, not silently treated as zero. Imports are from
+`com.multiclouddb.api`, `java.math` and `java.util.List`.
+
+```java
+static void estimateObservedServerlessRu(
+        List<OperationDiagnostics> observations, BigDecimal pricePerMillionRu) {
+    if (pricePerMillionRu.signum() < 0) {
+        throw new IllegalArgumentException("Price must be non-negative");
+    }
+    BigDecimal observedRu = BigDecimal.ZERO;
+    int missing = 0;
+    int incompleteCoverage = 0;
+    for (OperationDiagnostics d : observations) {
+        if (!ProviderId.COSMOS.equals(d.provider())) {
+            throw new IllegalArgumentException("Expected a Cosmos serverless billing group");
+        }
+        ResourceConsumption usage = d.consumption();
+        if (usage == null) {
+            missing++;
+            continue;
+        }
+        if (usage.unit() != ResourceConsumption.Unit.COSMOS_REQUEST_UNIT) {
+            throw new IllegalArgumentException("Cannot mix consumption units");
+        }
+        observedRu = observedRu.add(BigDecimal.valueOf(usage.amount()));
+        if (usage.coverage() != ResourceConsumption.Coverage.COMPLETE) {
+            incompleteCoverage++;
+        }
+    }
+    BigDecimal estimatedUsageCharge = observedRu.movePointLeft(6)
+            .multiply(pricePerMillionRu);
+    System.out.printf(
+            "Observed RU=%s; estimated usage charge=%s; missing=%d; non-complete=%d%n",
+            observedRu, estimatedUsageCharge.toPlainString(), missing, incompleteCoverage);
+}
+```
+
+With an **invented** price of 1.00 currency unit per million RU, 2,000,000
+observed RU would produce a usage estimate of 2.00 currency units. This is an
+arithmetic example, not a current Azure price. A zero result with missing
+observations does not mean the workload was free.
+
+For DynamoDB on-demand, apply the same scaling separately to observed read
+capacity and observed write capacity, using each meter's price per million
+request units, then add the two estimates in the same currency. Do not use
+`requestCharge()` for availability checks or apply a write price to all
+`DYNAMODB_CAPACITY_UNIT` values. Streams consumption and absent metadata cannot
+be priced from this API.
+
+For a forecast, measure a representative workload mix, estimate average observed
+units per logical operation including its pages, and multiply by the planned
+operation volume before applying prices. Report sample size, missing observations
+and coverage limitations. Changing document sizes, query selectivity, indexes
+or consistency can invalidate the sample. For provisioned modes, use workload
+measurements to size capacity rather than treating this usage calculation as
+the monthly bill.
+
+Consult current provider documentation rather than embedding fixed rates:
+[Cosmos provisioned versus serverless](https://learn.microsoft.com/en-us/azure/cosmos-db/throughput-serverless),
+[Cosmos billing](https://learn.microsoft.com/en-us/azure/cosmos-db/understand-your-bill),
+[DynamoDB on-demand units](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/on-demand-capacity-mode.html)
+and [DynamoDB pricing](https://aws.amazon.com/dynamodb/pricing/).
+For Spanner, use the billing guidance below; latency is not a price multiplier.
+
 ### Checking Spanner Billing
 
 Spanner does not return a per-call RU-equivalent charge. Execution time,
