@@ -27,6 +27,7 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   nested values. Other classes and out-of-range writes fail before provider I/O.
   Query/read/feed/cursor rules are not narrowed. See
   [numeric migration guidance](guide.md#supported-values-and-numeric-precision).
+  ([PR #131](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/131))
 - Cache completed container identities during common write/cursor validation.
   Write validation rechecks subtree height at each reuse depth; cycles and writes
   beyond the 32-level boundary remain rejected. This does not bound native serialization
@@ -183,6 +184,7 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Decode native exponent-only `N` tokens as Double across point reads, query
   routes and selected feed images, including nested containers. Plain integer
   overflow and high-precision/number-set limitations remain.
+  ([PR #131](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/131))
 
 **Added:**
 

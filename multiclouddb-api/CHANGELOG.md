@@ -16,6 +16,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   including nested values. Negative zero is allowed without guaranteed sign
   preservation. No implicit conversion is added. Query/read/feed/cursor policies
   remain unchanged; readable documents can fail when written back.
+  ([PR #131](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/131))
 - **Breaking:** Narrow cursor deserializer callback numeric results to the exact
   Byte, Short, Integer, Long, Float, Double, BigInteger and BigDecimal classes.
   Previously accepted BigInteger/BigDecimal subclasses now fail with the existing

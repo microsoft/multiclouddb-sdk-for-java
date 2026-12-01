@@ -14,6 +14,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   Existing plain Integer/Long and dotted Double representations are retained.
   This does not add arbitrary-precision reads, plain integer overflow support
   or a new native number-set policy.
+  ([PR #131](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/131))
 
 ### Changed
 
