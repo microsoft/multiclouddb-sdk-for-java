@@ -3,6 +3,10 @@
 
 package com.multiclouddb.api.changefeed;
 
+import com.multiclouddb.api.MulticloudDbClient;
+
+import com.multiclouddb.api.TestJson;
+
 import com.multiclouddb.api.changefeed.internal.CursorToken;
 import com.multiclouddb.api.changefeed.internal.CursorAnchor;
 import com.multiclouddb.api.changefeed.internal.PartitionPosition;
@@ -15,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChangeFeedCursorTest {
+    private final MulticloudDbClient client = TestJson.client();
 
     @Test
     @DisplayName("now() returns an unhydrated sentinel with the sentinel provider id")
@@ -40,11 +45,11 @@ class ChangeFeedCursorTest {
     }
 
     @Test
-    @DisplayName("toToken round-trips through fromToken into an equal CursorToken")
-    void toTokenRoundTrip() {
+    @DisplayName("client encode/decode round-trip into an equal CursorToken")
+    void clientTokenRoundTrip() {
         ChangeFeedCursor original = ChangeFeedCursor.now();
-        String wire = original.toToken();
-        ChangeFeedCursor decoded = ChangeFeedCursor.fromToken(wire);
+        String wire = client.encodeChangeFeedCursor(original);
+        ChangeFeedCursor decoded = client.decodeChangeFeedCursor(wire);
         assertEquals(original.token().providerId(), decoded.token().providerId());
         assertEquals(original.token().anchor(), decoded.token().anchor());
         assertEquals(original.token().partitions(), decoded.token().partitions());
@@ -52,9 +57,9 @@ class ChangeFeedCursorTest {
     }
 
     @Test
-    @DisplayName("fromToken on garbage raises CursorExpiredException")
-    void fromTokenGarbageThrows() {
-        assertThrows(CursorExpiredException.class, () -> ChangeFeedCursor.fromToken("not-a-real-token"));
+    @DisplayName("client decode on garbage raises CursorExpiredException")
+    void clientDecodeGarbageThrows() {
+        assertThrows(CursorExpiredException.class, () -> client.decodeChangeFeedCursor("not-a-real-token"));
     }
 
     @Test
@@ -73,10 +78,10 @@ class ChangeFeedCursorTest {
                         List.of(new PartitionPosition("p0", "@@ITER:opaque/\ud800"),
                                 new PartitionPosition("p1", null)), 604_800_000);
                 var cursor = new ChangeFeedCursor(state);
-                String saved = cursor.toToken();
-                var restored = ChangeFeedCursor.fromToken(saved);
+                String saved = client.encodeChangeFeedCursor(cursor);
+                var restored = client.decodeChangeFeedCursor(saved);
                 assertEquals(state, restored.token());
-                assertEquals(saved, restored.toToken());
+                assertEquals(saved, client.encodeChangeFeedCursor(restored));
                 assertFalse(restored.isUnhydratedSentinel());
             }
         }
@@ -86,7 +91,7 @@ class ChangeFeedCursorTest {
     void oldUnhydratedSentinelStillResumesAsLiveTipNotAsCheckpoint() {
         var state = new CursorToken(ChangeFeedCursor.SENTINEL_PROVIDER, null, 0,
                 CursorAnchor.NOW, List.of());
-        var restored = ChangeFeedCursor.fromToken(new ChangeFeedCursor(state).toToken());
+        var restored = client.decodeChangeFeedCursor(client.encodeChangeFeedCursor(new ChangeFeedCursor(state)));
         assertTrue(restored.isUnhydratedSentinel());
         assertEquals(state, restored.token());
     }

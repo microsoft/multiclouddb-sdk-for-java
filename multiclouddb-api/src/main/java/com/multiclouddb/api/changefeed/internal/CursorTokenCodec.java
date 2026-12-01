@@ -5,6 +5,7 @@ package com.multiclouddb.api.changefeed.internal;
 
 import com.multiclouddb.api.MulticloudDbError;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
+import com.multiclouddb.api.OperationNames;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceAddress;
 import com.multiclouddb.api.changefeed.CursorExpiredException;
@@ -16,11 +17,15 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.function.BiFunction;
 
 /**
  * Encodes/decodes the opaque token wire format used by
- * {@link com.multiclouddb.api.changefeed.ChangeFeedCursor#toToken()} and
- * {@link com.multiclouddb.api.changefeed.ChangeFeedCursor#fromToken(String)}.
+ * {@link com.multiclouddb.api.MulticloudDbClient#encodeChangeFeedCursor(
+ * com.multiclouddb.api.changefeed.ChangeFeedCursor)} and
+ * {@link com.multiclouddb.api.MulticloudDbClient#decodeChangeFeedCursor(String)}.
  *
  * <h3>Wire format</h3>
  * Base64URL (no padding) of UTF-8 JSON:
@@ -51,6 +56,8 @@ import java.util.LinkedHashMap;
  *   <li>{@code VERSION_UNSUPPORTED} — token codec version higher than the SDK supports.</li>
  *   <li>{@code TOKEN_AGED_OUT} — issued-at is older than {@link #MAX_TOKEN_AGE_MILLIS}.</li>
  * </ul>
+ * Callback contract and result-access failures raise sanitized
+ * {@link IllegalStateException}s, without original messages or causes.
  * Providers may additionally surface {@code PROVIDER_TRIMMED} (events trimmed
  * out from the provider's retention window) or {@code ITERATOR_EXPIRED} (a
  * persisted server-side iterator handle aged out before its next read) from
@@ -98,7 +105,7 @@ public final class CursorTokenCodec {
     public static final String REASON_ITERATOR_EXPIRED     = "ITERATOR_EXPIRED";
 
     /**
-     * Maximum client-side age of a token before {@link #decode(String)} treats
+     * Maximum client-side age of a token before {@link #decode(String, BiFunction)} treats
      * it as expired. Matches the v1 portable 24-hour baseline.
      * <p>
      * Note: {@code issuedAt} is refreshed every time a provider returns a
@@ -118,10 +125,11 @@ public final class CursorTokenCodec {
      * Encode the given token to its Base64URL JSON wire form.
      *
      * @param token cursor state to persist
+     * @param serializer client-configured JSON writer for neutral values
      * @return opaque Base64URL JSON
      * @throws IllegalStateException if JSON encoding fails
      */
-    public static String encode(CursorToken token) {
+    public static String encode(CursorToken token, Function<Object, String> serializer) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("v", CursorToken.VERSION);
         payload.put("p", token.providerId().id());
@@ -156,7 +164,7 @@ public final class CursorTokenCodec {
         payload.put("s", partitionEntries);
 
         try {
-            byte[] json = escapeSurrogates(JsonSupport.write(payload)).getBytes(StandardCharsets.UTF_8);
+            byte[] json = escapeSurrogates(JsonSupport.write(payload, serializer)).getBytes(StandardCharsets.UTF_8);
             return B64_ENC.encodeToString(json);
         } catch (IOException e) {
             throw new IllegalStateException("Failed to encode change-feed cursor token");
@@ -168,20 +176,24 @@ public final class CursorTokenCodec {
      * {@link CursorToken}.
      *
      * @param token Base64URL JSON string previously produced by {@link #encode}
+     * @param deserializer client-configured JSON reader for neutral values
      * @return decoded and validated cursor state
+     * @throws IllegalStateException if the callback violates its contract
      * @throws CursorExpiredException on JSON processing failure, invalid token state or client-side
      *                                age-out (categorised in
      *                                {@link MulticloudDbError#providerDetails()
      *                                providerDetails["reason"]}).
      */
-    public static CursorToken decode(String token) {
-        return decode(token, System.currentTimeMillis());
+    public static CursorToken decode(String token, BiFunction<String, Class<?>, Object> deserializer) {
+        return decode(token, System.currentTimeMillis(), deserializer);
     }
 
     /**
      * Decode with an injected "now" — for testability.
      */
-    static CursorToken decode(String token, long nowEpochMillis) {
+    static CursorToken decode(String token, long nowEpochMillis,
+                              BiFunction<String, Class<?>, Object> deserializer) {
+        Objects.requireNonNull(deserializer, "JSON deserializer is required");
         if (token == null || token.isBlank()) {
             throw expired(REASON_MALFORMED, "token is null or blank", null);
         }
@@ -195,16 +207,16 @@ public final class CursorTokenCodec {
 
         Object parsed;
         try {
-            parsed = JsonSupport.read(new String(raw, StandardCharsets.UTF_8));
+            parsed = JsonSupport.read(new String(raw, StandardCharsets.UTF_8), deserializer);
         } catch (IOException e) {
             throw expired(REASON_MALFORMED,
-                    "token payload is not valid JSON", null);
+                    "token payload is not valid JSON: " + JsonSupport.processingFailureDetail(e), null);
         }
         if (!(parsed instanceof Map<?, ?> root)) {
             throw expired(REASON_MALFORMED, "token payload is not a JSON object", null);
         }
 
-        int version = CursorFieldCoercions.asInt(root.get("v"), -1);
+        int version = JsonSupport.access(() -> CursorFieldCoercions.asInt(root.get("v"), -1));
         if (version < 0) {
             throw expired(REASON_MALFORMED, "token missing required field 'v'", null);
         }
@@ -216,7 +228,7 @@ public final class CursorTokenCodec {
         }
 
         String providerId = textRequired(root, "p");
-        long issuedAt = CursorFieldCoercions.asLong(root.get("i"), Long.MIN_VALUE);
+        long issuedAt = JsonSupport.access(() -> CursorFieldCoercions.asLong(root.get("i"), Long.MIN_VALUE));
         if (issuedAt == Long.MIN_VALUE) {
             throw expired(REASON_MALFORMED, "token missing required field 'i'", null);
         }
@@ -229,9 +241,9 @@ public final class CursorTokenCodec {
         }
 
         ResourceAddress resource = null;
-        Object resourceValue = root.get("r");
+        Object resourceValue = JsonSupport.access(() -> root.get("r"));
         if (resourceValue != null) {
-            String r = CursorFieldCoercions.text(resourceValue, "null");
+            String r = JsonSupport.access(() -> CursorFieldCoercions.text(resourceValue, "null"));
             int slash = r.indexOf('/');
             if (slash <= 0 || slash == r.length() - 1) {
                 throw expired(REASON_MALFORMED,
@@ -253,13 +265,13 @@ public final class CursorTokenCodec {
         // baseline floor so a malformed/tiny value cannot silently shorten
         // the portable guarantee.
         long effectiveRetentionMillis = MAX_TOKEN_AGE_MILLIS;
-        Object retentionValue = root.get("e");
+        Object retentionValue = JsonSupport.access(() -> root.get("e"));
         if (retentionValue != null) {
-            if (!CursorFieldCoercions.canConvertToLong(retentionValue)) {
+            if (!JsonSupport.access(() -> CursorFieldCoercions.canConvertToLong(retentionValue))) {
                 throw expired(REASON_MALFORMED,
                         "token effective-retention 'e' is not a long", null);
             }
-            long encoded = CursorFieldCoercions.asLong(retentionValue, 0);
+            long encoded = JsonSupport.access(() -> CursorFieldCoercions.asLong(retentionValue, 0));
             if (encoded <= 0) {
                 throw expired(REASON_MALFORMED,
                         "token effective-retention 'e' must be > 0", null);
@@ -268,19 +280,21 @@ public final class CursorTokenCodec {
         }
 
         List<PartitionPosition> partitions = new ArrayList<>();
-        Object partitionValues = root.get("s");
+        Object partitionValues = JsonSupport.access(() -> root.get("s"));
         if (!(partitionValues instanceof List<?> entries)) {
             throw expired(REASON_MALFORMED, "token missing or non-array partitions 's'", null);
         }
-        for (Object element : entries) {
+        var iterator = JsonSupport.access(entries::iterator);
+        while (JsonSupport.access(() -> iterator.hasNext())) {
+            Object element = JsonSupport.access(() -> iterator.next());
             if (!(element instanceof Map<?, ?> p)) {
                 throw expired(REASON_MALFORMED, "partition entry is not a JSON object", null);
             }
-            String partId = CursorFieldCoercions.text(p.get("id"), null);
+            String partId = JsonSupport.access(() -> CursorFieldCoercions.text(p.get("id"), null));
             if (partId == null || partId.isBlank()) {
                 throw expired(REASON_MALFORMED, "partition entry missing 'id'", null);
             }
-            String cont = CursorFieldCoercions.text(p.get("c"), null);
+            String cont = JsonSupport.access(() -> CursorFieldCoercions.text(p.get("c"), null));
             try {
                 partitions.add(new PartitionPosition(partId, cont));
             } catch (IllegalArgumentException e) {
@@ -362,7 +376,7 @@ public final class CursorTokenCodec {
     }
 
     private static String textRequired(Map<?, ?> root, String field) {
-        Object value = root.get(field);
+        Object value = JsonSupport.access(() -> root.get(field));
         if (!(value instanceof String text) || text.isBlank()) {
             throw expired(REASON_MALFORMED, "token missing required field '" + field + "'", null);
         }
@@ -396,9 +410,9 @@ public final class CursorTokenCodec {
      * Build a {@link CursorExpiredException} for a token-decode failure. After
      * the provider/resource-match validators were moved to dedicated
      * constructors that receive the runtime provider, this helper is scoped to
-     * the decode path only — {@link #decode(String, long)} is invoked from
-     * {@code ChangeFeedCursor.fromToken(...)}, never inside a provider call —
-     * so {@code operation} is hard-coded to {@code "fromToken"} and
+     * the decode path only — {@link #decode(String, long, BiFunction)} is invoked from
+     * {@code MulticloudDbClient.decodeChangeFeedCursor(...)}, never inside a provider call —
+     * so {@code operation} is {@code "decodeChangeFeedCursor"} and
      * {@code provider} is left {@code null}: token decoding has no notion of
      * a runtime provider until {@code validateProviderMatch(...)} runs.
      */
@@ -407,7 +421,7 @@ public final class CursorTokenCodec {
                 MulticloudDbErrorCategory.CURSOR_EXPIRED,
                 message,
                 null,
-                "fromToken",
+                OperationNames.DECODE_CHANGE_FEED_CURSOR,
                 false,
                 Map.of(DETAIL_REASON, reason));
         return cause != null ? new CursorExpiredException(err, cause) : new CursorExpiredException(err);

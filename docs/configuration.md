@@ -3,10 +3,17 @@
 All configuration flows through `MulticloudDbClientConfig` or a `.properties` file.
 Select a provider and supply its connection and auth properties.
 
-There is no client-level POJO mapper or JSON serializer option. Cursor
-persistence uses an [SDK-owned codec](guide.md#sdk-owned-cursor-encoding)
-through `toToken()` / `fromToken(String)`, independently of document mapping.
-Neither cursor persistence nor client construction requires JSON configuration.
+There is no client-level POJO mapper. Change-feed cursor persistence has a
+programmatic builder setting:
+`changeFeedCursorSerialization(Function<Object,String>, BiFunction<String,Class<?>,Object>)`.
+Register both callbacks once, then use `client.encodeChangeFeedCursor(cursor)` /
+`client.decodeChangeFeedCursor(token)`. This setting cannot be supplied through
+a `.properties` file and does not affect document mapping or query tokens.
+
+The pair is optional for client construction and in-memory feed reads; persistence
+without it fails with `IllegalStateException`. Null callbacks are rejected before
+replacing an existing pair. The API provides no default JSON library.
+See the [callback contract and compatible application adapter](guide.md#client-level-cursor-serialization).
 
 ---
 

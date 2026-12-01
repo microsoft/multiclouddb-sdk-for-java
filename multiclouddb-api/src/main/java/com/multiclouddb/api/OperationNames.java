@@ -53,5 +53,11 @@ public final class OperationNames {
 
     /** Drain one page of change events from a change-feed cursor. */
     public static final String READ_CHANGES = "readChanges";
+
+    /** Encode a change-feed cursor using client-level JSON callbacks. */
+    public static final String ENCODE_CHANGE_FEED_CURSOR = "encodeChangeFeedCursor";
+
+    /** Decode a change-feed cursor using client-level JSON callbacks. */
+    public static final String DECODE_CHANGE_FEED_CURSOR = "decodeChangeFeedCursor";
 }
 

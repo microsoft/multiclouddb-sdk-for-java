@@ -21,6 +21,14 @@ public final class TestJson {
             .disable(DeserializationFeature.USE_LONG_FOR_INTS);
     private TestJson() {}
 
+    /** Client with application JSON configured and no native resources. */
+    public static MulticloudDbClient client() {
+        return new com.multiclouddb.api.internal.DefaultMulticloudDbClient(
+                org.mockito.Mockito.mock(com.multiclouddb.spi.MulticloudDbProviderClient.class),
+                MulticloudDbClientConfig.builder().provider(ProviderId.COSMOS)
+                        .changeFeedCursorSerialization(TestJson::write, TestJson::read).build());
+    }
+
     public static String write(Object value) {
         try {
             return MAPPER.writeValueAsString(value);

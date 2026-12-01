@@ -720,7 +720,7 @@ The former 400 KB task premise is superseded, not a future offload/chunk thresho
 
 ## Phase 19: User Story 14 — Portable Change Feed (Priority: P2)
 
-**Goal**: Deliver a portable pull-mode change feed across Cosmos / Dynamo / Spanner. Three primitives: `ChangeFeedCursor.now()`, `ChangeFeedCursor.fromToken(token)`, and `MulticloudDbClient.readChanges(addr, cursor)`. See `plan.md` → *Change Feed (US14) — Planning Addendum* for the per-provider mapping and the deferred-work register.
+**Goal**: Deliver a portable pull-mode change feed across Cosmos / Dynamo / Spanner. Register change-feed JSON callbacks once on the client for encode/decode; keep the cursor immutable and callback-free. Entry points: `ChangeFeedCursor.now()`, `client.decodeChangeFeedCursor(token)`, and `MulticloudDbClient.readChanges(addr, cursor)`. See `plan.md` → *Change Feed (US14) — Planning Addendum* for the per-provider mapping and the deferred-work register.
 
 - [x] T162 [US14] Public API types in `multiclouddb-api`: `ChangeFeedCursor`, `ChangeFeedPage`, `ChangeEvent`, `ChangeType`, `CursorExpiredException`.
   Files: `multiclouddb-api/src/main/java/com/multiclouddb/api/changefeed/*.java`
@@ -740,7 +740,7 @@ The former 400 KB task premise is superseded, not a future offload/chunk thresho
   Files: `multiclouddb-api/src/main/java/com/multiclouddb/api/Capability.java`, `multiclouddb-provider-cosmos/...CosmosCapabilities.java`, `multiclouddb-provider-dynamo/...DynamoCapabilities.java`, `multiclouddb-provider-spanner/...SpannerCapabilities.java`
 - [x] T170 [US14] Conformance suite `us14`: cross-provider behavioural coverage (live-tip semantics, ordering within partition, resume across re-bootstrap, expired-token diagnostics, per-partition cursor mint). Per-provider concrete subclasses run the suite under Cosmos AVAD, Dynamo `NEW_AND_OLD_IMAGES`, and Spanner with a provisioned change stream.
   Files: `multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/us14/ChangeFeedConformanceTest.java` + per-provider `*ChangeFeedConformanceTest.java`
-- [x] T171 [US14] Error-normalization coverage for the codec-side aged-token path: mint a `CursorToken` with `issuedAt = now-25h`, encode, call `ChangeFeedCursor.fromToken(...)`, assert `CursorExpiredException` with `operation="fromToken"`, `retryable=false`, and `providerDetails.reason="TOKEN_AGED_OUT"`.
+- [x] T171 [US14] Error-normalization coverage for the codec-side aged-token path: mint a `CursorToken` with `issuedAt = now-25h`, encode, call `client.decodeChangeFeedCursor(...)`, assert `CursorExpiredException` with `operation="decodeChangeFeedCursor"`, `retryable=false`, and `providerDetails.reason="TOKEN_AGED_OUT"`.
   File: `multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/us2/ErrorNormalizationConformanceTest.java`
 - [x] T172 [US14] Documentation: add `changeStream.<collection>` (Spanner) connection key to `docs/configuration.md`; add `Change Feeds` section to `docs/guide.md` describing the three primitives, the Cosmos AVAD container-provisioning prerequisite, the deferred sub-capabilities, and Spanner `CREATE CHANGE STREAM` provisioning prerequisite; add `[Unreleased]` *Added — Change-Feed support* sections to `multiclouddb-provider-{cosmos,dynamo,spanner}` in `docs/changelog.md`.
   Files: `docs/configuration.md`, `docs/guide.md`, `docs/changelog.md`

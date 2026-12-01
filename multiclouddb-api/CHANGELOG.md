@@ -9,14 +9,18 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- **Breaking (from the intermediate callback API):** Replace
-  `toToken(serializer)` / `fromToken(token, deserializer)` with `toToken()` /
-  `fromToken(token)`. The SDK owns cursor encoding through an internal Gson 2.15
-  streaming codec; no application callback or client-level serializer is needed.
-  Remove callback arguments and recompile. Existing v1 Base64URL JSON tokens,
-  numeric/parser compatibility, sentinel behavior, retention and binding checks
-  are preserved. Jackson stays test-only in the API module; Gson is a runtime
-  dependency with no public JSON-library types or configuration.
+- **Breaking cursor persistence API:** Register the JSON callback pair once via
+  `MulticloudDbClientConfig.Builder.changeFeedCursorSerialization(serializer, deserializer)`.
+  Replace cursor `toToken(serializer)` / static `fromToken(token, deserializer)`
+  (and the earlier PR draft's no-callback variants) with
+  `client.encodeChangeFeedCursor(cursor)` / `client.decodeChangeFeedCursor(token)`.
+  The cursor retains only immutable data. No production Gson or Jackson dependency
+  is added to the API module; JSON syntax belongs to the application callbacks.
+  Missing configuration fails explicitly; in-memory reads do not require callbacks.
+  Existing v1 tokens remain compatible with the documented parser/numeric profile;
+  sentinel, retention, binding and sanitized callback-error behavior are preserved.
+  Decode errors now identify `decodeChangeFeedCursor`; closed clients fail first.
+  Document mapping and query continuation tokens are unchanged.
 - **Breaking:** Limit create/update/upsert document numbers to Integer/Long in
   inclusive +/-9007199254740991 and finite Double that is zero or has inclusive
   absolute magnitude [1E-130, 9007199254740991]. Reject other numeric classes and
@@ -47,7 +51,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - **Breaking:** Replace Jackson payload types with Map/Object in point-read
   and change-feed results; applications own object mapping. Cursor persistence
-  remains SDK-owned, retaining existing JSON token compatibility.
+  uses client-configured JSON callbacks, retaining compatible v1 tokens.
   Writes reject null roots, non-finite numbers and formerly implicitly serialized
   values outside the supported Map/List/scalar vocabulary; applications map them
   explicitly and declare their own Jackson dependencies/JPMS requirements if used.
@@ -61,7 +65,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   DynamoDB's 15-minute iterator lifetime from sequence-number checkpointing,
   native record retention and the SDK token-age cap; applications own persistence.
 - Align development Map examples with source-installed module versions and
-  application-owned mapping and SDK-owned cursor encoding. Clarify missing point-read payloads
+  application-owned mapping and client-level cursor serialization. Clarify missing point-read payloads
   and result ownership. These documentation corrections do not change runtime
   behavior.
 

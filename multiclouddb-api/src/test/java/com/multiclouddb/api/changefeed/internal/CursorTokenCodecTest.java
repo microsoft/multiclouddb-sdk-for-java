@@ -3,6 +3,10 @@
 
 package com.multiclouddb.api.changefeed.internal;
 
+import com.multiclouddb.api.MulticloudDbClient;
+
+import com.multiclouddb.api.TestJson;
+
 import com.multiclouddb.api.MulticloudDbErrorCategory;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceAddress;
@@ -20,6 +24,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CursorTokenCodecTest {
+    private final MulticloudDbClient client = TestJson.client();
 
     private static final ProviderId COSMOS = ProviderId.fromId("cosmos");
     private static final ProviderId DYNAMO = ProviderId.fromId("dynamo");
@@ -32,7 +37,7 @@ class CursorTokenCodecTest {
         for (String value : List.of("[\"" + SECRET + "\"]", "{\"private\":\"" + SECRET + "\"}",
                 "\"" + SECRET + "\"", "true")) {
             CursorExpiredException failure = assertThrows(CursorExpiredException.class,
-                    () -> ChangeFeedCursor.fromToken(retentionWire(value)));
+                    () -> client.decodeChangeFeedCursor(retentionWire(value)));
             assertMalformedRetention(failure);
         }
     }
@@ -41,7 +46,7 @@ class CursorTokenCodecTest {
     void depth999RetentionParsedWithinProfileIsMalformedWithoutRecursiveRendering() {
         String wire = retentionWire("[".repeat(999) + "0" + "]".repeat(999));
         CursorExpiredException failure = assertThrows(CursorExpiredException.class,
-                () -> ChangeFeedCursor.fromToken(wire));
+                () -> client.decodeChangeFeedCursor(wire));
         assertMalformedRetention(failure);
     }
 
@@ -55,7 +60,7 @@ class CursorTokenCodecTest {
     private static void assertMalformedRetention(CursorExpiredException failure) {
         assertEquals(MulticloudDbErrorCategory.CURSOR_EXPIRED, failure.error().category());
         assertEquals(CursorTokenCodec.REASON_MALFORMED, failure.error().providerDetails().get("reason"));
-        assertEquals("fromToken", failure.error().operation());
+        assertEquals("decodeChangeFeedCursor", failure.error().operation());
         assertFalse(failure.error().retryable());
         assertEquals("token effective-retention 'e' is not a long", failure.getMessage());
         assertEquals(failure.getMessage(), failure.error().message());
@@ -112,8 +117,8 @@ class CursorTokenCodecTest {
             assertEquals(fixture[1], escape.invoke(null, fixture[0]));
             CursorToken original = token(COSMOS, ADDR, 1_700_000_000_000L,
                     CursorAnchor.CONTINUING, List.of(new PartitionPosition("p0", fixture[0])));
-            String wire = CursorTokenCodec.encode(original);
-            assertEquals(original, CursorTokenCodec.decode(wire, 1_700_000_000_000L));
+            String wire = CursorTokenCodec.encode(original, TestJson::write);
+            assertEquals(original, CursorTokenCodec.decode(wire, 1_700_000_000_000L, TestJson::read));
         }
     }
 
@@ -126,8 +131,8 @@ class CursorTokenCodecTest {
         CursorToken original = token(COSMOS, ADDR, 1_700_000_000_000L,
                 CursorAnchor.CONTINUING, parts);
 
-        String wire = CursorTokenCodec.encode(original);
-        CursorToken decoded = CursorTokenCodec.decode(wire, 1_700_000_000_000L);
+        String wire = CursorTokenCodec.encode(original, TestJson::write);
+        CursorToken decoded = CursorTokenCodec.decode(wire, 1_700_000_000_000L, TestJson::read);
 
         assertEquals(original, decoded);
     }
@@ -137,8 +142,8 @@ class CursorTokenCodecTest {
     void roundTripSentinel() {
         CursorToken sentinel = token(ProviderId.fromId("multicloud"), null,
                 System.currentTimeMillis(), CursorAnchor.NOW, List.of());
-        String wire = CursorTokenCodec.encode(sentinel);
-        CursorToken decoded = CursorTokenCodec.decode(wire);
+        String wire = CursorTokenCodec.encode(sentinel, TestJson::write);
+        CursorToken decoded = CursorTokenCodec.decode(wire, TestJson::read);
         assertNull(decoded.resource(), "sentinel must keep null resource binding");
         assertEquals(CursorAnchor.NOW, decoded.anchor());
         assertTrue(decoded.partitions().isEmpty());
@@ -148,7 +153,7 @@ class CursorTokenCodecTest {
     @DisplayName("decode: null/blank token raises MALFORMED")
     void decodeBlankMalformed() {
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> CursorTokenCodec.decode(""));
+                () -> CursorTokenCodec.decode("", TestJson::read));
         assertEquals(MulticloudDbErrorCategory.CURSOR_EXPIRED, ex.error().category());
         assertEquals(CursorTokenCodec.REASON_MALFORMED,
                 ex.error().providerDetails().get("reason"));
@@ -158,7 +163,7 @@ class CursorTokenCodecTest {
     @DisplayName("decode: garbage base64 raises MALFORMED")
     void decodeGarbageMalformed() {
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> CursorTokenCodec.decode("!!!not-base64!!!"));
+                () -> CursorTokenCodec.decode("!!!not-base64!!!", TestJson::read));
         assertEquals(CursorTokenCodec.REASON_MALFORMED,
                 ex.error().providerDetails().get("reason"));
     }
@@ -169,7 +174,7 @@ class CursorTokenCodecTest {
         String wire = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString("hello world".getBytes(StandardCharsets.UTF_8));
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> CursorTokenCodec.decode(wire));
+                () -> CursorTokenCodec.decode(wire, TestJson::read));
         assertEquals(CursorTokenCodec.REASON_MALFORMED,
                 ex.error().providerDetails().get("reason"));
     }
@@ -183,7 +188,7 @@ class CursorTokenCodecTest {
         String wire = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(json.getBytes(StandardCharsets.UTF_8));
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> CursorTokenCodec.decode(wire, 1_700_000_000_000L));
+                () -> CursorTokenCodec.decode(wire, 1_700_000_000_000L, TestJson::read));
         assertEquals(CursorTokenCodec.REASON_VERSION_UNSUPPORTED,
                 ex.error().providerDetails().get("reason"));
     }
@@ -195,9 +200,9 @@ class CursorTokenCodecTest {
         long now = issuedAt + CursorTokenCodec.MAX_TOKEN_AGE_MILLIS + 1;
         CursorToken old = token(COSMOS, ADDR, issuedAt, CursorAnchor.CONTINUING,
                 List.of(new PartitionPosition("p0", "c")));
-        String wire = CursorTokenCodec.encode(old);
+        String wire = CursorTokenCodec.encode(old, TestJson::write);
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> CursorTokenCodec.decode(wire, now));
+                () -> CursorTokenCodec.decode(wire, now, TestJson::read));
         assertEquals(CursorTokenCodec.REASON_TOKEN_AGED_OUT,
                 ex.error().providerDetails().get("reason"));
     }
@@ -209,9 +214,9 @@ class CursorTokenCodecTest {
         long now = issuedAt + CursorTokenCodec.MAX_TOKEN_AGE_MILLIS; // exactly at boundary, not >
         CursorToken at = token(COSMOS, ADDR, issuedAt, CursorAnchor.CONTINUING,
                 List.of(new PartitionPosition("p0", null)));
-        String wire = CursorTokenCodec.encode(at);
+        String wire = CursorTokenCodec.encode(at, TestJson::write);
         // Should NOT throw at the exact 24h boundary (boundary is strictly >)
-        assertDoesNotThrow(() -> CursorTokenCodec.decode(wire, now));
+        assertDoesNotThrow(() -> CursorTokenCodec.decode(wire, now, TestJson::read));
     }
 
     @Test
@@ -267,7 +272,7 @@ class CursorTokenCodecTest {
         String wire = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(missingP.getBytes(StandardCharsets.UTF_8));
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> CursorTokenCodec.decode(wire, 1_700_000_000_000L));
+                () -> CursorTokenCodec.decode(wire, 1_700_000_000_000L, TestJson::read));
         assertEquals(CursorTokenCodec.REASON_MALFORMED,
                 ex.error().providerDetails().get("reason"));
     }
@@ -281,7 +286,7 @@ class CursorTokenCodecTest {
         String wire = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(bad.getBytes(StandardCharsets.UTF_8));
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> CursorTokenCodec.decode(wire, 1_700_000_000_000L));
+                () -> CursorTokenCodec.decode(wire, 1_700_000_000_000L, TestJson::read));
         assertEquals(CursorTokenCodec.REASON_MALFORMED,
                 ex.error().providerDetails().get("reason"));
     }
@@ -306,8 +311,8 @@ class CursorTokenCodecTest {
                 CursorAnchor.CONTINUING,
                 List.of(new PartitionPosition("p0", "c")),
                 sevenDaysMs);
-        String wire = CursorTokenCodec.encode(original);
-        CursorToken decoded = CursorTokenCodec.decode(wire, 1_700_000_000_000L);
+        String wire = CursorTokenCodec.encode(original, TestJson::write);
+        CursorToken decoded = CursorTokenCodec.decode(wire, 1_700_000_000_000L, TestJson::read);
         assertEquals(sevenDaysMs, decoded.effectiveRetentionMillis(),
                 "decoder must thread the extendedRetention field back through");
         assertEquals(original, decoded);
@@ -324,9 +329,9 @@ class CursorTokenCodecTest {
                 CursorAnchor.CONTINUING,
                 List.of(new PartitionPosition("p0", "c")),
                 sevenDaysMs);
-        String wire = CursorTokenCodec.encode(minted);
+        String wire = CursorTokenCodec.encode(minted, TestJson::write);
         // 5d > 24h baseline but < 7d configured window — must NOT throw.
-        assertDoesNotThrow(() -> CursorTokenCodec.decode(wire, now),
+        assertDoesNotThrow(() -> CursorTokenCodec.decode(wire, now, TestJson::read),
                 "token within the encoded retention window must decode");
     }
 
@@ -341,9 +346,9 @@ class CursorTokenCodecTest {
                 CursorAnchor.CONTINUING,
                 List.of(new PartitionPosition("p0", "c")),
                 sevenDaysMs);
-        String wire = CursorTokenCodec.encode(minted);
+        String wire = CursorTokenCodec.encode(minted, TestJson::write);
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> CursorTokenCodec.decode(wire, now));
+                () -> CursorTokenCodec.decode(wire, now, TestJson::read));
         assertEquals(CursorTokenCodec.REASON_TOKEN_AGED_OUT,
                 ex.error().providerDetails().get("reason"));
     }
@@ -361,7 +366,7 @@ class CursorTokenCodecTest {
         String wire = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(json.getBytes(StandardCharsets.UTF_8));
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> CursorTokenCodec.decode(wire, now));
+                () -> CursorTokenCodec.decode(wire, now, TestJson::read));
         assertEquals(CursorTokenCodec.REASON_TOKEN_AGED_OUT,
                 ex.error().providerDetails().get("reason"));
     }
@@ -381,7 +386,7 @@ class CursorTokenCodecTest {
                 + "\"e\":" + oneHourMs + ",\"s\":[{\"id\":\"p0\",\"c\":\"c\"}]}";
         String wire = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(json.getBytes(StandardCharsets.UTF_8));
-        assertDoesNotThrow(() -> CursorTokenCodec.decode(wire, now),
+        assertDoesNotThrow(() -> CursorTokenCodec.decode(wire, now, TestJson::read),
                 "a too-small 'e' must clamp up to the 24h portable floor");
     }
 
@@ -394,7 +399,7 @@ class CursorTokenCodecTest {
         String wire = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(json.getBytes(StandardCharsets.UTF_8));
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> CursorTokenCodec.decode(wire, 1_700_000_000_000L));
+                () -> CursorTokenCodec.decode(wire, 1_700_000_000_000L, TestJson::read));
         assertEquals(CursorTokenCodec.REASON_MALFORMED,
                 ex.error().providerDetails().get("reason"));
     }
@@ -404,7 +409,7 @@ class CursorTokenCodecTest {
     void decodeMalformedExtendedRetentionNegative() {
         for (String value : List.of("0", "-1")) {
             CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                    () -> ChangeFeedCursor.fromToken(retentionWire(value)));
+                    () -> client.decodeChangeFeedCursor(retentionWire(value)));
             assertEquals(MulticloudDbErrorCategory.CURSOR_EXPIRED, ex.error().category());
             assertEquals(CursorTokenCodec.REASON_MALFORMED, ex.error().providerDetails().get("reason"));
             assertEquals("token effective-retention 'e' must be > 0", ex.getMessage());
@@ -422,7 +427,7 @@ class CursorTokenCodecTest {
         CursorToken baseline = new CursorToken(COSMOS, ADDR, 1_700_000_000_000L,
                 CursorAnchor.CONTINUING,
                 List.of(new PartitionPosition("p0", "c")));
-        String wire = CursorTokenCodec.encode(baseline);
+        String wire = CursorTokenCodec.encode(baseline, TestJson::write);
         String json = new String(Base64.getUrlDecoder().decode(wire),
                 StandardCharsets.UTF_8);
         assertFalse(json.contains("\"e\""),

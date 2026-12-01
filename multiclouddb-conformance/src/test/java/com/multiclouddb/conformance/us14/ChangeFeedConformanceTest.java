@@ -120,12 +120,12 @@ public abstract class ChangeFeedConformanceTest {
     // -------------------------------------------- FR-cf-002
     @Test
     @Order(2)
-    @DisplayName("FR-cf-002: cursor tokens round-trip (toToken / fromToken) preserve position")
+    @DisplayName("FR-cf-002: cursor tokens round-trip (client encode / decode) preserve position")
     void cursorTokenRoundTrip() {
         List<ChangeFeedCursor> cursors = client.listCursors(getAddress());
         for (ChangeFeedCursor c : cursors) {
-            String wire = c.toToken();
-            ChangeFeedCursor revived = ChangeFeedCursor.fromToken(wire);
+            String wire = client.encodeChangeFeedCursor(c);
+            ChangeFeedCursor revived = client.decodeChangeFeedCursor(wire);
             assertEquals(c.token().providerId(), revived.token().providerId());
             assertEquals(c.token().resource(), revived.token().resource());
             assertEquals(c.token().anchor(), revived.token().anchor());
@@ -302,14 +302,14 @@ public abstract class ChangeFeedConformanceTest {
                     client.listCursors(getAddress()).toArray(new ChangeFeedCursor[0]));
             // Persist as wire form
             String[] wires = new String[resumeCursors.length];
-            for (int i = 0; i < wires.length; i++) wires[i] = resumeCursors[i].toToken();
+            for (int i = 0; i < wires.length; i++) wires[i] = client.encodeChangeFeedCursor(resumeCursors[i]);
 
             client.upsert(getAddress(), second, Map.of("v", 1));
 
             // Restore and read
             ChangeFeedCursor[] restored = new ChangeFeedCursor[wires.length];
             for (int i = 0; i < wires.length; i++) {
-                restored[i] = ChangeFeedCursor.fromToken(wires[i]);
+                restored[i] = client.decodeChangeFeedCursor(wires[i]);
             }
             ChangeEvent secondEvent = waitForEventByKey(restored, second, propagationTimeout());
             assertNotNull(secondEvent, "second event must surface on restored cursors");
@@ -332,9 +332,9 @@ public abstract class ChangeFeedConformanceTest {
                 longAgo,
                 CursorAnchor.CONTINUING,
                 List.of(new PartitionPosition("any", null)));
-        String wire = CursorTokenCodec.encode(aged);
+        String wire = client.encodeChangeFeedCursor(new ChangeFeedCursor(aged));
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> ChangeFeedCursor.fromToken(wire));
+                () -> client.decodeChangeFeedCursor(wire));
         assertEquals(CursorTokenCodec.REASON_TOKEN_AGED_OUT,
                 ex.error().providerDetails().get("reason"));
     }
@@ -385,7 +385,7 @@ public abstract class ChangeFeedConformanceTest {
     @DisplayName("FR-cf-011: malformed Base64 garbage raises CursorExpiredException(MALFORMED)")
     void malformedTokenRaises() {
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> ChangeFeedCursor.fromToken("!!! not a token !!!"));
+                () -> client.decodeChangeFeedCursor("!!! not a token !!!"));
         assertEquals(CursorTokenCodec.REASON_MALFORMED,
                 ex.error().providerDetails().get("reason"));
     }

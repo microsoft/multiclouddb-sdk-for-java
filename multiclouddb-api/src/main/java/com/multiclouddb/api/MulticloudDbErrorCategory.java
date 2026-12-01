@@ -128,7 +128,7 @@ public final class MulticloudDbErrorCategory {
      * A change-feed cursor cannot be resumed.
      * <p>
      * Raised by
-     * {@link com.multiclouddb.api.changefeed.ChangeFeedCursor#fromToken(String)}
+     * {@link com.multiclouddb.api.MulticloudDbClient#decodeChangeFeedCursor(String)}
      * and by
      * {@link com.multiclouddb.api.MulticloudDbClient#readChanges(ResourceAddress,
      * com.multiclouddb.api.changefeed.ChangeFeedCursor)} when:

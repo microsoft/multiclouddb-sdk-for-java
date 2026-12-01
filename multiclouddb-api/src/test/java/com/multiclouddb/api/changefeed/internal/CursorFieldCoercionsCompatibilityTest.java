@@ -3,6 +3,8 @@
 
 package com.multiclouddb.api.changefeed.internal;
 
+import com.multiclouddb.api.MulticloudDbClient;
+
 import com.multiclouddb.api.TestJson;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -22,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Isolated("Changes JVM default locales; restores them before returning")
 class CursorFieldCoercionsCompatibilityTest {
+    private final MulticloudDbClient client = TestJson.client();
     private record Coercion(String json, int integer, long longValue, String text, boolean fitsLong) {}
 
     @Test
@@ -49,13 +52,13 @@ class CursorFieldCoercionsCompatibilityTest {
                         String json = TestJson.write(Map.of("v", 1, "p", "cosmos", "i", issuedAt,
                                 "a", "CONTINUING", "s", List.of(Map.of(
                                         "id", expected.get(i), "c", expected.get(i)))));
-                        ChangeFeedCursor cursor = ChangeFeedCursor.fromToken(Base64.getUrlEncoder()
+                        ChangeFeedCursor cursor = client.decodeChangeFeedCursor(Base64.getUrlEncoder()
                                 .withoutPadding().encodeToString(json.getBytes(StandardCharsets.UTF_8)));
                         assertEquals(expected.get(i), cursor.token().partitions().get(0).partitionId());
                         assertEquals(expected.get(i), cursor.token().partitions().get(0).continuation());
-                        String wire = cursor.toToken();
+                        String wire = client.encodeChangeFeedCursor(cursor);
                         assertEquals(cursor.token(),
-                                ChangeFeedCursor.fromToken(wire).token());
+                                client.decodeChangeFeedCursor(wire).token());
                         if (baselineWires.size() < numbers.size()) baselineWires.add(wire);
                         else assertEquals(baselineWires.get(i), wire);
                     }
@@ -94,7 +97,7 @@ class CursorFieldCoercionsCompatibilityTest {
                 new Coercion("\"Infinity\"", 2147483647, 9223372036854775807L, "Infinity", false),
                 new Coercion("[]", -9, -9L, "", false),
                 new Coercion("{}", -9, -9L, "", false))) {
-            Object next = JsonSupport.read(fixture.json());
+            Object next = JsonSupport.read(fixture.json(), TestJson::read);
             assertEquals(fixture.integer(), CursorFieldCoercions.asInt(next, -9), "int: " + fixture.json());
             assertEquals(fixture.longValue(), CursorFieldCoercions.asLong(next, -9), "long: " + fixture.json());
             assertEquals(fixture.text(), CursorFieldCoercions.text(next, null), "text: " + fixture.json());
@@ -105,10 +108,10 @@ class CursorFieldCoercionsCompatibilityTest {
     @Test
     void strictSyntaxAndDuplicateTrailingBehaviorMatchTheEstablishedBaseline() throws IOException {
         assertEquals(2, ((java.util.Map<?, ?>) JsonSupport.read(
-                "{\"v\":1,\"v\":2} true")).get("v"));
+                "{\"v\":1,\"v\":2} true", TestJson::read)).get("v"));
         for (String invalid : List.of("{'v':1}", "{v:1}", "{\"v\":NaN}",
                 "{\"v\":1,}", "{\"v\":01}", "{/*comment*/\"v\":1}")) {
-            assertThrows(IOException.class, () -> JsonSupport.read(invalid), invalid);
+            assertThrows(IOException.class, () -> JsonSupport.read(invalid, TestJson::read), invalid);
         }
     }
 
@@ -118,8 +121,8 @@ class CursorFieldCoercionsCompatibilityTest {
                 "\u00e9 \ud83d\ude00", "\ud800", "\udc00", "\\uD800")) {
             CursorToken original = new CursorToken(com.multiclouddb.api.ProviderId.COSMOS, null,
                     0, CursorAnchor.NOW, List.of(new PartitionPosition("p", value)));
-            String wire = CursorTokenCodec.encode(original);
-            assertEquals(value, CursorTokenCodec.decode(wire, 0)
+            String wire = CursorTokenCodec.encode(original, TestJson::write);
+            assertEquals(value, CursorTokenCodec.decode(wire, 0, TestJson::read)
                     .partitions().get(0).continuation());
         }
     }
@@ -127,10 +130,10 @@ class CursorFieldCoercionsCompatibilityTest {
     @Test
     void preservesExistingParserDepthAndIntegerLimits() throws IOException {
         String atDepth = "[".repeat(1000) + "null" + "]".repeat(1000);
-        assertNotNull(JsonSupport.read(atDepth));
+        assertNotNull(JsonSupport.read(atDepth, TestJson::read));
         for (String invalid : List.of("[" + atDepth + "]", "1".repeat(1001),
                 "-" + "1".repeat(1001))) {
-            assertThrows(IOException.class, () -> JsonSupport.read(invalid));
+            assertThrows(IOException.class, () -> JsonSupport.read(invalid, TestJson::read));
         }
     }
 }

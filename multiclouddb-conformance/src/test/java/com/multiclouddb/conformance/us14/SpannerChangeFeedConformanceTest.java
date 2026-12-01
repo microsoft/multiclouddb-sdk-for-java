@@ -101,6 +101,8 @@ class SpannerChangeFeedConformanceTest extends ChangeFeedConformanceTest {
     @Override
     protected MulticloudDbClient createClient() {
         MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
+                .changeFeedCursorSerialization(com.multiclouddb.conformance.ApplicationJson::write,
+                        com.multiclouddb.conformance.ApplicationJson::read)
                 .provider(ProviderId.SPANNER)
                 .connection("projectId", PROJECT_ID)
                 .connection("instanceId", INSTANCE_ID)
