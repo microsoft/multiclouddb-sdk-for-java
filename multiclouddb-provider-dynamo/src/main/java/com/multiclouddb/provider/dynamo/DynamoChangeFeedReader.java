@@ -95,11 +95,14 @@ final class DynamoChangeFeedReader {
      * zero records. The suffix is a DynamoDB Streams shard iterator string returned by
      * the previous {@code GetRecords} call. Persisting the iterator (rather than
      * re-resolving {@code LATEST} on the next read) prevents silent event loss in the
-     * window between two reads. DynamoDB Streams shard iterators expire after ~5 minutes
-     * of inactivity; if no records arrive within that window the next read will surface
+     * window between two reads. Each DynamoDB Streams shard iterator expires 15 minutes
+     * after issuance; reusing it after that deadline surfaces
      * {@link com.multiclouddb.api.changefeed.CursorExpiredException} with reason
      * {@code ITERATOR_EXPIRED} and the caller must re-bootstrap via
-     * {@code listCursors()}.
+     * {@code listCursors()}, accepting the skipped interval. Empty reads return a new
+     * iterator with its own lifetime. Once a record is observed, its sequence number
+     * replaces the iterator in the cursor so resume can obtain a fresh iterator,
+     * subject to native record retention and the SDK token-age check.
      */
     static final String ANCHOR_ITER_PREFIX = "@@ITER:";
 
@@ -381,14 +384,14 @@ final class DynamoChangeFeedReader {
     private com.multiclouddb.api.MulticloudDbException maybeExpiredIterator(
             DynamoDbException e, String operation) {
         // ExpiredIteratorException surfaces when a persisted shard iterator
-        // (typically from an ANCHOR_ITER continuation) has aged past the ~5-minute
+        // (typically from an ANCHOR_ITER continuation) has aged past the 15-minute
         // iterator-lifetime window. Map it to CursorExpiredException so callers can
         // re-bootstrap with listCursors().
         String code = e.awsErrorDetails() != null ? e.awsErrorDetails().errorCode() : null;
         if ("ExpiredIteratorException".equals(code)) {
             return new CursorExpiredException(new MulticloudDbError(
                     MulticloudDbErrorCategory.CURSOR_EXPIRED,
-                    "DynamoDB Streams shard iterator has expired (5-minute inactivity window). "
+                    "DynamoDB Streams shard iterator has expired (15-minute lifetime after issuance). "
                             + "Re-bootstrap by calling listCursors().",
                     providerId, operation, false,
                     Map.of(CursorTokenCodec.DETAIL_REASON,

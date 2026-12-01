@@ -13,7 +13,8 @@ contract.
 This reference describes the development Map API. Use the exact source-installed
 [module versions](getting-started.md#2-add-dependencies), not older beta
 dependencies with these signatures. Additional application libraries are needed
-only when your own mapping or cursor JSON callbacks use them.
+when your document mapping or configured cursor JSON callbacks use them.
+The API module itself has no production JSON-library dependency.
 
 ### Key Types
 
@@ -47,7 +48,7 @@ only when your own mapping or cursor JSON callbacks use them.
 
 | Type | Description |
 |------|-------------|
-| `ChangeFeedCursor` | Opaque, immutable position in a change feed. `now()` mints a sentinel at the live tip; `toToken(serialize)` / `fromToken(token, deserialize)` persist it. |
+| `ChangeFeedCursor` | Opaque, immutable position in a change feed. `now()` mints a sentinel at the live tip; client `encodeChangeFeedCursor(cursor)` / `decodeChangeFeedCursor(token)` persist it. No callbacks are attached to the cursor. |
 | `ChangeFeedPage` | A page of change events plus `nextCursor`, `hasMore`, and `terminal` flags. |
 | `ChangeEvent` | A single change with `key`, `type`, `commitTimestamp`, `data`, and `providerEventId`. |
 | `ChangeType` | Enum: `CREATE`, `UPDATE`, `DELETE`. |
@@ -57,7 +58,7 @@ only when your own mapping or cursor JSON callbacks use them.
 See [guide.md - Change Feeds](guide.md#change-feeds) for the full workflow,
 provisioning prerequisites, and multi-thread pattern.
 
-### Payloads, ownership and JSON callbacks
+### Payloads, ownership and cursor encoding
 
 - Writes take non-null `Map<String, Object>` with the
   [supported neutral values](guide.md#supported-values-and-numeric-precision).
@@ -73,12 +74,14 @@ provisioning prerequisites, and multi-thread pattern.
   empty Map remains a payload. There is no `hasData()` member or completeness
   guarantee. Provider-returned payload containers are detached and mutable.
   Direct `DocumentResult`/`ChangeEvent` constructors retain their supplied data.
-- Cursor persistence takes `Function<Object, String>` and restoration takes
-  `BiFunction<String, Class<?>, Object>` with `Object.class` as the target.
-  No client-level serializer configuration or SDK POJO adapter is implemented.
-  See the [callback compatibility and error contract](guide.md#application-owned-json-processing):
-  parse processing failures become `CURSOR_EXPIRED/MALFORMED`; callback/result
-  contract failures are sanitized `IllegalStateException`s.
+- Cursor persistence uses client `encodeChangeFeedCursor(ChangeFeedCursor)` and
+  `decodeChangeFeedCursor(String)`, configured once with
+  `changeFeedCursorSerialization(Function<Object,String>, BiFunction<String,Class<?>,Object>)`.
+  Omitted callbacks do not affect in-memory reads, but persistence then fails with
+  `IllegalStateException`. No SDK POJO adapter or default JSON library is implemented.
+  See the [compatibility and error contract](guide.md#client-level-cursor-serialization):
+  JSON processing failures become sanitized `CURSOR_EXPIRED/MALFORMED` errors;
+  callback contract/access failures remain sanitized `IllegalStateException`s.
 
 ---
 

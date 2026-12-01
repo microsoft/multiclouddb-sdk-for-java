@@ -32,7 +32,7 @@ module com.multiclouddb.api {
 
     // Change-feed internal types — providers need CursorToken / CursorTokenCodec
     // to mint and refresh cursors. Application code should treat ChangeFeedCursor
-    // as opaque (toToken/fromToken only).
+    // as opaque (client-level encode/decode only).
     exports com.multiclouddb.api.changefeed.internal to
         com.multiclouddb.provider.cosmos,
         com.multiclouddb.provider.dynamo,

@@ -12,7 +12,7 @@ import java.util.Objects;
 
 /**
  * Decoded form of the opaque token carried by
- * {@link com.multiclouddb.api.changefeed.ChangeFeedCursor#toToken(java.util.function.Function)}.
+ * {@link com.multiclouddb.api.MulticloudDbClient#encodeChangeFeedCursor(com.multiclouddb.api.changefeed.ChangeFeedCursor)}.
  * <p>
  * The token's wire format is Base64URL-encoded JSON; see {@link CursorTokenCodec}
  * for the canonical encoding. This class is the in-memory representation that

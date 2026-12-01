@@ -21,6 +21,23 @@ Fields:
 - `auth`: provider-specific authentication settings (credential chain, profile names, tenant ids, etc.)
 - `options`: portable options (timeouts, retry policy)
 - `feature_flags`: optional provider-specific opt-in toggles (must be explicit and portability-impacting)
+- `changeFeedCursorSerialization`: optional application JSON writer/reader pair,
+  registered atomically on the builder. Required only for client cursor encode/decode;
+  independent of document mapping and query continuation tokens. No default JSON library.
+
+### ChangeFeedCursor
+Immutable data-only position: provider, optional resource binding, anchor,
+issued-at timestamp, effective retention and ordered per-partition positions.
+It retains no callback, mapper, client or callback-owned container.
+`ChangeFeedCursor.now()` is an unhydrated live-tip sentinel, not saved progress.
+
+Client `encodeChangeFeedCursor(cursor)` / `decodeChangeFeedCursor(token)` preserve
+the v1 Base64URL UTF-8 JSON envelope with compatible application JSON callbacks.
+Neither performs native I/O, hydrates the cursor or refreshes its timestamp.
+Decode validates schema/version/age; `readChanges` validates provider/resource
+binding. The application saves the token after processing a page.
+Missing callbacks fail explicitly, while in-memory feed operations remain usable.
+See the [callback and numeric profile](../../docs/guide.md#client-level-cursor-serialization).
 
 ### ResourceAddress
 Portable addressing of the target logical storage.
@@ -180,7 +197,7 @@ Fields:
 - `provider`: provider id
 - `operation`: string
 - `retryable`: bool
-- `provider_details`: optional object (available provider codes, request ids and native diagnostic text). Native messages/details and original causes are preserved and may contain sensitive data; applications apply logging/redaction policy. SDK document-validation and cursor callback/result-access diagnostics are separately sanitized without input values or original callback exceptions.
+- `provider_details`: optional object (available provider codes, request ids and native diagnostic text). Native messages/details and original causes are preserved and may contain sensitive data; applications apply logging/redaction policy. SDK document-validation and cursor JSON parse diagnostics are separately sanitized without input values or original parser exceptions.
 
 ## Relationships
 - ClientConfig selects Provider and influences capabilities.

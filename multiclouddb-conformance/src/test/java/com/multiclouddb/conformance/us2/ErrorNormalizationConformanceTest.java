@@ -11,6 +11,7 @@ import com.multiclouddb.api.changefeed.internal.CursorToken;
 import com.multiclouddb.api.changefeed.internal.CursorTokenCodec;
 import com.multiclouddb.api.changefeed.internal.PartitionPosition;
 import com.multiclouddb.conformance.ConformanceConfig;
+import com.multiclouddb.conformance.ApplicationJson;
 import com.multiclouddb.conformance.ConformanceHarness;
 import org.junit.jupiter.api.*;
 
@@ -62,7 +63,11 @@ public abstract class ErrorNormalizationConformanceTest {
     @BeforeEach
     void setUp() {
         MulticloudDbClientConfig config = ConformanceConfig.forProvider(providerId());
-        client = MulticloudDbClientFactory.create(config);
+        var builder = MulticloudDbClientConfig.builder().provider(providerId())
+                .changeFeedCursorSerialization(ApplicationJson::write, ApplicationJson::read);
+        config.connection().forEach(builder::connection);
+        config.auth().forEach(builder::auth);
+        client = MulticloudDbClientFactory.create(builder.build());
         address = ConformanceHarness.defaultAddress(providerId());
         PROVISIONED.computeIfAbsent(providerId(), pid -> {
             client.ensureDatabase(address.database());
@@ -204,13 +209,13 @@ public abstract class ErrorNormalizationConformanceTest {
      * passes identically — it lives in the abstract suite (and therefore runs
      * once per provider) because the assertions are part of the cross-provider
      * structured-error contract surfaced through {@link CursorExpiredException}:
-     * the same shape (CURSOR_EXPIRED, non-retryable, operation="fromToken",
+     * the same shape (CURSOR_EXPIRED, non-retryable, operation="decodeChangeFeedCursor",
      * providerDetails.reason="TOKEN_AGED_OUT") must reach the caller regardless
      * of which provider was active when the cursor was originally minted.
      */
     @Test
     @Order(4)
-    @DisplayName("fromToken(aged) carries CURSOR_EXPIRED + reason=TOKEN_AGED_OUT and operation=fromToken")
+    @DisplayName("decodeChangeFeedCursor(aged) carries CURSOR_EXPIRED + reason=TOKEN_AGED_OUT and operation=decodeChangeFeedCursor")
     void agedTokenIsFullyNormalized() {
         // Mint a token whose issuedAt is older than the 24h portable age cap
         // (CursorTokenCodec.MAX_TOKEN_AGE_MILLIS). The resource binding and
@@ -223,16 +228,16 @@ public abstract class ErrorNormalizationConformanceTest {
                 stale,
                 CursorAnchor.CONTINUING,
                 List.of(new PartitionPosition("p-0", "c-0")));
-        String wire = CursorTokenCodec.encode(token, com.multiclouddb.conformance.ApplicationJson::write);
+        String wire = client.encodeChangeFeedCursor(new ChangeFeedCursor(token));
 
         CursorExpiredException ex = assertThrows(CursorExpiredException.class,
-                () -> ChangeFeedCursor.fromToken(wire, com.multiclouddb.conformance.ApplicationJson::read),
-                "fromToken of an aged token must throw CursorExpiredException");
+                () -> client.decodeChangeFeedCursor(wire),
+                "decodeChangeFeedCursor of an aged token must throw CursorExpiredException");
 
         assertNotNull(ex.error(), "CursorExpiredException must carry a structured error");
         assertEquals(MulticloudDbErrorCategory.CURSOR_EXPIRED, ex.error().category(),
                 "aged-token must normalize to CURSOR_EXPIRED");
-        assertEquals("fromToken", ex.error().operation(),
+        assertEquals("decodeChangeFeedCursor", ex.error().operation(),
                 "Error.operation() must record the offline codec path, not a provider op name");
         assertFalse(ex.error().retryable(),
                 "CURSOR_EXPIRED on an aged token must not be marked retryable — the cursor cannot recover by retry");

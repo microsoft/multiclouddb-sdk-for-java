@@ -4,12 +4,12 @@ package com.multiclouddb.conformance;
 
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.StreamReadConstraints;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 
-/** Application-owned JSON syntax adapter, separate from customer POJO mapping. */
+/** Application-owned JSON syntax callbacks for client-level change-feed cursor persistence. */
 public final class ApplicationJson {
     private static final ObjectMapper MAPPER = new ObjectMapper(JsonFactory.builder()
             .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(1000)
@@ -31,9 +31,7 @@ public final class ApplicationJson {
     }
 
     public static Object read(String json, Class<?> target) {
-        if (target != Object.class) {
-            throw new IllegalArgumentException("Unsupported JSON target.");
-        }
+        if (target != Object.class) throw new IllegalArgumentException("Unsupported JSON target.");
         try (var parser = MAPPER.createParser(json)) {
             if (parser.nextToken() == null) return null;
             return MAPPER.readValue(parser, target);

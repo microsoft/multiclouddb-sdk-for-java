@@ -5,6 +5,7 @@ package com.multiclouddb.api.changefeed.internal;
 
 import com.multiclouddb.api.MulticloudDbError;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
+import com.multiclouddb.api.OperationNames;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceAddress;
 import com.multiclouddb.api.changefeed.CursorExpiredException;
@@ -22,8 +23,9 @@ import java.util.function.BiFunction;
 
 /**
  * Encodes/decodes the opaque token wire format used by
- * {@link com.multiclouddb.api.changefeed.ChangeFeedCursor#toToken(Function)} and
- * {@link com.multiclouddb.api.changefeed.ChangeFeedCursor#fromToken(String, BiFunction)}.
+ * {@link com.multiclouddb.api.MulticloudDbClient#encodeChangeFeedCursor(
+ * com.multiclouddb.api.changefeed.ChangeFeedCursor)} and
+ * {@link com.multiclouddb.api.MulticloudDbClient#decodeChangeFeedCursor(String)}.
  *
  * <h3>Wire format</h3>
  * Base64URL (no padding) of UTF-8 JSON:
@@ -54,8 +56,8 @@ import java.util.function.BiFunction;
  *   <li>{@code VERSION_UNSUPPORTED} — token codec version higher than the SDK supports.</li>
  *   <li>{@code TOKEN_AGED_OUT} — issued-at is older than {@link #MAX_TOKEN_AGE_MILLIS}.</li>
  * </ul>
- * Application callback contract or result-access failures instead raise a
- * sanitized {@link IllegalStateException}.
+ * Callback contract and result-access failures raise sanitized
+ * {@link IllegalStateException}s, without original messages or causes.
  * Providers may additionally surface {@code PROVIDER_TRIMMED} (events trimmed
  * out from the provider's retention window) or {@code ITERATOR_EXPIRED} (a
  * persisted server-side iterator handle aged out before its next read) from
@@ -92,8 +94,8 @@ public final class CursorTokenCodec {
     public static final String REASON_PROVIDER_TRIMMED     = "PROVIDER_TRIMMED";
     /**
      * Server-side iterator handle expired. The provider's bookmark addressing
-     * the next page has aged out (e.g., DynamoDB Streams' ~5-minute inactivity
-     * window on a persisted shard iterator); events at that position may still
+     * the next page has aged out (e.g., a DynamoDB Streams shard iterator expires
+     * 15 minutes after issuance); events at that position may still
      * exist in the stream but the bookmark is no longer addressable. Recovery:
      * re-bootstrap with {@link com.multiclouddb.api.MulticloudDbClient#listCursors(
      * com.multiclouddb.api.ResourceAddress)} from the live tip. Records produced
@@ -103,7 +105,7 @@ public final class CursorTokenCodec {
     public static final String REASON_ITERATOR_EXPIRED     = "ITERATOR_EXPIRED";
 
     /**
-     * Maximum client-side age of a token before {@link #decode(String, java.util.function.BiFunction)} treats
+     * Maximum client-side age of a token before {@link #decode(String, BiFunction)} treats
      * it as expired. Matches the v1 portable 24-hour baseline.
      * <p>
      * Note: {@code issuedAt} is refreshed every time a provider returns a
@@ -123,9 +125,9 @@ public final class CursorTokenCodec {
      * Encode the given token to its Base64URL JSON wire form.
      *
      * @param token cursor state to persist
-     * @param serializer application-owned JSON writer for neutral values
+     * @param serializer client-configured JSON writer for neutral values
      * @return opaque Base64URL JSON
-     * @throws IllegalStateException if JSON processing fails or the callback violates its contract
+     * @throws IllegalStateException if JSON encoding fails
      */
     public static String encode(CursorToken token, Function<Object, String> serializer) {
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -165,7 +167,7 @@ public final class CursorTokenCodec {
             byte[] json = escapeSurrogates(JsonSupport.write(payload, serializer)).getBytes(StandardCharsets.UTF_8);
             return B64_ENC.encodeToString(json);
         } catch (IOException e) {
-            throw new IllegalStateException("Failed to encode change-feed cursor token", e);
+            throw new IllegalStateException("Failed to encode change-feed cursor token");
         }
     }
 
@@ -174,7 +176,7 @@ public final class CursorTokenCodec {
      * {@link CursorToken}.
      *
      * @param token Base64URL JSON string previously produced by {@link #encode}
-     * @param deserializer application-owned JSON reader for neutral values
+     * @param deserializer client-configured JSON reader for neutral values
      * @return decoded and validated cursor state
      * @throws IllegalStateException if the callback violates its contract
      * @throws CursorExpiredException on JSON processing failure, invalid token state or client-side
@@ -408,9 +410,9 @@ public final class CursorTokenCodec {
      * Build a {@link CursorExpiredException} for a token-decode failure. After
      * the provider/resource-match validators were moved to dedicated
      * constructors that receive the runtime provider, this helper is scoped to
-     * the decode path only — {@link #decode(String, long, java.util.function.BiFunction)} is invoked from
-     * {@code ChangeFeedCursor.fromToken(...)}, never inside a provider call —
-     * so {@code operation} is hard-coded to {@code "fromToken"} and
+     * the decode path only — {@link #decode(String, long, BiFunction)} is invoked from
+     * {@code MulticloudDbClient.decodeChangeFeedCursor(...)}, never inside a provider call —
+     * so {@code operation} is {@code "decodeChangeFeedCursor"} and
      * {@code provider} is left {@code null}: token decoding has no notion of
      * a runtime provider until {@code validateProviderMatch(...)} runs.
      */
@@ -419,7 +421,7 @@ public final class CursorTokenCodec {
                 MulticloudDbErrorCategory.CURSOR_EXPIRED,
                 message,
                 null,
-                "fromToken",
+                OperationNames.DECODE_CHANGE_FEED_CURSOR,
                 false,
                 Map.of(DETAIL_REASON, reason));
         return cause != null ? new CursorExpiredException(err, cause) : new CursorExpiredException(err);

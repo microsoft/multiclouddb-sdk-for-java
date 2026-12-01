@@ -466,7 +466,7 @@ class DynamoChangeFeedReaderTest {
         DynamoDbClient ddb = mockDdbWithStream(STREAM_ARN);
         // Build a terminal cursor by hand: empty partitions list. This is the
         // shape that absorbClosedShard's terminal branch now produces, and the
-        // shape a caller would persist + later resume from cursor.toToken().
+        // shape a caller would persist + later resume from client.encodeChangeFeedCursor(cursor).
         CursorToken terminalSeed = new CursorToken(ProviderId.DYNAMO, ADDR,
                 System.currentTimeMillis(), CursorAnchor.NOW, List.of());
         ChangeFeedCursor terminalCursor = new ChangeFeedCursor(terminalSeed);

@@ -349,6 +349,28 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     }
 
     @Override
+    public String encodeChangeFeedCursor(ChangeFeedCursor cursor) {
+        checkOpen(OperationNames.ENCODE_CHANGE_FEED_CURSOR);
+        requireChangeFeedCursorSerialization(OperationNames.ENCODE_CHANGE_FEED_CURSOR);
+        Objects.requireNonNull(cursor, "cursor");
+        return CursorTokenCodec.encode(cursor.token(), config.changeFeedCursorSerializer());
+    }
+
+    @Override
+    public ChangeFeedCursor decodeChangeFeedCursor(String token) {
+        checkOpen(OperationNames.DECODE_CHANGE_FEED_CURSOR);
+        requireChangeFeedCursorSerialization(OperationNames.DECODE_CHANGE_FEED_CURSOR);
+        return new ChangeFeedCursor(CursorTokenCodec.decode(token, config.changeFeedCursorDeserializer()));
+    }
+
+    private void requireChangeFeedCursorSerialization(String operation) {
+        if (config.changeFeedCursorSerializer() == null || config.changeFeedCursorDeserializer() == null) {
+            throw new IllegalStateException(operation
+                    + " requires changeFeedCursorSerialization(serializer, deserializer) on the client configuration.");
+        }
+    }
+
+    @Override
     public ChangeFeedPage readChanges(ResourceAddress address, ChangeFeedCursor cursor) {
         return readChanges(address, cursor, OperationOptions.defaults());
     }

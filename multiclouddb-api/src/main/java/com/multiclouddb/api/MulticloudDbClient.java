@@ -248,6 +248,41 @@ public interface MulticloudDbClient extends AutoCloseable {
     // no managed parallelism in v1.
 
     /**
+     * Encode a change-feed cursor as an opaque Base64URL JSON token for persistence.
+     * Uses the pair registered with
+     * {@link MulticloudDbClientConfig.Builder#changeFeedCursorSerialization(
+     * java.util.function.Function, java.util.function.BiFunction)}.
+     * No provider I/O occurs and neither the position nor its issued-at is refreshed.
+     * Persist the next cursor only after processing its page. An unhydrated
+     * {@link ChangeFeedCursor#now()} sentinel remains a live-tip start, not a checkpoint.
+     * Tokens are not encrypted; store them securely and do not log their contents.
+     *
+     * @param cursor cursor to persist
+     * @return opaque token, readable by a client with compatible JSON callbacks
+     * @throws NullPointerException if cursor is null
+     * @throws IllegalStateException if callbacks are missing or encoding fails
+     * @throws MulticloudDbException with category {@code CLIENT_CLOSED} if closed
+     */
+    String encodeChangeFeedCursor(ChangeFeedCursor cursor);
+
+    /**
+     * Restore a change-feed cursor using this client's configured JSON reader.
+     * Accepts existing compatible v1 tokens without contacting the provider.
+     * Validates token shape, version and age; provider/resource binding is checked
+     * later by {@code readChanges}. The restored cursor retains neither the
+     * client nor callbacks or callback-returned containers.
+     *
+     * @param token persisted opaque Base64URL JSON token
+     * @return immutable restored cursor
+     * @throws CursorExpiredException if malformed, unsupported or aged out;
+     *         {@code providerDetails.reason} identifies the failure
+     * @throws IllegalStateException if callbacks are missing or the reader violates
+     *         its contract; original callback messages and causes are not exposed
+     * @throws MulticloudDbException with category {@code CLIENT_CLOSED} if closed
+     */
+    ChangeFeedCursor decodeChangeFeedCursor(String token);
+
+    /**
      * Discover the current live partitions of the change feed for {@code address}.
      * <p>
      * Returns one {@link ChangeFeedCursor} per provider-side partition that exists

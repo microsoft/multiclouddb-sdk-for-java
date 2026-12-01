@@ -521,8 +521,8 @@ not changed by this increment.
 
 Applications explicitly map Java objects to `Map<String, Object>` and map returned
 data back themselves. Multicloud does not discover POJOs, invoke a POJO mapper
-or ship a mapping interface, codec hierarchy or serializer module. Separate
-[JSON syntax callbacks](#application-owned-json-processing) handle cursor
+or ship a mapping interface, codec hierarchy or serializer module. A separate
+[client-level cursor codec](#client-level-cursor-serialization) handles cursor
 persistence, not POJO mapping or provider storage encoding.
 
 For example, use an application-configured Jackson mapper to save and read a
@@ -736,15 +736,20 @@ for this development API; installing the reactor does not change a consumer's
 explicit release dependency. Applications choose and maintain their own JSON
 libraries; provider-private JSON libraries no longer participate in that mediation.
 
-Spanner uses internal, relocated Gson 2.15 for stored JSON, field metadata and
-change-stream parsing. This does not add a JSON-library requirement to the common API.
+The API module has no production Gson or Jackson dependency. Applications
+provide JSON syntax callbacks once per client for cursor persistence; public
+signatures use only JDK types. Jackson remains test-only in the API module.
 
-Cursor persistence now takes explicit callbacks: `cursor.toToken(serialize)`
-and `ChangeFeedCursor.fromToken(token, deserialize)`. Existing v1 JSON tokens
-remain readable with a compatible adapter; no binary format or legacy decoder
-is introduced. No client requires JSON callback configuration for construction,
-CRUD, queries or in-memory cursor use. Spanner's stored/change-stream JSON is
-handled internally by its provider, not application callbacks.
+Spanner uses internal, relocated Gson 2.15 for stored JSON, field metadata and
+change-stream parsing, independently of the common cursor codec.
+
+Cursor persistence uses `client.encodeChangeFeedCursor(cursor)` and
+`client.decodeChangeFeedCursor(token)`. Move the previous per-call serializer and
+deserializer into `MulticloudDbClientConfig.builder().changeFeedCursorSerialization(...)`,
+replace the cursor methods with client methods, and recompile.
+Existing v1 JSON tokens remain readable with compatible callbacks; there is no
+new binary format or mandatory token rewrite. Application document mapping and
+query continuation tokens are unchanged.
 
 #### Provider mapping and serialization
 
@@ -928,43 +933,73 @@ root. The metadata reader still requires a flat field-name array.
 Native database limits remain separate: Spanner's native JSON-column nesting
 limit does not apply to JSON encoded inside the SDK's marked STRING columns.
 
-### Application-owned JSON processing
+### Client-level cursor serialization
 
-For common cursor persistence, this is **JSON to/from neutral values**, separate
-from the optional POJO mapping above. Supply `Function<Object, String> serialize` and
-`BiFunction<String, Class<?>, Object> deserialize`. The SDK requests only
-`Object.class` (string-keyed Map, List, supported numbers, String, Boolean or
-null). No POJO target is requested. The SDK validates the returned neutral
-structures without copying their containers, then extracts immutable cursor state.
-Do not modify returned Maps/Lists during the entire `fromToken` call. After it
-returns, the cursor retains none of those containers and is unaffected by their
-later modification. Validation is not a concurrent-mutation snapshot.
+The SDK owns the cursor envelope, Base64URL encoding and cursor validation.
+Configure application-owned JSON syntax callbacks **once on the client**, then
+persist and restore opaque Strings through that client. `ChangeFeedCursor`
+retains only immutable position data, never callbacks, a mapper or a client.
+Application document mapping and provider storage encoding remain separate.
 
-Numeric callback results must be exactly Byte, Short, Integer, Long, Float,
-Double, BigInteger or BigDecimal. BigInteger/BigDecimal subclasses and other
-Number implementations are rejected with the existing unsupported-neutral-value
-`IllegalStateException`. This narrows the callback input contract: previously
-accepted BigInteger/BigDecimal subclasses could override `toString()` and make
-cursor text locale-dependent. Standard numeric formatting, scale/exponent text
-and cursor wire behavior are unchanged; the read-side overflow profile below
-still applies. Callbacks remain responsible for deterministic parsing and must
-not locale-format values into strings.
+The portable cursor needs a serialized envelope because it combines provider
+positions (potentially from multiple partitions) with provider/resource binding,
+anchor, issued-at time, retention and codec version. JSON is the existing v1 wire
+format, not a requirement of portability itself; Base64URL encodes that JSON as
+an opaque String. Keeping this format preserves existing persisted tokens.
+"Portable" means a common API across providers, not interchangeable bookmarks:
+a hydrated Cosmos cursor cannot resume a DynamoDB or Spanner feed, nor a different
+resource. JSON library ownership is a separate choice from the wire format.
 
-Both functions must be thread-safe, deterministic, and must not mutate or retain
-their arguments. Pass the corresponding function explicitly to each persistence
-call; the cursor does not retain it, and there is no global registry or client
-callback configuration. Every provider can use independent application functions.
-Only persistence/restoration needs them; `now()`, `listCursors`, client
-construction and in-memory cursor use need none.
-Even persisting a `now()` sentinel explicitly requires the corresponding function.
+```java
+MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
+        .provider(ProviderId.COSMOS)
+        .connection("endpoint", endpoint)
+        .connection("key", key)
+        .changeFeedCursorSerialization(CursorJson::write, CursorJson::read)
+        .build();
+MulticloudDbClient client = MulticloudDbClientFactory.create(config);
+String saved = client.encodeChangeFeedCursor(cursor);
+ChangeFeedCursor resumed = client.decodeChangeFeedCursor(saved);
+```
 
-The application selects and configures its JSON library. This example uses
-Jackson 2.18.6 as an **application dependency** with the released compatibility
-profile; it is not an SDK fallback or a promise about arbitrary mapper defaults.
+`CursorJson` below is **application code**, not an SDK type or dependency.
+Both callbacks must be non-null; a failed registration leaves any previous pair
+unchanged. If omitted, CRUD, queries and in-memory change-feed reads still work,
+but encoding/decoding throws `IllegalStateException` with configuration guidance.
+There is no default JSON library or hidden fallback. A closed client reports
+`CLIENT_CLOSED` before checking callback configuration or input.
 
-Configure the mapper and callbacks once and reuse them across operations.
-Complete all mapper configuration before first use; do not reconfigure a shared
-mapper while it is in use.
+Callbacks receive neutral values, not domain objects. The writer receives the
+SDK's Map/List/scalar envelope; the reader receives `(json, Object.class)`.
+Neutral graphs allow string-keyed Maps, Lists, String, Boolean, null, and exactly
+Byte, Short, Integer, Long, Float, Double, BigInteger and BigDecimal.
+Other classes (including BigInteger/BigDecimal subclasses), non-string keys and
+cycles are rejected. Shared acyclic subtrees are allowed and validated without
+recursive traversal. These cursor rules are distinct from document-write bounds.
+
+Applications must preserve the established v1 parser/numeric profile to read old
+tokens consistently. Compatibility is not guaranteed for arbitrary JSON mapper
+settings. A compatible reader has these deliberate behaviors:
+
+- Object roots, arrays, scalars and null are supported. Integer tokens use
+  Integer, Long, then BigInteger by range; floating tokens use Double (including
+  overflow to infinity on read and negative zero). This does **not** relax the
+  Integer/Long/Double document-write policy or promise decimal fidelity across providers.
+- Duplicate object keys keep the last value. One root is consumed; trailing
+  content is ignored, and empty Object input produces null before cursor-shape checks.
+  Comments, single quotes, unquoted names, leading-zero numbers, raw control
+  characters and nonnumeric literals such as `NaN` are rejected. The SDK rejects
+  a leading BOM, but permits one inside a string.
+- Limits remain 1000 nested containers, 1000 numeric digits under the established
+  parser's accounting, 20,000,000 string characters and 50,000 field-name
+  characters. This is not a total-token-character cap: decimal points, signs
+  and exponent syntax do not all count like integer digits.
+- Writers preserve keys, nulls, numeric values and string contents without type
+  metadata. The SDK escapes isolated UTF-16 surrogates in cursor JSON before
+  UTF-8/Base64URL encoding. Required JSON/wire encoding still occurs.
+
+For example, this dedicated application-owned Jackson 2.18.6 adapter preserves
+the reference profile without reusing DTO-specific mapper settings:
 
 ```java
 import com.fasterxml.jackson.core.JsonFactory;
@@ -973,79 +1008,61 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.util.function.BiFunction;
-import java.util.function.Function;
 
-ObjectMapper json = new ObjectMapper(JsonFactory.builder()
-        .streamReadConstraints(StreamReadConstraints.builder()
-                .maxNestingDepth(1000).maxNumberLength(1000)
-                .maxStringLength(20_000_000).maxNameLength(50_000).build())
-        .build())
-        .disable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-        .disable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-        .disable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
-        .disable(DeserializationFeature.USE_LONG_FOR_INTS);
-Function<Object, String> serialize = value -> {
-    try {
-        return json.writeValueAsString(value);
-    } catch (IOException failure) {
-        throw new UncheckedIOException(failure);
+final class CursorJson {
+    private static final ObjectMapper MAPPER = new ObjectMapper(JsonFactory.builder()
+            .streamReadConstraints(StreamReadConstraints.builder()
+                    .maxNestingDepth(1000).maxNumberLength(1000)
+                    .maxStringLength(20_000_000).maxNameLength(50_000).build())
+            .build())
+            .disable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .disable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .disable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
+            .disable(DeserializationFeature.USE_LONG_FOR_INTS);
+
+    static String write(Object value) {
+        try {
+            return MAPPER.writeValueAsString(value);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
-};
-BiFunction<String, Class<?>, Object> deserialize = (text, target) -> {
-    if (target != Object.class) {
-        throw new IllegalArgumentException("Unsupported JSON target.");
+
+    static Object read(String json, Class<?> target) {
+        if (target != Object.class) throw new IllegalArgumentException("Unsupported JSON target.");
+        try (var parser = MAPPER.createParser(json)) {
+            if (parser.nextToken() == null) return null;
+            return MAPPER.readValue(parser, target);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
-    try (var parser = json.createParser(text)) {
-        if (parser.nextToken() == null) return null;
-        return json.readValue(parser, target);
-    } catch (IOException failure) {
-        throw new UncheckedIOException(failure);
-    }
-};
+}
 ```
 
-Use the initialized callbacks to persist and restore cursors:
+Use thread-safe callbacks and complete mapper configuration before sharing the
+client. The immutable config stores callback references, not a snapshot of a
+mutable mapper. Do not mutate or retain writer inputs, or mutate reader-returned
+containers during decoding. The SDK copies the extracted immutable cursor state
+and never closes application-owned mappers. Callbacks are programmatic builder
+settings, not `.properties` entries; there are no per-operation overrides.
 
-```java
-String saved = cursor.toToken(serialize);
-ChangeFeedCursor resumed = ChangeFeedCursor.fromToken(saved, deserialize);
-```
+Signal JSON processing failures with `UncheckedIOException`. On decode these
+become `CURSOR_EXPIRED/MALFORMED` (`operation="decodeChangeFeedCursor"`) without
+original callback messages, causes, suppressed exceptions or payloads.
+Other callback exceptions, unsupported graphs and container-access failures
+are sanitized `IllegalStateException`s, not expired-token errors.
+A null writer result and encoding failures also use `IllegalStateException`.
+Invalid retention values are not rendered into messages.
+Other structured reasons for version, age, provider/resource binding and native
+retention failures are unchanged. Token serialization does not renew the
+issued-at timestamp, hydrate a sentinel, or perform provider I/O.
 
-Keep this mapper separate from DTO-specific modules, coercions and polymorphic
-typing. The compatibility profile has these deliberately specific behaviors:
+Tokens are opaque, not encrypted or authenticated. Store them securely, do not
+log their contents, and do not use them as authorization credentials.
 
-- Object roots, arrays, scalars and null are supported. Integer tokens use
-  Integer, Long, then BigInteger by range; floating tokens use Double (including
-  overflow to infinity on read and negative zero). This does **not** relax finite
-  Float/Double write validation or promise decimal fidelity across providers.
-- Duplicate object keys keep the last value. One root is consumed; trailing
-  content is ignored, and empty Object input produces null before cursor-shape checks.
-  Comments, single quotes, unquoted names, leading-zero numbers, raw control
-  characters and nonnumeric literals such as `NaN` are rejected. The SDK rejects
-  a leading BOM, but permits one inside a string.
-- Use the shown released parser constraints and its numeric-length accounting,
-  not a total-token-character cap: decimal points, signs and exponent syntax
-  do not all count like integer digits.
-- Writers preserve keys, nulls, numeric values and string contents without type
-  metadata. The SDK escapes isolated UTF-16 surrogates in cursor JSON before
-  UTF-8/Base64URL encoding. Required JSON/wire encoding still occurs.
-
-Signal **JSON processing failures** with `UncheckedIOException`. Cursor parse
-failures become `CURSOR_EXPIRED/MALFORMED`.
-Other callback exceptions, invalid result structures or a null serialized string
-fail explicitly with `IllegalStateException` rather than being classified as
-corrupted JSON. Runtime failures while accessing callback-returned containers or
-values also use this sanitized contract-failure path, even if an accessor throws
-`UncheckedIOException` or a cursor exception. Malformed retention fields remain
-`CURSOR_EXPIRED/MALFORMED`; their values are not rendered into messages.
-Diagnostics identify the serialize/deserialize stage and callback/access exception class, or a fixed
-validation reason such as a null serializer result, unsupported neutral value,
-non-string map key or cycle. Original callback messages, causes, suppressed
-exceptions and payloads are omitted; keep application-side diagnostics if needed.
-
-Spanner uses its own internal Gson reader/writer, independently of these cursor
-functions. FIELD_DATA retains scalar lexical names (for example `2.00`, `1e+03`
+Spanner uses its own internal Gson reader/writer, independently of the cursor
+codec. FIELD_DATA retains scalar lexical names (for example `2.00`, `1e+03`
 and `-0`), and the marker and legacy corruption fallbacks remain, with the JSON-null field
 metadata update correction described above:
 invalid marked/native JSON can return raw text, invalid field metadata falls
@@ -1752,8 +1769,8 @@ Common write-validation errors instead identify the violated rule, actual Java
 type and allowed type/condition, or observed depth and maximum (root Map depth
 zero). They do not include document values, field names/Map keys or input
 `toString()` output. This is separate from the
-[cursor JSON callback boundary](#application-owned-json-processing), which
-sanitizes callback failures and does not retain the original callback exception
+[cursor JSON boundary](#client-level-cursor-serialization), which
+sanitizes parser failures and does not retain the original parser exception
 or message. No new logging facility or general-purpose sanitizer is introduced.
 
 See [compatibility.md](compatibility.md) for the full error category mapping
@@ -1849,15 +1866,15 @@ point-in-time read of a whole collection, use `query()`.
 
 | Type / Method | Purpose |
 |---|---|
-| `ChangeFeedCursor` | An opaque, immutable position in the stream. Persist via `cursor.toToken(serialize)` / `ChangeFeedCursor.fromToken(token, deserialize)`; the token wire format is intentionally opaque and may evolve across SDK versions. |
+| `ChangeFeedCursor` | An opaque, immutable position in the stream. Persist via `client.encodeChangeFeedCursor(cursor)` / `client.decodeChangeFeedCursor(token)`; the token wire format is intentionally opaque and may evolve across SDK versions. |
 | `ChangeFeedCursor.now()` | A provider-agnostic sentinel meaning "the live tip at the time of the next read". The first `readChanges` call hydrates it. |
 | `client.listCursors(address)` | Discovers the current set of provider-side partitions and returns one cursor per partition, each positioned at the live tip. Use this to seed a multi-threaded reader. On Cosmos this fetches the feed ranges and runs a one-item warmup query per range to capture a live-tip continuation, so the RU cost scales with the partition count; cache the cursors for the lifetime of your reader rather than calling `listCursors` per page. |
 | `client.readChanges(address, cursor)` | Drains **one page** of events from `cursor` and returns a `ChangeFeedPage` carrying `events`, `nextCursor`, `hasMore`, and `terminal` flags. |
 | `CursorExpiredException` | Thrown when the SDK detects that a cursor can no longer be honoured (provider trimmed events, client-side 24h age cap, malformed/wrong-provider/wrong-resource token). |
 
 Cursors are **opaque to your application**. Persist them as the
-`String` returned by `cursor.toToken(serialize)` and restore them with
-`ChangeFeedCursor.fromToken(token, deserialize)` — do not introspect the token
+`String` returned by `client.encodeChangeFeedCursor(cursor)` and restore them with
+`client.decodeChangeFeedCursor(token)` — do not introspect the token
 structure.
 
 Check capability before you call:
@@ -1916,7 +1933,7 @@ while (true) {
     }
 
     cursor = page.nextCursor();
-    persist(cursor.toToken(serialize)); // save after every successful batch
+    persist(client.encodeChangeFeedCursor(cursor)); // save after every successful batch
 
     if (!page.hasMore()) {
         // Caught up. Sleep briefly to avoid hot-spinning the provider.
@@ -1927,21 +1944,24 @@ while (true) {
 
 ### Persisting cursors across restarts
 
-Use the `serialize` and `deserialize` functions from
-[application-owned JSON processing](#application-owned-json-processing).
+Configure the [client-level JSON callback pair](#client-level-cursor-serialization)
+once before using the persistence methods in these examples.
 
-`ChangeFeedCursor` is engineered so a single `String` is the complete state.
-Persist `cursor.toToken(serialize)` after **every successful** batch — typically in the
-same transaction as the downstream side-effect to guarantee at-least-once
-delivery:
+`ChangeFeedCursor` is engineered so a single `String` is the complete cursor state.
+The SDK does not automatically save checkpoints to a database or file. The
+application must persist the token from `page.nextCursor()` after successfully
+processing the page. Coordinate checkpoint storage with downstream side effects;
+if processing succeeds but checkpoint storage fails, events may be replayed,
+so downstream processing should be idempotent. Resume remains subject to expiry
+and retention limits.
 
 ```java
-String token = cursor.toToken(serialize);
+String token = client.encodeChangeFeedCursor(page.nextCursor()); // after processing this page
 saveTokenToDurableStore(workerId, token);
 
 // On restart:
-ChangeFeedCursor restored = ChangeFeedCursor.fromToken(
-        loadTokenFromDurableStore(workerId), deserialize);
+ChangeFeedCursor restored = client.decodeChangeFeedCursor(
+        loadTokenFromDurableStore(workerId));
 ```
 
 The token carries:
@@ -1951,23 +1971,57 @@ The token carries:
 - The per-partition continuation positions.
 - An issued-at timestamp, refreshed every time the SDK returns a `nextCursor`.
 
-If a restored token's issued-at is more than **24 hours** in the past, the
-SDK throws `CursorExpiredException` client-side without contacting the
-provider — see the [recovery guidance](#recovering-from-an-expired-cursor)
-below.
+By default, a position-bearing token whose issued-at is more than **24 hours**
+in the past fails the SDK's client-side age check; supported extended-retention
+tokens carry their configured age cap. This is not a guarantee that the native
+bookmark or records remain available for that entire period. Encoding a token
+does not refresh its issued-at or extend native retention.
+
+#### DynamoDB: iterator lifetime versus sequence-number checkpoints
+
+These are distinct native states, tracked independently for each shard:
+
+| State | What the SDK puts in the next cursor | How the next read resumes |
+|---|---|---|
+| Live-tip initialization, before observing a record | A resolved shard iterator; an empty page carries the returned next iterator. | Reuses that iterator. Each iterator expires **15 minutes after it is returned by DynamoDB**, not after 15 minutes of inactivity. |
+| A page supplies a record sequence number, with the shard still open | The last observed sequence number. | Requests a fresh iterator using `AFTER_SEQUENCE_NUMBER`. The old iterator's expiry does not prevent this resume. |
+| An empty page after a sequence-number checkpoint | The same sequence number. | Requests another fresh iterator; no switch back to a temporary iterator. |
+
+A saved sequence-number checkpoint can therefore resume after a pause longer
+than 15 minutes, **provided its position is still available within DynamoDB
+Streams' 24-hour record retention and it passes the SDK token-age check**.
+Saving a token, receiving an empty page, or refreshing the SDK's issued-at
+does not renew the age of the checkpointed records.
+This is not a new 24-hour guarantee starting when the application saves the token.
+
+An idle shard may still have only an iterator-based position while another shard
+has a sequence-number checkpoint. One shard observing records does not make all
+positions in a multi-shard cursor durable beyond iterator expiry. Continue polling
+each active shard promptly; a fresh `nextShardIterator` has its own expiry.
+An unhydrated `now()` sentinel is not a checkpoint: restoring it starts at the
+live tip of the subsequent read.
+
+If a saved iterator expires before a sequence-number checkpoint is available,
+the SDK reports `CURSOR_EXPIRED/ITERATOR_EXPIRED`; it does not silently replace
+the position with `LATEST`. Re-bootstrap with `listCursors()` only if accepting
+the skipped interval is appropriate. Trimmed sequence-number positions instead
+report `PROVIDER_TRIMMED`. See the recovery table below.
+
+Native contracts: [GetShardIterator](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_streams_GetShardIterator.html)
+and [GetRecords](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_streams_GetRecords.html).
 
 ### Recovering from an expired cursor
 
 `CursorExpiredException` is thrown on `readChanges` (or eagerly on
-`ChangeFeedCursor.fromToken` for client-side issues) when the cursor cannot
+`client.decodeChangeFeedCursor` for client-side issues) when the cursor cannot
 be honoured. The reason is exposed in
 `exception.error().providerDetails().get("reason")`:
 
 | `reason` | Cause | Recovery |
 |---|---|---|
-| `TOKEN_AGED_OUT` | The cursor's issued-at is > 24 h old. | Mint a fresh `ChangeFeedCursor.now()` and accept the gap. |
+| `TOKEN_AGED_OUT` | The cursor's issued-at exceeds its age cap (24 h by default, or the supported configured extended-retention window). | Mint a fresh `ChangeFeedCursor.now()` and accept the gap. |
 | `PROVIDER_TRIMMED` | The provider trimmed events the cursor was about to read (Cosmos 410, Dynamo `TrimmedDataAccessException`, Spanner partition outside retention). | Re-bootstrap with `listCursors()` and accept the gap. |
-| `ITERATOR_EXPIRED` | A persisted server-side iterator handle aged out before its next read (today: DynamoDB Streams' ~5-minute inactivity window on a persisted shard iterator). Events at that position may still exist but the bookmark is no longer addressable. | Re-bootstrap with `listCursors()` from the live tip; records produced between the expired iterator's position and the new live tip will be skipped. |
+| `ITERATOR_EXPIRED` | A persisted DynamoDB Streams shard iterator expired 15 minutes after issuance, before its next read. Events at that position may still exist, but the iterator is no longer usable. This differs from a sequence-number checkpoint, which obtains a fresh iterator on resume. | Re-bootstrap with `listCursors()` from the live tip; records produced between the expired iterator's position and the new live tip will be skipped. |
 | `MALFORMED` / `VERSION_UNSUPPORTED` | Token isn't a valid SDK token, or was minted by a newer codec. | Reject the token and start fresh. |
 | `PROVIDER_MISMATCH` / `RESOURCE_MISMATCH` | Token was minted against a different provider or `database/collection`. | Operator / configuration error — do not silently restart; alert. |
 
@@ -2010,7 +2064,7 @@ while (!Thread.currentThread().isInterrupted()) {
     ChangeFeedPage page = client.readChanges(address, cursor);
     for (ChangeEvent ev : page.events()) apply(ev);
     cursor = page.nextCursor();
-    persistPerWorker(workerId, cursor.toToken(serialize));
+    persistPerWorker(workerId, client.encodeChangeFeedCursor(cursor));
     if (!page.hasMore()) Thread.sleep(500);
 }
 ```

@@ -9,6 +9,18 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking cursor persistence API:** Register the JSON callback pair once via
+  `MulticloudDbClientConfig.Builder.changeFeedCursorSerialization(serializer, deserializer)`.
+  Replace cursor `toToken(serializer)` / static `fromToken(token, deserializer)`
+  (and the earlier PR draft's no-callback variants) with
+  `client.encodeChangeFeedCursor(cursor)` / `client.decodeChangeFeedCursor(token)`.
+  The cursor retains only immutable data. No production Gson or Jackson dependency
+  is added to the API module; JSON syntax belongs to the application callbacks.
+  Missing configuration fails explicitly; in-memory reads do not require callbacks.
+  Existing v1 tokens remain compatible with the documented parser/numeric profile;
+  sentinel, retention, binding and sanitized callback-error behavior are preserved.
+  Decode errors now identify `decodeChangeFeedCursor`; closed clients fail first.
+  Document mapping and query continuation tokens are unchanged.
 - **Breaking:** Limit create/update/upsert document numbers to Integer/Long in
   inclusive +/-9007199254740991 and finite Double that is zero or has inclusive
   absolute magnitude [1E-130, 9007199254740991]. Reject other numeric classes and
@@ -17,20 +29,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   preservation. No implicit conversion is added. Query/read/feed/cursor policies
   remain unchanged; readable documents can fail when written back.
   ([PR #131](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/131))
-- **Breaking:** Narrow cursor deserializer callback numeric results to the exact
-  Byte, Short, Integer, Long, Float, Double, BigInteger and BigDecimal classes.
-  Previously accepted BigInteger/BigDecimal subclasses now fail with the existing
-  unsupported-neutral-value `IllegalStateException`, preventing overridden
-  `toString()` from introducing locale-dependent cursor text. Standard numeric
-  coercion, scale/exponent text and cursor wire behavior are unchanged.
 - Validate shared Map/List subgraphs once per call, retaining cycle checks and
-  checking cached subtree height at every write-depth reuse. Cursor callback
-  results use the same completed-identity approach without a document-depth
-  limit. This bounds validation traversal, not native serialization expansion.
-- Keep invalid cursor retention values out of error messages and sanitize runtime
-  failures while accessing callback results. Malformed retention fields retain
-  `MALFORMED`; callback contract/access failures use `IllegalStateException`
-  without original messages, causes or suppressed exceptions.
+  checking cached subtree height at every write-depth reuse.
+  This bounds validation traversal, not native serialization expansion.
+- Keep invalid cursor retention values out of error messages. Cursor JSON parse
+  failures remain `MALFORMED` without original parser messages, causes, suppressed
+  exceptions or payloads; callback-only failure paths have been removed.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - Normalize unavailable change-feed images to `data() == null` rather than
   synthesizing an empty object or returning a Cosmos transport envelope.
@@ -47,7 +51,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - **Breaking:** Replace Jackson payload types with Map/Object in point-read
   and change-feed results; applications own object mapping. Cursor persistence
-  now requires explicit JSON callbacks, retaining existing JSON token compatibility.
+  uses client-configured JSON callbacks, retaining compatible v1 tokens.
   Writes reject null roots, non-finite numbers and formerly implicitly serialized
   values outside the supported Map/List/scalar vocabulary; applications map them
   explicitly and declare their own Jackson dependencies/JPMS requirements if used.
@@ -56,8 +60,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Documentation
 
+- Clarify that JSON is the existing portable cursor envelope format, not a
+  requirement for portability or a cross-provider resume mechanism. Distinguish
+  DynamoDB's 15-minute iterator lifetime from sequence-number checkpointing,
+  native record retention and the SDK token-age cap; applications own persistence.
 - Align development Map examples with source-installed module versions and
-  application-owned mapping/cursor callbacks. Clarify missing point-read payloads
+  application-owned mapping and client-level cursor serialization. Clarify missing point-read payloads
   and result ownership. These documentation corrections do not change runtime
   behavior.
 

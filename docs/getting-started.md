@@ -253,11 +253,13 @@ Subscribe to inserts, updates and deletes with three primitives —
 `ChangeFeedCursor` (opaque, persistable position), `listCursors` (one cursor
 per provider partition), and `readChanges` (one page at a time).
 
-For persistence, use `serialize` from the
-[JSON callback example](guide.md#application-owned-json-processing);
-in-memory cursors do not require JSON configuration.
+Before running this persistence example, register the
+[client-level JSON callback pair](guide.md#client-level-cursor-serialization)
+with `changeFeedCursorSerialization(CursorJson::write, CursorJson::read)` on
+the client config builder. The callbacks are required only for encode/decode,
+not for in-memory change-feed reads.
 `persist(String)` below is your application's durable checkpoint function, not
-an SDK method. Supply its implementation and the JSON callback before compiling
+an SDK method. Supply its implementation before compiling
 this method-body fragment; handle interruption or declare `InterruptedException`.
 
 ```java
@@ -275,7 +277,7 @@ while (true) {
     }
 
     cursor = page.nextCursor();
-    persist(cursor.toToken(serialize)); // resume from this point on restart
+    persist(client.encodeChangeFeedCursor(cursor)); // resume from this point on restart
 
     if (!page.hasMore()) Thread.sleep(500);
 }

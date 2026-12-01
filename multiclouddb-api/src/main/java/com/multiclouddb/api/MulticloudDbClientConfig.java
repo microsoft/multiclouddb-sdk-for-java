@@ -9,6 +9,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 /**
  * Immutable configuration for creating a {@link MulticloudDbClient}.
@@ -49,6 +51,8 @@ public final class MulticloudDbClientConfig {
      * that never touch this knob behave identically to v1.
      */
     private final ChangeFeedConfig changeFeed;
+    private final Function<Object, String> changeFeedCursorSerializer;
+    private final BiFunction<String, Class<?>, Object> changeFeedCursorDeserializer;
 
     private MulticloudDbClientConfig(Builder builder) {
         this.provider = Objects.requireNonNull(builder.provider, "provider is required");
@@ -58,6 +62,8 @@ public final class MulticloudDbClientConfig {
         this.nativeDiagnosticsEnabled = builder.nativeDiagnosticsEnabled;
         this.userAgentSuffix = builder.userAgentSuffix;
         this.changeFeed = builder.changeFeed != null ? builder.changeFeed : ChangeFeedConfig.defaults();
+        this.changeFeedCursorSerializer = builder.changeFeedCursorSerializer;
+        this.changeFeedCursorDeserializer = builder.changeFeedCursorDeserializer;
     }
 
     /** The target provider. */
@@ -116,6 +122,15 @@ public final class MulticloudDbClientConfig {
         return changeFeed;
     }
 
+    /** Application-owned change-feed cursor JSON writer, or {@code null} when not configured. */
+    public Function<Object, String> changeFeedCursorSerializer() {
+        return changeFeedCursorSerializer;
+    }
+
+    /** Application-owned change-feed cursor JSON reader, or {@code null} when not configured. */
+    public BiFunction<String, Class<?>, Object> changeFeedCursorDeserializer() {
+        return changeFeedCursorDeserializer;
+    }
 
     public static Builder builder() {
         return new Builder();
@@ -135,6 +150,8 @@ public final class MulticloudDbClientConfig {
         private boolean nativeDiagnosticsEnabled = false;
         private String userAgentSuffix;
         private ChangeFeedConfig changeFeed;
+        private Function<Object, String> changeFeedCursorSerializer;
+        private BiFunction<String, Class<?>, Object> changeFeedCursorDeserializer;
 
         /** Set the target provider. */
         public Builder provider(ProviderId provider) {
@@ -253,6 +270,43 @@ public final class MulticloudDbClientConfig {
          */
         public Builder changeFeed(ChangeFeedConfig changeFeed) {
             this.changeFeed = changeFeed;
+            return this;
+        }
+
+        /**
+         * Register the JSON writer and reader used only for change-feed cursor persistence.
+         * <p>
+         * Both callbacks are required together; validation precedes replacement of any
+         * existing pair. Omit this method when cursor persistence is not needed.
+         * No default JSON library is provided. This does not configure document mapping
+         * or query continuation tokens.
+         * <p>
+         * The writer receives neutral Map/List/scalar values. The reader is called with
+         * {@code Object.class} and must return neutral values using the established v1
+         * cursor JSON parser/numeric profile (see {@code docs/guide.md}). Numeric results
+         * must be exactly Byte, Short, Integer, Long, Float, Double, BigInteger or
+         * BigDecimal, not subclasses or other Number implementations.
+         * Callbacks must be thread-safe, preserve values, and must not mutate or retain
+         * their arguments. Returned containers must not be modified until decoding
+         * returns; the cursor retains only extracted immutable state.
+         * Signal JSON processing failures with {@link java.io.UncheckedIOException};
+         * other callback failures are treated as contract violations.
+         * <p>
+         * The immutable configuration retains callback references, not snapshots of a
+         * mutable mapper. Finish mapper configuration before use. The SDK never closes
+         * application-owned mappers.
+         *
+         * @param serializer JSON writer for the SDK-owned cursor envelope
+         * @param deserializer JSON reader, separate from DTO mapping
+         * @return this builder
+         * @throws NullPointerException if either callback is null
+         */
+        public Builder changeFeedCursorSerialization(Function<Object, String> serializer,
+                BiFunction<String, Class<?>, Object> deserializer) {
+            Objects.requireNonNull(serializer, "change-feed cursor serializer is required");
+            Objects.requireNonNull(deserializer, "change-feed cursor deserializer is required");
+            this.changeFeedCursorSerializer = serializer;
+            this.changeFeedCursorDeserializer = deserializer;
             return this;
         }
 

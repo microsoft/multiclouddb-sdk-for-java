@@ -163,9 +163,20 @@ numeric/null mappings. See also
 
 ## Change-Feed History Retention
 
-The portable change-feed read path guarantees a **24-hour** history floor on
-every provider out of the box — a cursor token minted by `ChangeFeedCursor#toToken(serialize)`
-can be replayed for 24 hours regardless of which provider produced it.
+The portable change-feed read path uses a **24-hour** default token-age cap.
+Native record retention and bookmark validity are separate constraints; this
+does not guarantee that every token can resume for 24 hours after it is saved.
+DynamoDB Streams iterators expire 15 minutes after issuance. Once a shard has
+an observed sequence-number checkpoint, the SDK obtains a new iterator on resume,
+allowing pauses longer than 15 minutes while that position remains within native
+24-hour record retention and the SDK token-age cap. These conditions apply per
+shard. Applications must persist their own checkpoints; the SDK does not archive
+events or automatically save tokens. See
+[DynamoDB checkpoint details](guide.md#dynamodb-iterator-lifetime-versus-sequence-number-checkpoints).
+
+Cursor portability means a common API and envelope format, not cross-provider
+or cross-resource resume. JSON is the existing wire format, not a prerequisite
+for portability; serialization does not extend native bookmark lifetimes.
 
 To request a longer server-side retention window, opt in via
 `ChangeFeedConfig.builder().extendedRetention(Duration)` on
