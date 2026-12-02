@@ -13,15 +13,7 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Added:**
 
-- Common `OperationResponse<T>` and diagnostics with wrapper start/end times,
-  monotonic duration, outcome, native status domain, and optional resource
-  consumption with explicit unit/coverage. Unavailable consumption differs
-  from observed zero; legacy `requestCharge()` retains its zero sentinel.
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-- Document application-owned, properties-based pricing policies with one
-  portable estimation interface for Cosmos/Dynamo observations and explicit
-  unavailable results for missing usage or external billing models. Preserve
-  coverage and separate Dynamo read/write pricing. No SDK pricing API is added.
+- Operation diagnostics with timing, outcomes and available provider metadata/resource consumption.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Portable change-feed API in `com.multiclouddb.api.changefeed`: `ChangeFeedCursor` (opaque, persistable via `toToken(serialize)` / `fromToken(token, deserialize)` with a `now()` live-tip sentinel), `ChangeFeedPage` (events + `nextCursor` + `hasMore`/`terminal`), `ChangeEvent` (with stable `providerEventId` for dedup), `ChangeType`, and `CursorExpiredException`. Two new entry points on `MulticloudDbClient`: `listCursors(ResourceAddress)` and `readChanges(ResourceAddress, ChangeFeedCursor[, OperationOptions])`. Provider SPI methods default to `UNSUPPORTED_CAPABILITY` so existing adapters compile unchanged. The cursor wire format is opaque, version-tagged Base64URL JSON; the 24-hour portable baseline is enforced client-side on the token''s last-issued timestamp. `OperationOptions.timeout()` is not enforced on the change-feed path in this release.
@@ -32,28 +24,12 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Changed:**
 
-- `OperationDiagnostics.toString()` now includes start/end times, outcome,
-  status-code domain and consumption amount/unit/coverage. Legacy fields and
-  session-token masking remain; unavailable consumption is shown as `null`.
+- **Breaking:** Point, cursor-discovery and management calls now return
+  `OperationResponse<T>`. Missing reads return a null result with `NOT_FOUND`.
+  See [response migration](guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-
-- **Breaking response migration:** public point CRUD, cursor discovery and
-  database/container/schema management now return `OperationResponse<T>`.
-  Unwrap reads and cursor lists with `.result()`; a read miss is a non-null
-  response with null result and `NOT_FOUND`. Recompile callers and external
-  provider implementations. Only point SPI return types change; management/
-  cursor SPI remains void/List. `QueryPage` and `ChangeFeedPage` remain unchanged
-  in type and receive the shared outer summary. See
-  [response migration](guide.md#response-migration).
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-- Query diagnostics duration now measures the public wrapper call and operation
-  names identify public methods. Typed failures retain their native metadata,
-  category, subtype, cause and suppressed errors. Blank/`UNKNOWN` fallback
-  request IDs remain unavailable without changing raw provider error details.
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-- Attaching query diagnostics reuses the page's already-owned list and row maps,
-  avoiding a second materialization outside the measured interval. Public
-  `QueryPage` constructors retain defensive copying.
+- Include timing, outcome and consumption details in `OperationDiagnostics.toString()`,
+  retaining session-token masking.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - **Breaking numeric write contract:** create/update/upsert accept only
@@ -97,9 +73,6 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Documentation:**
 
-- Clarify the supported paths and availability limits of `nativeDiagnosticsEnabled`,
-  including unchanged flag-independent Cosmos slow/error logging.
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - Development Map examples now use the coordinated source-installed API/Cosmos/
   Dynamo `0.1.0-beta.2-SNAPSHOT` and Spanner `0.1.0-beta.1-SNAPSHOT`.
   Correct Map example symbols, payload ownership, explicit JSON callbacks and
@@ -145,29 +118,14 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Fixed:**
 
-- Cosmos point responses now honor `nativeDiagnosticsEnabled` below the
-  latency/RU thresholds. Available details are logged at INFO unless the
-  existing WARN already contains them. Disabled defaults and error logging
-  remain unchanged.
+- Honor `nativeDiagnosticsEnabled` for fast point operations.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-- Invalid native RU (negative, NaN or infinite) now produces a warning and null
-  consumption instead of failing successful operations or replacing original
-  database errors. Other diagnostics are retained; legacy `requestCharge()` uses
-  its unavailable zero sentinel. Direct `ResourceConsumption` validation is unchanged.
+- Treat invalid native RU as unavailable without masking operation results or errors.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 **Added:**
 
-- Point responses preserve available HTTP status, Activity ID, RU, ETag and
-  session token; absorbed read/delete 404s retain observed diagnostics.
-  Exception ETag/session-token headers are matched case-insensitively and
-  remain unavailable when absent.
-  Consumption requires an actual charge header and uses `UNKNOWN` coverage.
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-- Query/change-feed pages now retain available Activity/correlation ID, session
-  token, response ETag and typed RU, including measured zero. Cosmos FeedResponse
-  exposes no public HTTP status, so no successful page status is synthesized.
-  Specialized cursor-expiry/AVAD/provisioning errors retain native diagnostics.
+- Operation diagnostics with available RU and native metadata.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Change-feed reader backed by `CosmosContainer.queryChangeFeed(...)` and `getFeedRanges()`. `listCursors` mints one cursor per feed range at the live tip via a one-item warmup query that captures a real continuation token (with a `@@PIT:<epoch-millis>` fallback for older SDKs). `readChanges` drains one page per call, rotates the partition list across ranges so multi-range cursors are not starved, and uses All-Versions-and-Deletes (AVAD) mode so `ChangeEvent.type()` distinguishes `CREATE` / `UPDATE` / `DELETE`. The target container must be provisioned with an AVAD `ChangeFeedPolicy`. HTTP 410 GONE on `queryChangeFeed` is mapped to `CursorExpiredException(reason=PROVIDER_TRIMMED)`.
@@ -202,10 +160,8 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   Common write validation now rejects null document roots before native I/O.
   **Breaking result-type migration:** see the [migration guide](guide.md#migrating-from-beta2).
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
-- **Breaking:** point SPI methods now return response carriers. Public
-  point/cursor/management callers follow the shared
-  [response migration](guide.md#response-migration); query/feed page types and
-  management/cursor SPI signatures are unchanged. Recompile consumers.
+- **Breaking:** Point SPI return types change; see
+  [response migration](guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - Cosmos clients now always use Gateway mode with HTTP/2 enabled. The
   `azure-cosmos` dependency is upgraded from 4.78.0 to 4.82.0 so account-advertised
@@ -257,10 +213,7 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Fixed:**
 
-- Invalid native capacity (negative, NaN or infinite) now produces a warning and
-  null consumption instead of failing successful operations. Other diagnostics
-  are retained; legacy `requestCharge()` uses its unavailable zero sentinel.
-  Direct `ResourceConsumption` validation is unchanged.
+- Treat invalid native capacity as unavailable without failing successful operations.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Decode native exponent-only `N` tokens as Double across point reads, query
@@ -270,15 +223,7 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Added:**
 
-- Point responses preserve available HTTP status/request ID and consumed
-  capacity, distinguishing absent capacity from observed zero. Initial coverage
-  is `UNKNOWN`, not a guaranteed retry-inclusive total.
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-- Query/Scan and both PartiQL routes populate typed consumed capacity and
-  HTTP/request ID metadata; PartiQL now requests `ReturnConsumedCapacity.TOTAL`.
-  Point/page/error IDs fall back to native HTTP headers when needed. Streams
-  GetRecords pages (including closed shards) retain HTTP/request ID but have no
-  consumed capacity. No additional requests or aggregation are introduced.
+- Operation diagnostics with available consumed capacity and native metadata.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Change-feed reader backed by DynamoDB Streams (`DescribeStream`, `GetShardIterator`, `GetRecords`). `listCursors` returns one cursor per open shard at the live tip with a pre-resolved `LATEST` iterator (`@@ITER:<iterator>` continuation), avoiding silent event loss between mint and first read. `readChanges` drains one shard''s page per call, rotates the partition list across shards, transitions to an `AFTER_SEQUENCE_NUMBER` continuation on the first observed record, and absorbs shard splits/closes. `TrimmedDataAccessException` → `CursorExpiredException(reason=PROVIDER_TRIMMED)`; `ExpiredIteratorException` → `reason=ITERATOR_EXPIRED`. Change-event payloads use the shared `DynamoItemMapper`; binary support and numeric exponent/overflow decoding are not added by this migration. The target table must have `StreamSpecification(NEW_AND_OLD_IMAGES)` enabled; otherwise `UNSUPPORTED_CAPABILITY(reason="stream_not_enabled")`.
@@ -302,10 +247,8 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   Common write validation now rejects null document roots before native I/O.
   **Breaking result-type migration:** see the [migration guide](guide.md#migrating-from-beta2).
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
-- **Breaking:** point SPI methods now return response carriers. Public
-  point/cursor/management callers follow the shared
-  [response migration](guide.md#response-migration); query/feed page types and
-  management/cursor SPI signatures are unchanged. Recompile consumers.
+- **Breaking:** Point SPI return types change; see
+  [response migration](guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - `SORT_KEY_ASC` comparator handles numeric sort keys with type-aware comparison (Long/Integer use native compare; mixed numerics fall back to `BigDecimal`) so integers beyond `2^53` are no longer truncated.
 - `BETWEEN` translation wraps in parentheses (`(field BETWEEN ? AND ?)`) for cross-provider consistency.
@@ -336,12 +279,7 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Added:**
 
-- Common response timing/outcome and available gRPC error status, without
-  inventing success status, request charge or an ETag from a commit timestamp.
-  Billing guidance uses Cloud Billing; no PROFILE or commit-stat collection.
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-- Specialized change-stream/provisioning errors retain native gRPC status/domain
-  in diagnostics without changing their exception subtype, category or cause.
+- Operation diagnostics with timing, outcome and available gRPC error status.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Change-feed reader backed by Spanner change streams via the `READ_<stream>` TVF (single-use read-only transaction; 5-second bounded window per call). `listCursors` bootstraps the partition tree with a `NULL` partition token and anchors each cursor''s bookmark at `max(now, childStart)` so `now()` cursors honour their live-tip contract on the emulator. `readChanges` drains a bounded window, absorbs `child_partitions_record` rows (splits/merges), rotates the partition list, and surfaces `isTerminal()=true` when a cursor''s sole partition closes without children. Each `data_change_record.mod` becomes one `ChangeEvent` with a stable `providerEventId` (`<server_transaction_id>:<commit_ts>:<record_sequence>:<mod_index>`). `INVALID_ARGUMENT` / `NOT_FOUND` / `OUT_OF_RANGE` on the TVF → `CursorExpiredException(reason=PROVIDER_TRIMMED)`.
@@ -383,10 +321,7 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Breaking changes:**
 
-- Point SPI methods now return response carriers. Public point/cursor/management
-  callers follow the shared [response migration](guide.md#response-migration);
-  query/feed page types and management/cursor SPI signatures are unchanged.
-  Recompile consumers.
+- Point SPI return types change; see [response migration](guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - `update()` is a partial update preserving previously written fields (read-modify-write transaction). **Known cross-provider asymmetry:** Cosmos and DynamoDB `update()` are still full-document replaces.
 - Document field named `data` is rejected with `MulticloudDbException(INVALID_REQUEST)` (case-insensitive — Spanner resolves column names case-insensitively). The `data` column is reserved for the internal `FIELD_DATA` metadata.

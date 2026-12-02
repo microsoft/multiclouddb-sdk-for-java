@@ -2306,13 +2306,10 @@ It does not change cursor validation or provider read/query/feed parser limits.
 
 ## Provider Diagnostics
 
-Point writes, point reads, cursor discovery and management calls return
-`OperationResponse<T>` with `result()` and `diagnostics()`. Query and change-feed
-calls retain `QueryPage` and `ChangeFeedPage`, each with the same
-`OperationDiagnostics` type. Database failures still throw
-`MulticloudDbException`; its diagnostics preserve the typed error and available
-native metadata. Existing ordinary Java validation exceptions are not converted
-just to attach diagnostics.
+Point, cursor-discovery and management calls return `OperationResponse<T>` with
+`result()` and `diagnostics()`. Query and change-feed pages expose the same
+`OperationDiagnostics` type. Typed database failures carry available diagnostics
+on `MulticloudDbException`; ordinary Java validation exceptions are unchanged.
 
 ### Point Diagnostics
 
@@ -2335,65 +2332,36 @@ if (consumption != null) {
 }
 ```
 
-Times describe the public wrapper call, including native retries and result
-materialization, not an individual service request. `duration()` uses a
-monotonic clock; wall-clock start/end may move backward after a clock adjustment.
-The outcome is independent of native status: a Cosmos read miss can have
-HTTP 404 with `NOT_FOUND`, a Dynamo read miss HTTP 200 with `NOT_FOUND`, and an
-idempotent Cosmos delete HTTP 404 with `SUCCESS`.
+Timing covers the public client call, including retries and result materialization.
+Use monotonic `duration()` for elapsed time; wall-clock timestamps may move backward.
+`outcome()` describes the operation independently of native status: a missing read
+is `NOT_FOUND` whether the provider returns HTTP 200 or 404.
 
-Consumption is observed RU or capacity, **not currency**. Null means unavailable;
-a present zero is a measured zero. `coverage()` is `UNKNOWN` for current point/page
-mappings: the returned amount is not a guaranteed total across hidden retries
-or internal requests. Do not combine different units. Legacy `requestCharge()`
-still uses zero for both unavailable and measured zero; old builder calls do
-not automatically populate the new consumption field.
+Consumption is observed RU or capacity, **not currency**. `null` means unavailable;
+a present zero is measured zero. Current `coverage()` is `UNKNOWN`, so the amount
+is not a guaranteed total across retries or internal requests. Keep units separate.
+Legacy `requestCharge()` cannot distinguish unavailable from zero, and old builder
+calls do not populate `consumption()`.
 
-If native RU or capacity is negative, NaN, or infinite, Cosmos and Dynamo adapters
-log a warning and leave the entire `consumption()` object null. Successful database
-work and original database errors are preserved, along with other diagnostics.
-Legacy `requestCharge()` uses its unavailable sentinel of zero for these invalid
-measurements, not a measured zero. Direct `ResourceConsumption` construction still
-rejects invalid amounts.
+Invalid native amounts (negative, NaN or infinite) produce a WARN and null
+consumption without changing the result or original error. Direct
+`ResourceConsumption` construction still rejects invalid amounts.
 
-`OperationDiagnostics.toString()` includes start/end times, duration, outcome,
-status code/domain and consumption amount/unit/coverage alongside legacy fields.
-Unavailable consumption prints as `consumption=null`, distinct from a measured
-zero. Session tokens remain masked as `<present>`; request IDs and ETags are still
-included, so review sensitivity before logging. This is diagnostic text, not a
-stable serialization format.
+`toString()` includes the common and native fields but masks session tokens as
+`<present>`; `sessionToken()` still returns the value. Request IDs and ETags remain
+visible. Treat this as diagnostic text, not a stable serialization format.
 
 ### Query Diagnostics
 
 ```java
-QueryRequest q = QueryRequest.builder()
-        .expression("status = @s")
-        .parameter("s", "active")
-        .build();
-
 QueryPage page = client.query(address, q);
-
-OperationDiagnostics diag = page.diagnostics(); // non-null on SDK-completed pages
-System.out.printf("Provider  : %s%n", diag.provider().id());
-System.out.printf("Operation : %s%n", diag.operation());
-System.out.printf("Latency   : %s ms%n", diag.duration().toMillis());
-System.out.printf("Item count: %d%n", diag.itemCount());
-if (diag.requestId() != null) {
-    // Use according to the application's correlation-ID logging policy.
-    System.out.printf("Request ID: %s%n", diag.requestId());
-}
-if (diag.statusCode() != null) {
-    System.out.printf("Status: %s %d%n", diag.statusCodeDomain(), diag.statusCode());
-}
-if (diag.consumption() != null) {
-    ResourceConsumption usage = diag.consumption();
-    System.out.printf("Usage: %s %s (%s)%n", usage.amount(), usage.unit(), usage.coverage());
-}
+OperationDiagnostics diag = page.diagnostics();
+System.out.printf("%s: %d items in %d ms%n",
+        diag.outcome(), diag.itemCount(), diag.duration().toMillis());
 ```
 
-Manually constructed legacy pages/diagnostics can still have absent diagnostics
-or timing fields. Only results completed by the public client are guaranteed
-to have the common summary.
+The common summary is guaranteed for results completed by the public client,
+not manually constructed legacy pages.
 
 Change-feed pages use the same access pattern:
 
@@ -2416,54 +2384,32 @@ cursor = page.nextCursor(); // Preserve the cursor separately from diagnostics.
 | Feed page | Observed page ID/tokens/RU and event count; native success status unavailable | GetRecords HTTP/request ID and event count; no capacity value | Wrapper summary/event count only |
 | Cursor/management | Wrapper summary only; no native aggregation | Same; ensureDatabase is a local no-op | Same |
 
-Use `statusCodeDomain()` with `statusCode()`: HTTP and gRPC numbers are different
-domains. `requestId()` is a provider identifier, not a wrapper/trace ID or a list
-of attempts. Cosmos pages prefer Activity ID and fall back to the native
-correlated activity ID when supplied. The pinned Cosmos `FeedResponse` exposes
-no public HTTP status, so successful query/feed pages do not invent HTTP 200
-or 304. A page ETag is native page metadata, not an individual document's ETag.
-DynamoDB prefers response metadata IDs, then HTTP headers; blank/`UNKNOWN`
-sentinels remain unavailable. Both PartiQL routes now request
-`ReturnConsumedCapacity.TOTAL`, matching Query/Scan and point operations.
-Empty native pages still retain their observations. When no native data page
-is produced (including local/terminal or cursor-hydration-only paths), only
-the common summary is guaranteed. Feed observations do not aggregate cursor
-discovery, shard-transition requests or hidden retries. Specialized native
-cursor-expiry and provisioning errors retain their available native diagnostics
-without changing their exception subtype/category. No additional requests,
-profile execution or polling are introduced to populate diagnostics.
+Native fields are optional. Interpret `statusCode()` with `statusCodeDomain()`;
+`requestId()` identifies a provider request, not the whole operation or its retries.
+Page ETags belong to the page, not an individual document. When no native page
+is returned, only the common summary is guaranteed. Diagnostics do not add
+provider requests, profiling or aggregation.
 
 ### Native Diagnostics Logging
 
-`MulticloudDbClientConfig.builder().nativeDiagnosticsEnabled(true)` enables
-available native details for Cosmos point/query and DynamoDB point/query
-responses, subject to application log levels. Cosmos point responses below
-the slow-operation thresholds now honor this opt-in at INFO; responses already
-logged at WARN do not duplicate their native details at INFO. The default
-remains disabled, and existing slow-operation/error logging is unchanged.
-
-This is not a universal per-call native trace: Spanner exposes no comparable
-native diagnostics object, and the option does not enable native logging on
-change-feed, cursor-discovery or management calls. It does not expose native
-strings or SDK objects through `OperationDiagnostics`. See
-[configuration and logging boundaries](configuration.md#native-diagnostics-logging)
-before enabling potentially sensitive, expensive native output.
+Enable `nativeDiagnosticsEnabled(true)` to log available Cosmos/Dynamo
+point/query details. It is disabled by default and does not expose native strings
+or SDK objects through responses. See the [configuration reference](configuration.md#native-diagnostics-logging)
+for supported paths, log levels and sensitive-output considerations.
 
 ### Response Migration
 
 This is a **source/binary return-type change**: recompile applications and
-external provider implementations. Ignoring a write's new return value often
-still compiles, but its JVM descriptor has changed. Unwrap read/cursor results
-with `.result()`; check read absence using `outcome()` or the null result, never
-by testing whether the response itself is null. Public management calls now
-return `OperationResponse<Void>` while their behavior is unchanged. Query/feed
-page types and document ownership remain unchanged.
+external providers, even when ignoring a write's return value.
 
-`duration()` now consistently measures public-wrapper elapsed time rather than
-the previous adapter-only query interval, and `operation()` names the public
-method. Existing native metadata getters remain; new diagnostics extensions
-are additive. SPI point calls return carriers whose metadata is finalized at
-the public wrapper; management/cursor SPI contracts remain unchanged.
+- Unwrap reads and cursor lists with `.result()`. A missing read returns a
+  non-null response with null result and `NOT_FOUND`.
+- Public management calls return `OperationResponse<Void>`. Query/feed page
+  types and document ownership are unchanged.
+- Point SPI methods return response carriers; management/cursor SPI signatures
+  are unchanged.
+- `duration()` now measures the public call rather than adapter-only query time;
+  `operation()` names the public method.
 
 ### Estimating Cost from Diagnostics
 
@@ -2479,229 +2425,33 @@ fetch prices, identify billing modes or calculate charges.
 | DynamoDB provisioned capacity | Measure usage to inform capacity planning | Provisioned read/write capacity over time and its hourly prices; observed consumption is not reserved capacity |
 | Spanner | Compare operation latency and workload volume, not per-request monetary cost | Cloud Billing and deployment/storage/network information; `consumption()` is unavailable |
 
-Before estimating:
+Pricing belongs in the application, not the SDK. Group observations by resource,
+region, billing model, currency and price period. For DynamoDB, classify native
+reads and writes separately; the public method name and common capacity unit
+do not identify the billing meter.
 
-1. Group observations by resource/account, region, billing mode, currency and
-   price period. Keep Cosmos RU and Dynamo capacity separate. For Dynamo,
-   separate read/write meters using the known native workload, not only
-   `operation()`: a public query may contain native PartiQL. Do not apply one
-   price to a mixed read/write batch or invent an index/replication breakdown.
-2. Collect each returned page or point diagnostic once, plus available typed
-   failure diagnostics. Do not multiply an observed amount by `itemCount()` or
-   apply item-size/consistency factors again: the native observation already
-   reflects the work it covers. Do not retry operations just to obtain a price.
-3. Count missing consumption separately from observed zero. Current
-   `coverage()` is `UNKNOWN`: hidden requests/retries, cursor hydration and
-   shard transitions are not guaranteed to be included. Do not add guessed
-   retries or call the result a complete total or guaranteed lower bound.
-4. Supply the applicable published or contracted rate yourself, and reconcile
-   against provider usage/billing reports. Storage, backup, replication, data
-   transfer, other services, discounts, free allowances and taxes can change
-   the final charge; they are not priced by this example.
+Count each observation once; do not multiply it by `itemCount()` or reapply
+item-size/consistency factors. Track missing usage separately from zero.
+With `UNKNOWN` coverage, hidden requests/retries may be missing, so an estimate
+is neither a complete bill nor a guaranteed lower bound. Storage and other
+charges also require external billing data.
 
-**Keep the estimation interface portable; keep pricing policy application-owned.**
-The SDK supplies observations. The application supplies resource/account, region,
-billing mode, currency, price period and, for DynamoDB, the native read/write
-classification. These cannot all be inferred from `OperationDiagnostics`.
-Use an application-owned properties file, configuration service or another
-trusted configuration source; the SDK does not read pricing configuration.
-
-The following is an **application example, not new SDK types or configuration
-keys**. Each named profile represents a billing group and meter. Replace the
-invented rates with applicable published/contracted prices; all three rates
-below are arithmetic examples, not current provider prices.
-
-```properties
-# The application associates each profile with its resource, region and price period.
-orders.provider=cosmos
-orders.meter=COSMOS_SERVERLESS_RU
-orders.currency=USD
-orders.pricePerMillion=1.00
-
-catalogReads.provider=dynamo
-catalogReads.meter=DYNAMO_ON_DEMAND_READ
-catalogReads.currency=USD
-catalogReads.pricePerMillion=1.00
-
-catalogWrites.provider=dynamo
-catalogWrites.meter=DYNAMO_ON_DEMAND_WRITE
-catalogWrites.currency=USD
-catalogWrites.pricePerMillion=1.00
-
-# Use EXTERNAL_BILLING for Spanner or provisioned Cosmos/Dynamo workloads.
-ledger.provider=spanner
-ledger.meter=EXTERNAL_BILLING
-ledger.currency=USD
-```
-
-For DynamoDB, select the read or write profile from the known native request
-semantics, not simply the public method name. The common capacity unit cannot
-detect a wrong read/write profile. Split mixed workloads before estimating.
-Only choose the usage-priced profiles when the resource actually uses the
-specified billing model; a Cosmos RU observation alone does not prove serverless.
-
-This Java 17 helper uses the same estimation method for every profile. It returns
-an explicit status, currency, coverage and explanation. An unavailable estimate
-has a null amount, never a fabricated zero. Missing/invalid configuration fails
-explicitly rather than silently selecting a default price.
-
-```java
-import com.multiclouddb.api.*;
-import java.math.BigDecimal;
-import java.util.Currency;
-import java.util.Properties;
-
-class ApplicationCostEstimator {
-    enum Meter {
-        COSMOS_SERVERLESS_RU, DYNAMO_ON_DEMAND_READ,
-        DYNAMO_ON_DEMAND_WRITE, EXTERNAL_BILLING
-    }
-    enum Status { ESTIMATED, UNAVAILABLE }
-
-    record PricingPolicy(ProviderId provider, Meter meter, Currency currency,
-                         BigDecimal pricePerMillion) {
-        PricingPolicy {
-            java.util.Objects.requireNonNull(provider);
-            java.util.Objects.requireNonNull(meter);
-            java.util.Objects.requireNonNull(currency);
-            if (meter != Meter.EXTERNAL_BILLING) {
-                ProviderId expected = meter == Meter.COSMOS_SERVERLESS_RU
-                        ? ProviderId.COSMOS : ProviderId.DYNAMO;
-                if (!expected.equals(provider)) {
-                    throw new IllegalArgumentException("Provider does not match pricing meter");
-                }
-                if (pricePerMillion == null || pricePerMillion.signum() < 0) {
-                    throw new IllegalArgumentException("A non-negative price is required");
-                }
-            }
-        }
-    }
-    record CostEstimate(Status status, BigDecimal amount, Currency currency,
-                        ResourceConsumption.Coverage coverage, String note) {}
-
-    static PricingPolicy loadPolicy(Properties properties, String profile) {
-        String prefix = profile + ".";
-        Meter meter = Meter.valueOf(required(properties, prefix + "meter"));
-        return new PricingPolicy(
-                ProviderId.fromId(required(properties, prefix + "provider")),
-                meter, Currency.getInstance(required(properties, prefix + "currency")),
-                meter == Meter.EXTERNAL_BILLING ? null
-                        : new BigDecimal(required(properties, prefix + "pricePerMillion")));
-    }
-
-    private static String required(Properties properties, String key) {
-        String value = properties.getProperty(key);
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("Missing pricing property: " + key);
-        }
-        return value.trim();
-    }
-
-    static CostEstimate estimate(OperationDiagnostics d, PricingPolicy policy) {
-        if (!policy.provider().equals(d.provider())) {
-            throw new IllegalArgumentException("Diagnostics do not match pricing profile");
-        }
-        ResourceConsumption usage = d.consumption();
-        if (policy.meter() == Meter.EXTERNAL_BILLING) {
-            return new CostEstimate(Status.UNAVAILABLE, null, policy.currency(),
-                    usage == null ? null : usage.coverage(),
-                    "Requires capacity/deployment and billing data outside diagnostics");
-        }
-        if (usage == null) {
-            return new CostEstimate(Status.UNAVAILABLE, null, policy.currency(), null,
-                    "Provider consumption was not available");
-        }
-        ResourceConsumption.Unit expected = policy.meter() == Meter.COSMOS_SERVERLESS_RU
-                ? ResourceConsumption.Unit.COSMOS_REQUEST_UNIT
-                : ResourceConsumption.Unit.DYNAMODB_CAPACITY_UNIT;
-        if (usage.unit() != expected) {
-            throw new IllegalArgumentException("Consumption unit does not match pricing profile");
-        }
-        BigDecimal amount = BigDecimal.valueOf(usage.amount()).movePointLeft(6)
-                .multiply(policy.pricePerMillion());
-        return new CostEstimate(Status.ESTIMATED, amount, policy.currency(), usage.coverage(),
-                "Observed usage only; not a complete bill or guaranteed retry-inclusive total");
-    }
-}
-```
-
-Load configuration once at application startup, then reuse the selected policy.
-The call site below is unchanged across providers; `billingProfile` is selected
-by the application for the resource and request meter. Use the same approach
-with query/feed page diagnostics or available typed-failure diagnostics.
-
-```java
-Properties prices = new Properties();
-try (var reader = java.nio.file.Files.newBufferedReader(
-        java.nio.file.Path.of("pricing.properties"))) {
-    prices.load(reader); // Let configuration/I/O errors fail startup.
-}
-var policy = ApplicationCostEstimator.loadPolicy(prices, billingProfile);
-
-OperationDiagnostics d = response.diagnostics();
-var estimate = ApplicationCostEstimator.estimate(d, policy);
-if (estimate.status() == ApplicationCostEstimator.Status.ESTIMATED) {
-    System.out.printf("Observed usage estimate: %s %s; coverage=%s; %s%n",
-            estimate.amount().toPlainString(), estimate.currency().getCurrencyCode(),
-            estimate.coverage(), estimate.note());
-} else {
-    System.out.println("Estimate unavailable: " + estimate.note());
-}
-```
-
-With the **invented** rate of 1.00 per million units, 2,000,000 observed units
-produce an estimate of 2.00 in the configured currency. No rounding to cents
-is applied per call, so small estimates are not lost before aggregation.
-Sum estimates only within matching billing groups/currencies and track
-`UNAVAILABLE` counts and non-complete coverage separately. No observations, or
-only unavailable observations, is not evidence of a zero-cost workload.
-Even `COMPLETE` usage coverage would not include all other bill components.
-
-This makes the **application interface portable, not the underlying billing
-models equivalent**. Do not use `requestCharge()` to check availability. Streams
-consumption cannot be priced from this API, and provisioned/Spanner estimation
-would need a separate application policy with external billing inputs, not a
-latency-to-price conversion or a guessed per-request cost.
-
-For a forecast, measure a representative workload mix, estimate average observed
-units per logical operation including its pages, and multiply by the planned
-operation volume before applying prices. Report sample size, missing observations
-and coverage limitations. Changing document sizes, query selectivity, indexes
-or consistency can invalidate the sample. For provisioned modes, use workload
-measurements to size capacity rather than treating this usage calculation as
-the monthly bill.
-
-Consult current provider documentation rather than embedding fixed rates:
+For applicable usage-based pricing, multiply observed millions of units by the
+matching price per million. Keep rates application-configured and reconcile
+estimates against provider billing reports:
 [Cosmos provisioned versus serverless](https://learn.microsoft.com/en-us/azure/cosmos-db/throughput-serverless),
 [Cosmos billing](https://learn.microsoft.com/en-us/azure/cosmos-db/understand-your-bill),
 [DynamoDB on-demand units](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/on-demand-capacity-mode.html)
 and [DynamoDB pricing](https://aws.amazon.com/dynamodb/pricing/).
-For Spanner, use the billing guidance below; latency is not a price multiplier.
 
 ### Checking Spanner Billing
 
-Spanner does not return a per-call RU-equivalent charge. Execution time,
-CPU statistics, mutation counts and provisioned Processing Units are not a
-request's monetary cost. **PROFILE is not needed to view billing**, and this
-SDK does not enable it or collect commit statistics for diagnostics.
-
-- Use [Cloud Billing Reports](https://docs.cloud.google.com/billing/docs/how-to/reports)
-  (Billing > Reports), select the billing account or permitted project, filter
-  service to Spanner and choose project/time range; group by SKU for cost
-  components. Visibility depends on billing permissions. Reporting is delayed,
-  not a synchronous per-call bill.
-- Use [Cost table](https://docs.cloud.google.com/billing/docs/how-to/cost-table)
-  (Cost management > Cost table) and invoices/statements for billing-period
-  details. Unfiltered defaults reconcile to invoice/statement totals; filters
-  change totals. Reports uses "Billing period", while Cost table uses
-  "Invoice month"; these are not necessarily calendar-month usage.
-- Optional [BigQuery billing export](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery)
-  supports operator-managed analysis, not exact SQL-request prices.
-  Storing/querying export data incurs BigQuery charges. The SDK neither sets
-  up exports nor contacts Billing.
-
-Request/attempt detail, native verbose access, management aggregation and
-MultiCloud-owned OTel/exporter integrations remain separate follow-ups.
+Spanner has no per-call RU-equivalent charge; latency and mutation counts are
+not prices. Use [Cloud Billing Reports](https://docs.cloud.google.com/billing/docs/how-to/reports)
+filtered to Spanner, or [Cost table](https://docs.cloud.google.com/billing/docs/how-to/cost-table)
+for billing-period details. These require billing permissions and are not
+synchronous per-request bills. The SDK does not enable PROFILE or collect
+billing data.
 
 ### Structured Logging
 

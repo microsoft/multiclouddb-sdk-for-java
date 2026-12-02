@@ -392,10 +392,8 @@ Application-side estimation guidance in the [diagnostics guide](../../docs/guide
 may apply caller-supplied, billing-model-specific rates to observed usage.
 Missing usage and unknown coverage must remain explicit; this does not add an
 SDK pricing API, billing integration or a guarantee of complete monetary totals.
-The guide's common estimator and properties-based pricing policies are
-application-owned examples. Applications select the resource/billing group
-and native read/write meter; unsupported billing models return unavailable,
-not zero, without fabricating missing observations.
+Applications supply pricing and native read/write classification; missing usage
+must not be treated as zero cost.
 
 **Independent Test**: The same consumer reads point-response timing/outcome and
 optional consumption across providers. A measured zero is distinguishable from

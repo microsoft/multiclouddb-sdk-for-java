@@ -9,33 +9,16 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
-- Honor `nativeDiagnosticsEnabled` for fast point responses when native
-  diagnostics are available. Emit INFO details without duplicating existing
-  threshold-triggered WARN details; disabled defaults and error logging remain
-  unchanged. No native-detail response API or extra requests are added.
+- Honor `nativeDiagnosticsEnabled` for fast point operations.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-- Treat negative, NaN or infinite native RU as unavailable consumption and log a
-  warning without failing successful operations or replacing original database
-  errors. Other diagnostics are retained; legacy `requestCharge()` uses its zero
-  sentinel. Direct `ResourceConsumption` validation remains strict.
+- Treat invalid native RU as unavailable without masking operation results or errors.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 ### Changed
 
-- Complete query/change-feed page diagnostics with available Activity/correlation
-  ID, session token, response ETag and typed RU (including observed zero).
-  Preserve native metadata on cursor-expiry/AVAD/provisioning errors.
-  FeedResponse exposes no public HTTP status; success status remains unavailable.
-  No additional requests or request aggregation are introduced.
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-
-- **Breaking point SPI return migration:** Return portable point carriers and
-  retain response/exception HTTP status, Activity ID, RU presence, ETag and
-  session token. Preserve read/delete 404 semantics while retaining diagnostics.
-  Exception headers are matched case-insensitively for ETag and session token,
-  including absorbed 404s; absent headers remain unavailable.
-  Consumption coverage is unknown across hidden requests; no extra read or
-  verbose capture is introduced.
+- Expose operation diagnostics with available RU and native metadata.
+  **Breaking:** point SPI return types change; see
+  [response migration](../docs/guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Replace the default provider JAR with provider-local relocated Azure SDK,

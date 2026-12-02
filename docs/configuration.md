@@ -18,21 +18,19 @@ on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need non
 
 ### Native diagnostics logging
 
-The Java builder's `nativeDiagnosticsEnabled(true)` opts into logging available
-native details; it is disabled by default. It is not a `.properties` key.
-Cosmos point and query responses log available `CosmosDiagnostics`. DynamoDB
-point responses log consumed capacity; query responses log consumed capacity
-and HTTP response headers.
-Spanner exposes no comparable native diagnostics object. The option does not
-enable native logging for change-feed, cursor-discovery or management calls.
+The Java builder's `nativeDiagnosticsEnabled(true)` logs available native details.
+It is disabled by default and has no `.properties` key.
 
-Logs remain subject to the application's log levels. Cosmos point responses
-normally emit opted-in details at INFO, or once at WARN when the existing
-latency/RU threshold is exceeded. Existing Cosmos slow-operation and error
-logging remains active independently of this option. Enabling it does not
-add provider requests, profiling or native-detail fields to portable responses.
-Native details may contain sensitive information and incur rendering overhead;
-applications control log access, retention and redaction.
+- Cosmos point/query responses: `CosmosDiagnostics`.
+- DynamoDB point responses: consumed capacity; query responses also include HTTP headers.
+- Spanner: no comparable native diagnostics object.
+
+Change-feed, cursor-discovery and management calls do not support this opt-in.
+
+Application log levels still apply. Cosmos point details use INFO, or WARN when
+slow/high-RU thresholds are exceeded, without duplication. Existing slow/error
+logging is independent of this flag. Native output may contain sensitive data
+and incur rendering overhead; control its access, retention and redaction.
 
 ---
 

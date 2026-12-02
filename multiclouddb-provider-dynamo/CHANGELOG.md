@@ -9,10 +9,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
-- Treat negative, NaN or infinite native capacity as unavailable consumption and
-  log a warning without failing successful operations. Other diagnostics are
-  retained; legacy `requestCharge()` uses its zero sentinel. Direct
-  `ResourceConsumption` validation remains strict.
+- Treat invalid native capacity as unavailable without failing successful operations.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Decode exponent-only native `N` tokens (for example `1E+3` and `1e-130`) as
@@ -24,18 +21,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- Complete Query/Scan and both PartiQL diagnostics with observed typed capacity
-  and HTTP/request ID metadata; PartiQL now requests `ReturnConsumedCapacity.TOTAL`.
-  Reuse metadata mapping for point operations and Streams GetRecords, including
-  final closed-shard pages and specialized errors. Missing/UNKNOWN IDs fall back
-  to native HTTP headers when present. Streams capacity remains unavailable.
-  No additional requests or request aggregation are introduced.
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-
-- **Breaking point SPI return migration:** Return portable point carriers with
-  available HTTP status/request ID and typed consumed capacity. Distinguish
-  absent capacity from observed zero; missing/UNKNOWN request IDs stay absent.
-  Existing TOTAL requests remain unchanged; no extra request or cost aggregation.
+- Expose operation diagnostics with available consumed capacity and native metadata.
+  **Breaking:** point SPI return types change; see
+  [response migration](../docs/guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Include matched-version STS, SSO and SSOOIDC modules inside the isolated runtime

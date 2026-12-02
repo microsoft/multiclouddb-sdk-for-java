@@ -117,25 +117,14 @@ Each run exercises the full CRUD surface on a `products` collection:
 | 9 | Confirm deletion and NOT_FOUND response | `client.read(...)` and `client.query(...)` |
 | 10 | Cleanup all items | `client.delete(...)` |
 
-Point and management calls use `OperationResponse<T>`; reads unwrap `.result()`.
-The harness checks common diagnostics (provider, operation, outcome, start/end
-and non-negative monotonic duration) on measured point, query and management
-calls, including a non-null read-miss response with null result and `NOT_FOUND`.
-The post-delete point read retries stale successful results every 100 ms within
-a 10-second monotonic polling budget, rather than assuming immediate consistency.
-Each read still validates diagnostics; read errors, invalid diagnostics and
-interruption fail immediately. An in-flight SDK read remains subject to its own
-configured timeout. Exhausting the polling budget fails the test.
-Status domain and consumption amount/unit/coverage are checked when present.
-It does not require Spanner consumption, complete retry totals, or ordered
-wall-clock timestamps. Query pagination and payload checks remain unchanged.
+The harness checks common response diagnostics, read-miss `NOT_FOUND`, and native
+status/consumption when available. After deletion it polls stale reads every
+100 ms for up to 10 seconds; SDK calls retain their own timeouts. Read errors,
+invalid diagnostics, interruption or an exhausted polling budget fail the test.
 
-The harness cannot inject negative, NaN or infinite native RU/capacity, so that
-recovery is covered by mocked tests (`CosmosMapContractTest`,
-`DynamoNativeWriteMappingTest`, `DynamoQueryRoutingTest`) that verify unavailable
-consumption and retained results; Cosmos tests also verify the original error
-is preserved. Native logging opt-in and warning output are asserted with
-captured logs in provider unit tests, without a live service.
+Invalid native RU/capacity cannot be injected here. Provider unit tests use mocks
+to verify recovery without changing results or original errors, and captured
+logs to check native logging opt-in and WARN output.
 
 This product example uses ordinary price values; it does not verify numeric
 boundaries. The shared [CRUD conformance tests](../multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/CrudConformanceTests.java)
