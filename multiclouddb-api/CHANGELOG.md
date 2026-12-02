@@ -16,6 +16,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   and reuse neutral-value validation without a JSON size gate. No replace API is
   added; upsert can create missing items. Native size acceptance and existing
   TTL expiry timing remain provider-dependent. See [migration](../docs/guide.md#update---partial-update).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - **Breaking:** Limit create/update/upsert document numbers to Integer/Long in
   inclusive +/-9007199254740991 and finite Double that is zero or has inclusive
   absolute magnitude [1E-130, 9007199254740991]. Reject other numeric classes and

@@ -33,6 +33,7 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   acceptance also remains provider-dependent. `replace()` is deferred
   to [#115](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115);
   upsert is not replace-if-present. See [migration](guide.md#update---partial-update).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - **Breaking numeric write contract:** create/update/upsert accept only
   Integer/Long within inclusive +/-9007199254740991 and finite Double that is
   zero or has inclusive absolute magnitude [1E-130, 9007199254740991], including

@@ -22,6 +22,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   instead of conditional full-document PutItem. Preserve omitted fields and
   existing TTL attributes; missing items remain NOT_FOUND. Advertise
   `partial_update` and reuse direct neutral-value mapping without Jackson trees.
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - Include matched-version STS, SSO and SSOOIDC modules inside the isolated runtime
   so default-chain web-identity/profile/token factories remain discoverable.
   Application-side AWS modules cannot satisfy relocated factory names.

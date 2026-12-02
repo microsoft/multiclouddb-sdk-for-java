@@ -13,6 +13,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   replacement. Encode each name as one JSON Pointer segment and preserve omitted
   fields; missing items remain NOT_FOUND. Advertise `partial_update`. Native size
   errors keep existing normalization; patch can restart an existing relative TTL.
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - Replace the default provider JAR with provider-local relocated Azure SDK,
   Jackson, Reactor, Netty and other Java dependencies. Preserve the explicit JPMS
   module name, services, multi-release classes and prefixed Netty native resources.

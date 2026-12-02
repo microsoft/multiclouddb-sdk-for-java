@@ -20,6 +20,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   rejects portable `update()` before provider I/O. The existing schema-dependent
   SPI transaction and stored field metadata are unchanged; they do not establish
   conformance to the new portable update contract.
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - Replace the default provider JAR with provider-local relocated Google Cloud SDK,
   Gson, gRPC/protobuf, Guava and other Java dependencies. API/SLF4J and Conscrypt
   remain external; Conscrypt is a shared JNI exception. Preserve the explicit
