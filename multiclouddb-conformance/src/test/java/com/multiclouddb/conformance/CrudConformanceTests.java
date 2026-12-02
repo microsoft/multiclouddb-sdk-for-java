@@ -10,6 +10,7 @@ import com.multiclouddb.api.MulticloudDbClient;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
 import com.multiclouddb.api.MulticloudDbException;
 import com.multiclouddb.api.MulticloudDbKey;
+import com.multiclouddb.api.OperationOptions;
 import com.multiclouddb.api.QueryPage;
 import com.multiclouddb.api.QueryRequest;
 import com.multiclouddb.api.ResourceAddress;
@@ -255,6 +256,27 @@ public abstract class CrudConformanceTests {
         } finally {
             safeDelete(key);
         }
+    }
+
+    @Test
+    void partialUpdateRejectsInvalidNamesAndTtlBeforeCapabilityLookup() {
+        MulticloudDbKey key = MulticloudDbKey.of("conf-partial-invalid", UUID.randomUUID().toString());
+        for (String name : List.of("", " \t", "id", "ID", "partitionKey", "PARTITIONKEY",
+                "sortKey", "SORTKEY", "ttl", "TTL", "ttlExpiry", "TTLEXPIRY", "data", "DATA",
+                "_custom", "x".repeat(50_001), "\u00e9".repeat(25_001))) {
+            var failure = assertThrows(MulticloudDbException.class,
+                    () -> client.update(getAddress(), key, Map.of(name, "value")));
+            assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, failure.error().category());
+            assertEquals("update", failure.error().operation());
+            assertFalse(failure.error().retryable());
+        }
+        var failure = assertThrows(MulticloudDbException.class,
+                () -> client.update(getAddress(), key, Map.of("status", "DONE"),
+                        OperationOptions.builder().ttlSeconds(120).build()));
+        assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, failure.error().category());
+        assertEquals("partial_update_ttl_option", failure.error().providerDetails().get("reason"));
+        assertEquals("update", failure.error().operation());
+        assertFalse(failure.error().retryable());
     }
 
     @Test @Order(1)

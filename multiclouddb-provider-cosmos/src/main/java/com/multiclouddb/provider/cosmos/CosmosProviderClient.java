@@ -276,13 +276,15 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             CosmosContainer container = getContainer(address);
             String cosmosId = key.sortKey() != null ? key.sortKey() : key.partitionKey();
             CosmosPatchOperations patch = CosmosPatchOperations.create();
-            for (var entry : new TreeMap<>(fields).entrySet()) {
+            for (var entry : new TreeMap<>(ItemMapper.write(fields)).entrySet()) {
                 String path = "/" + entry.getKey().replace("~", "~0").replace("/", "~1");
                 patch.set(path, entry.getValue());
             }
             PartitionKey pk = resolvePartitionKey(key);
+            CosmosPatchItemRequestOptions patchOptions = new CosmosPatchItemRequestOptions();
+            patchOptions.setContentResponseOnWriteEnabled(false);
             CosmosItemResponse<?> response = container.patchItem(
-                    cosmosId, pk, patch, new CosmosPatchItemRequestOptions(), Map.class);
+                    cosmosId, pk, patch, patchOptions, Map.class);
             logItemDiagnostics(OperationNames.UPDATE, address, response);
         } catch (CosmosException e) {
             logExceptionDiagnostics(OperationNames.UPDATE, address, e);

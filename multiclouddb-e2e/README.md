@@ -93,7 +93,14 @@ the app starts.
    gcloud auth application-default login
    ```
 
-3. Run:
+3. Before running, provision the configured `products` table with the SDK's
+   standard `partitionKey`, `sortKey` and `data` columns, plus nullable product
+   columns: `id STRING(MAX)`, `name STRING(MAX)`, `category STRING(MAX)`,
+   `price FLOAT64`, and `inStock BOOL`. `ensureContainer()` creates the standard
+   columns only; it does not add these application columns. Both warm-up and
+   product creation use them before the partial-update capability check.
+
+4. Run:
    ```bash
    mvn -pl multiclouddb-e2e process-resources exec:java -Dmulticlouddb.config=spanner.properties
    ```
@@ -123,7 +130,11 @@ cover numeric limits, nested values, and read/query/rewrite behavior across
 providers using schema-compatible fixtures.
 
 The partial-update step runs on Cosmos DB and DynamoDB and is explicitly skipped
-on Spanner. It does not claim TTL-expiry or native resulting-size parity.
+on Spanner. Atomic update does not guarantee immediate read visibility:
+the sample polls reads for the full expected state with a five-second deadline
+and 100 ms pauses, without repeating the write. Native read calls retain their
+own timeout behavior. A non-converging result fails with the last observed state.
+The sample does not claim TTL-expiry or native resulting-size parity.
 
 ---
 

@@ -1124,6 +1124,12 @@ if (client.capabilities().isSupported(Capability.PARTIAL_UPDATE)) {
 }
 ```
 
+Atomic writes do not guarantee immediate read visibility. In particular,
+DynamoDB point reads are eventual by default: a read immediately after update
+may return an older document or no document. Verification should poll reads
+with a bounded deadline and check the full expected state; do not repeat the
+write just because a read is stale. The E2E sample demonstrates this distinction.
+
 **Key behavior across providers:**
 
 | Behavior | Cosmos DB | DynamoDB | Spanner |
@@ -1148,7 +1154,8 @@ size check. Native resulting-item ceilings still differ, so successful input
 validation does not guarantee identical size acceptance across providers.
 See [document size enforcement](#document-size-enforcement).
 
-`ttlSeconds` is rejected on update. Existing expiry timing is **not portable**:
+`ttlSeconds` is rejected on update. As an explicitly accepted scope exception for
+this partial-update increment, existing expiry timing is **not portable**:
 Cosmos patch advances `_ts` and can restart a relative TTL, while Dynamo preserves
 its stored absolute expiry. Do not update TTL-bearing items when a fixed absolute
 expiry must be preserved. Normalization is tracked in

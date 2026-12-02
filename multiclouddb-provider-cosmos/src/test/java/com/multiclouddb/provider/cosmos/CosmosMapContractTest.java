@@ -45,6 +45,9 @@ class CosmosMapContractTest {
 
     record Customer(String displayName) {}
 
+    @JsonIgnoreProperties("keep")
+    static class AnnotatedMap extends LinkedHashMap<String, Object> {}
+
     // The application, not the adapter, chooses how provider root metadata is handled.
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Batch<T>(String batchName, LocalDate createdOn, List<T> items, int quantity, double ratio) {}
@@ -366,15 +369,16 @@ class CosmosMapContractTest {
                 verify(container).patchItem(
                         eq(key.sortKey() == null ? key.partitionKey() : key.sortKey()),
                         eq(new PartitionKey(key.partitionKey())), same(patch),
-                        any(CosmosPatchItemRequestOptions.class), eq(Map.class));
+                        argThat(options -> Boolean.FALSE.equals(options.isContentResponseOnWriteEnabled())),
+                        eq(Map.class));
                 verifyNoMoreInteractions(container);
                 var order = inOrder(patch);
                 order.verify(patch).set("/.", fields.get("."));
                 order.verify(patch).set("/~1", fields.get("/"));
                 order.verify(patch).set("/a.b", null);
-                order.verify(patch).set(eq("/a~1b~0c"), same(fields.get("a/b~c")));
+                order.verify(patch).set("/a~1b~0c", fields.get("a/b~c"));
                 for (int i = 6; i < 10; i++) order.verify(patch).set("/f" + i, i);
-                order.verify(patch).set(eq("/z"), same(fields.get("z")));
+                order.verify(patch).set("/z", fields.get("z"));
                 order.verify(patch).set("/~0", fields.get("~"));
                 verifyNoMoreInteractions(patch);
                 assertEquals(before, fields);
@@ -398,6 +402,46 @@ class CosmosMapContractTest {
                         any(CosmosPatchItemRequestOptions.class), eq(Map.class));
                 verifyNoMoreInteractions(container);
             }
+        }
+    }
+
+    @Test
+    void updatePreservesAnnotatedMapEntriesInNativeSerializedBody() throws Exception {
+        CosmosClient sdk = mock(CosmosClient.class);
+        CosmosDatabase database = mock(CosmosDatabase.class);
+        CosmosContainer container = mock(CosmosContainer.class);
+        when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
+        when(database.getContainer(ADDRESS.collection())).thenReturn(container);
+        @SuppressWarnings("unchecked")
+        CosmosItemResponse<Map> response = mock(CosmosItemResponse.class);
+        when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
+                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenAnswer(call -> {
+                    // Tests run on the classpath; do not export native internals to the provider module.
+                    Class<?> optionsType = Class.forName("com.azure.cosmos.implementation.RequestOptions");
+                    byte[] body = (byte[]) Class.forName("com.azure.cosmos.implementation.patch.PatchUtil")
+                            .getMethod("serializeCosmosPatchToByteArray", CosmosPatchOperations.class, optionsType)
+                            .invoke(null, call.getArgument(2), optionsType.getConstructor().newInstance());
+                    JsonNode value = MAPPER.readTree(body).at("/operations/0/value");
+                    assertEquals(7, value.path("keep").intValue());
+                    assertEquals("ok", value.path("other").textValue());
+                    assertEquals(2, value.size());
+                    return response;
+                });
+        try (var builders = mockConstruction(CosmosClientBuilder.class,
+                withSettings().defaultAnswer(RETURNS_SELF),
+                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+             MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
+                     .provider(ProviderId.COSMOS)
+                     .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
+                     .build())) {
+            var payload = new AnnotatedMap();
+            payload.put("keep", 7);
+            payload.put("other", "ok");
+            client.update(ADDRESS, KEY, Map.of("payload", payload));
+            assertEquals(Map.of("keep", 7, "other", "ok"), payload);
+            verify(container).patchItem(eq(KEY.sortKey()), eq(new PartitionKey(KEY.partitionKey())),
+                    any(CosmosPatchOperations.class), any(CosmosPatchItemRequestOptions.class), eq(Map.class));
+            verifyNoMoreInteractions(container);
         }
     }
 

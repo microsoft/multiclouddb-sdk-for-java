@@ -26,8 +26,11 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   fields and rejecting missing items. `partial_update` gates Spanner and legacy
   providers as unsupported. Reserved-name and TTL-option checks run before I/O;
   neutral-value/numeric/depth validation is retained without serialized-size
-  estimation or new read/query filtering. Existing expiry timing and native
-  resulting-size acceptance remain provider-dependent. `replace()` is deferred
+  estimation or new read/query filtering. Existing expiry timing is an explicitly
+  accepted scope exception pending [#113](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113):
+  Cosmos can restart relative TTL while Dynamo preserves absolute expiry.
+  Do not use update when a fixed expiry must survive. Native resulting-size
+  acceptance also remains provider-dependent. `replace()` is deferred
   to [#115](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115);
   upsert is not replace-if-present. See [migration](guide.md#update---partial-update).
 - **Breaking numeric write contract:** create/update/upsert accept only
@@ -57,8 +60,8 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   native SDK/service size enforcement; identical input may succeed on one provider
   and fail on another. Common create/update/upsert validation permits 32 nested
   Map/List levels below the root Map (depth zero), with neutral-type, key,
-  finite-number and cycle checks retained. Cosmos HTTP 413 retains the baseline
-  non-retryable `PROVIDER_ERROR` classification.
+  finite-number and cycle checks retained. Cosmos HTTP 413 is normalized to
+  non-retryable `INVALID_REQUEST`; see the Cosmos entry below.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - **Breaking:** Replace Jackson payload types with Map/Object in point-read
   and change-feed results; applications own object mapping. Cursor persistence
@@ -306,13 +309,13 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Fixed:**
 
-- Treat top-level JSON `null` FIELD_DATA as malformed metadata on partial update:
+- Treat top-level JSON `null` FIELD_DATA as malformed metadata on legacy SPI update:
   preserve old columns without stamping a replacement list. `[]` remains valid.
 - Retain native JSON representations for Spanner change-feed values, including
   numeric strings. Metadata-driven INT64 normalization remains deferred.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - Default `ORDER BY` no longer fires for aggregate / `GROUP BY` queries (GoogleSQL rejects with `column not aggregated`). It also no longer duplicates primary-key columns when the caller already sorts by them, and `ORDER BY` detection ignores string literals (so `WHERE comment = ''please ORDER BY date''` is no longer a false positive).
-- Legacy / pre-`FIELD_DATA` rows preserve every column on read and `update()`. When `FIELD_DATA` is absent or malformed, the reader applies the historical "no metadata => no filtering" rule; `update()` deliberately leaves `FIELD_DATA` alone so the reader''s fallback continues to project all legacy columns. A subsequent `upsert()` or `create()` promotes the row into the metadata regime.
+- Legacy / pre-`FIELD_DATA` rows preserve every column on read and legacy SPI update. When `FIELD_DATA` is absent or malformed, the reader applies the historical "no metadata => no filtering" rule; the legacy SPI update deliberately leaves `FIELD_DATA` alone so the reader''s fallback continues to project all legacy columns. A subsequent `upsert()` or `create()` promotes the row into the metadata regime.
 - `ensureDatabase()` / `ensureContainer()` no longer leak raw `RuntimeException` on non-Spanner failures. `InterruptedException` → `TRANSIENT_FAILURE`; non-Spanner causes inside the admin `ExecutionException` → `PROVIDER_ERROR`.
 - Applications must explicitly convert unsupported Java values (for example, `java.time.Instant`) to supported Map/List/scalar values; common validation rejects them rather than invoking `toString()`.
 

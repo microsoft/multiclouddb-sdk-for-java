@@ -13,6 +13,7 @@ import com.multiclouddb.api.QueryRequest;
 import com.multiclouddb.api.ResourceAddress;
 
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /**
  * End-to-end portability test for the Multicloud DB SDK.
@@ -112,14 +113,27 @@ public class Main {
             LOG.info("Partial update prod-005: mark in-stock and change price");
             client.update(address, MulticloudDbKey.of("prod-005", "prod-005"),
                     Map.of("price", 54.99, "inStock", true));
-            DocumentResult updateResult = read("prod-005");
-            if (updateResult == null
-                    || !"USB-C Hub".equals(updateResult.document().get("name"))
-                    || !"electronics".equals(updateResult.document().get("category"))
-                    || !Boolean.TRUE.equals(updateResult.document().get("inStock"))
-                    || !(updateResult.document().get("price") instanceof Number price)
-                    || Double.compare(price.doubleValue(), 54.99) != 0) {
-                throw new AssertionError("Partial update must change supplied fields and preserve omitted fields");
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (true) {
+                DocumentResult updateResult = read("prod-005");
+                if (updateResult != null
+                        && "USB-C Hub".equals(updateResult.document().get("name"))
+                        && "electronics".equals(updateResult.document().get("category"))
+                        && Boolean.TRUE.equals(updateResult.document().get("inStock"))
+                        && updateResult.document().get("price") instanceof Number price
+                        && Double.compare(price.doubleValue(), 54.99) == 0) {
+                    break;
+                }
+                if (System.nanoTime() - deadline >= 0) {
+                    throw new AssertionError("Partial update must change supplied fields and preserve omitted fields; "
+                            + "last read: " + updateResult);
+                }
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted while waiting for partial update visibility", interrupted);
+                }
             }
         } else {
             LOG.info("Skipping partial update: provider does not support {}", Capability.PARTIAL_UPDATE);
