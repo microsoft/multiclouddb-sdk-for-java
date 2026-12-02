@@ -157,9 +157,15 @@ public final class OperationDiagnostics {
     public String toString() {
         return "OperationDiagnostics{provider=" + (provider != null ? provider.id() : "null")
                 + ", operation=" + operation + ", duration=" + duration
+                + ", startTime=" + startTime + ", endTime=" + endTime
+                + ", outcome=" + outcome
                 + ", requestId=" + requestId
                 + ", statusCode=" + statusCode
+                + ", statusCodeDomain=" + statusCodeDomain
                 + ", requestCharge=" + requestCharge
+                + ", consumption=" + (consumption == null ? "null"
+                        : "{amount=" + consumption.amount() + ", unit=" + consumption.unit()
+                        + ", coverage=" + consumption.coverage() + "}")
                 + ", etag=" + etag
                 + ", sessionToken=" + (sessionToken != null ? "<present>" : "null")
                 + ", itemCount=" + itemCount + "}";

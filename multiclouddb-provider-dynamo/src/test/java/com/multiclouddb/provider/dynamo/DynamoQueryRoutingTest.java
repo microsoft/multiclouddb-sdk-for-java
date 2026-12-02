@@ -171,6 +171,10 @@ class DynamoQueryRoutingTest {
         for (ConsumedCapacity capacity : java.util.Arrays.asList(
                 ConsumedCapacity.builder().capacityUnits(2.5).build(),
                 ConsumedCapacity.builder().capacityUnits(0d).build(),
+                ConsumedCapacity.builder().capacityUnits(-1d).build(),
+                ConsumedCapacity.builder().capacityUnits(Double.NaN).build(),
+                ConsumedCapacity.builder().capacityUnits(Double.POSITIVE_INFINITY).build(),
+                ConsumedCapacity.builder().capacityUnits(Double.NEGATIVE_INFINITY).build(),
                 ConsumedCapacity.builder().build(), null)) {
             var scan = ScanResponse.builder().consumedCapacity(capacity);
             scan.responseMetadata(metadata);
@@ -201,7 +205,7 @@ class DynamoQueryRoutingTest {
             assertEquals("next-page", page.continuationToken());
         }
         ArgumentCaptor<ExecuteStatementRequest> captor = ArgumentCaptor.forClass(ExecuteStatementRequest.class);
-        verify(mockDynamoClient, times(8)).executeStatement(captor.capture());
+        verify(mockDynamoClient, times(16)).executeStatement(captor.capture());
         assertTrue(captor.getAllValues().stream()
                 .allMatch(request -> request.returnConsumedCapacity() == ReturnConsumedCapacity.TOTAL));
     }
@@ -231,7 +235,8 @@ class DynamoQueryRoutingTest {
         assertEquals(200, diag.statusCode());
         assertEquals(StatusCodeDomain.HTTP, diag.statusCodeDomain());
         assertEquals(page.items().size(), diag.itemCount());
-        if (capacity == null || capacity.capacityUnits() == null) {
+        if (capacity == null || capacity.capacityUnits() == null
+                || !Double.isFinite(capacity.capacityUnits()) || capacity.capacityUnits() < 0) {
             assertNull(diag.consumption());
             assertEquals(0, diag.requestCharge());
         } else {

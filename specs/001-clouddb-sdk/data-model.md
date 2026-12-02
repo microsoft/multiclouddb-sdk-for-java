@@ -271,6 +271,12 @@ currency; null is unavailable and zero is observed zero. Initial point mappings
 use UNKNOWN coverage; no request/child aggregation is implied. Spanner has no
 consumption value, and commit timestamps are not ETags.
 
+OperationDiagnostics.toString() includes start/end times, duration, outcome,
+status code/domain and consumption amount/unit/coverage. Unavailable fields
+remain null, distinguishing absent consumption from observed zero. Existing
+legacy fields and session-token masking are preserved; the text is not a stable
+serialization contract.
+
 Legacy requestCharge remains numeric with zero/unavailable ambiguity. Existing
 query metadata is preserved without inferring new typed consumption from a
 sentinel. Management/cursor summaries do not add native collectors. All public

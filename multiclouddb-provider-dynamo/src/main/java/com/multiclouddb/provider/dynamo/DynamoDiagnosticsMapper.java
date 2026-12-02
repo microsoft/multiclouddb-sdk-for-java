@@ -7,20 +7,30 @@ import com.multiclouddb.api.OperationDiagnostics;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceConsumption;
 import com.multiclouddb.api.StatusCodeDomain;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.awscore.AwsResponse;
 import software.amazon.awssdk.http.SdkHttpResponse;
 import software.amazon.awssdk.services.dynamodb.model.ConsumedCapacity;
 import software.amazon.awssdk.services.dynamodb.model.DynamoDbException;
 
 final class DynamoDiagnosticsMapper {
+    private static final Logger LOG = LoggerFactory.getLogger(DynamoDiagnosticsMapper.class);
+
     private DynamoDiagnosticsMapper() { }
 
     static OperationDiagnostics from(AwsResponse response, String operation, ConsumedCapacity capacity) {
         SdkHttpResponse http = response.sdkHttpResponse();
         var builder = metadata(operation, http == null ? 0 : http.statusCode(), requestId(response));
         if (capacity != null && capacity.capacityUnits() != null) {
-            builder.consumption(new ResourceConsumption(capacity.capacityUnits(),
-                    ResourceConsumption.Unit.DYNAMODB_CAPACITY_UNIT, ResourceConsumption.Coverage.UNKNOWN));
+            double amount = capacity.capacityUnits();
+            if (Double.isFinite(amount) && amount >= 0) {
+                builder.consumption(new ResourceConsumption(amount,
+                        ResourceConsumption.Unit.DYNAMODB_CAPACITY_UNIT, ResourceConsumption.Coverage.UNKNOWN));
+            } else {
+                LOG.warn("dynamo.diagnostics invalid consumed capacity op={} amount={}; consumption is unavailable",
+                        operation, amount);
+            }
         }
         return builder.build();
     }

@@ -895,14 +895,14 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
 
 #### Request Cost Metrics Requirements
 
-- **FR-126**: SDK-completed response/page objects MUST include common diagnostics. Consumption, when available, MUST include a non-negative finite amount, a provider resource unit and coverage of the whole call (COMPLETE, PARTIAL or UNKNOWN), not a currency value.
+- **FR-126**: SDK-completed response/page objects MUST include common diagnostics. Consumption, when available, MUST include a non-negative finite amount, a provider resource unit and coverage of the whole call (COMPLETE, PARTIAL or UNKNOWN), not a currency value. Adapters MUST warn and leave consumption null for negative, NaN or infinite native amounts without changing operation results or replacing original database errors. Direct `ResourceConsumption` construction MUST continue rejecting invalid amounts.
 - **FR-127**: Each provider adapter MUST extract and populate the cost metric from the provider's native response metadata:
   - **Cosmos DB**: RU from already-returned point, query/feed page and exception metadata when present.
   - **DynamoDB**: `consumedCapacity` from response (requires `ReturnConsumedCapacity` on request).
   - **Spanner**: Consumption unavailable. Do not enable PROFILE/commit statistics or query Billing to manufacture a value.
-- **FR-128**: Unavailable consumption MUST be null, distinct from observed zero. Preserve/document legacy requestCharge's zero sentinel; do not infer availability from it. Query mappings MUST populate typed consumption when native RU/capacity is supplied; both DynamoDB PartiQL routes request TOTAL capacity. DynamoDB Streams consumption remains unavailable.
+- **FR-128**: Unavailable consumption MUST be null, distinct from observed zero. Preserve/document legacy requestCharge's zero sentinel, including for invalid native amounts; do not infer availability from it. Query mappings MUST populate typed consumption when valid native RU/capacity is supplied; both DynamoDB PartiQL routes request TOTAL capacity. DynamoDB Streams consumption remains unavailable.
 - **FR-129**: Complete request/child/bulk consumption aggregation is deferred. Do not claim a complete total from one observed response, sum overlapping durations, or invent missing values. Initial point/page coverage is UNKNOWN unless native completeness is proven.
-- **FR-130**: Preserve existing provider logging configuration and behavior. Response diagnostics do not imply automatic logging, file output, native-detail access or a MultiCloud OTel implementation.
+- **FR-130**: Preserve existing provider logging configuration and disabled opt-in defaults, while correcting Cosmos point responses to honor `nativeDiagnosticsEnabled` when native diagnostics are available. Emit those details at INFO unless the existing threshold-triggered WARN already contains them; retain existing slow/error logging independently of the flag. The opt-in covers available Cosmos/Dynamo point/query details, not change-feed, cursor-discovery or management calls; Spanner exposes no comparable native diagnostics object. Except for invalid-consumption warnings, portable response diagnostics alone do not imply automatic logging, file output, native-detail access or a MultiCloud OTel implementation.
 
 #### Local Quorum Consistency Requirements
 

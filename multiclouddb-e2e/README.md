@@ -130,6 +130,13 @@ Status domain and consumption amount/unit/coverage are checked when present.
 It does not require Spanner consumption, complete retry totals, or ordered
 wall-clock timestamps. Query pagination and payload checks remain unchanged.
 
+The harness cannot inject negative, NaN or infinite native RU/capacity, so that
+recovery is covered by mocked tests (`CosmosMapContractTest`,
+`DynamoNativeWriteMappingTest`, `DynamoQueryRoutingTest`) that verify unavailable
+consumption and retained results; Cosmos tests also verify the original error
+is preserved. Native logging opt-in and warning output are asserted with
+captured logs in provider unit tests, without a live service.
+
 This product example uses ordinary price values; it does not verify numeric
 boundaries. The shared [CRUD conformance tests](../multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/CrudConformanceTests.java)
 cover numeric limits, nested values, and read/query/rewrite behavior across

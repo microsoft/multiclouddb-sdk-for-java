@@ -955,7 +955,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      */
     private void logItemDiagnostics(String operation, ResourceAddress address,
             CosmosItemResponse<?> response) {
-        CosmosDiagnosticsLogger.logItem(operation, address, response);
+        CosmosDiagnosticsLogger.logItem(operation, address, response, config.nativeDiagnosticsEnabled());
     }
 
     private void logFeedDiagnostics(String operation, ResourceAddress address,

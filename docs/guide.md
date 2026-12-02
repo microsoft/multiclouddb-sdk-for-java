@@ -2349,6 +2349,20 @@ or internal requests. Do not combine different units. Legacy `requestCharge()`
 still uses zero for both unavailable and measured zero; old builder calls do
 not automatically populate the new consumption field.
 
+If native RU or capacity is negative, NaN, or infinite, Cosmos and Dynamo adapters
+log a warning and leave the entire `consumption()` object null. Successful database
+work and original database errors are preserved, along with other diagnostics.
+Legacy `requestCharge()` uses its unavailable sentinel of zero for these invalid
+measurements, not a measured zero. Direct `ResourceConsumption` construction still
+rejects invalid amounts.
+
+`OperationDiagnostics.toString()` includes start/end times, duration, outcome,
+status code/domain and consumption amount/unit/coverage alongside legacy fields.
+Unavailable consumption prints as `consumption=null`, distinct from a measured
+zero. Session tokens remain masked as `<present>`; request IDs and ETags are still
+included, so review sensitivity before logging. This is diagnostic text, not a
+stable serialization format.
+
 ### Query Diagnostics
 
 ```java
@@ -2418,6 +2432,22 @@ discovery, shard-transition requests or hidden retries. Specialized native
 cursor-expiry and provisioning errors retain their available native diagnostics
 without changing their exception subtype/category. No additional requests,
 profile execution or polling are introduced to populate diagnostics.
+
+### Native Diagnostics Logging
+
+`MulticloudDbClientConfig.builder().nativeDiagnosticsEnabled(true)` enables
+available native details for Cosmos point/query and DynamoDB point/query
+responses, subject to application log levels. Cosmos point responses below
+the slow-operation thresholds now honor this opt-in at INFO; responses already
+logged at WARN do not duplicate their native details at INFO. The default
+remains disabled, and existing slow-operation/error logging is unchanged.
+
+This is not a universal per-call native trace: Spanner exposes no comparable
+native diagnostics object, and the option does not enable native logging on
+change-feed, cursor-discovery or management calls. It does not expose native
+strings or SDK objects through `OperationDiagnostics`. See
+[configuration and logging boundaries](configuration.md#native-diagnostics-logging)
+before enabling potentially sensitive, expensive native output.
 
 ### Response Migration
 

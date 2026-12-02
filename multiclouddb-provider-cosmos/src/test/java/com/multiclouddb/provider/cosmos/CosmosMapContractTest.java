@@ -3,6 +3,10 @@
 
 package com.multiclouddb.provider.cosmos;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.azure.cosmos.*;
 import com.azure.cosmos.models.CosmosItemRequestOptions;
 import com.azure.cosmos.models.CosmosItemResponse;
@@ -22,7 +26,10 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.multiclouddb.api.*;
 import com.multiclouddb.api.changefeed.ChangeFeedConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedConstruction;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -147,6 +154,21 @@ class CosmosMapContractTest {
             assertEquals(0, zero.consumption().amount());
             assertEquals(0, zero.itemCount());
 
+            for (double invalid : new double[]{-1, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+                when(page.getRequestCharge()).thenReturn(invalid);
+                when(page.getResponseHeaders()).thenReturn(Map.of("x-ms-request-charge", Double.toString(invalid)));
+                var result = client.query(ADDRESS, QueryRequest.builder().build());
+                assertEquals(List.of(), result.items());
+                assertEquals("next-page", result.continuationToken());
+                var diagnostics = result.diagnostics();
+                assertEquals(OperationOutcome.SUCCESS, diagnostics.outcome());
+                assertEquals(correlation.toString(), diagnostics.requestId());
+                assertEquals("session", diagnostics.sessionToken());
+                assertNull(diagnostics.statusCode());
+                assertNull(diagnostics.consumption());
+                assertEquals(0, diagnostics.requestCharge());
+            }
+
             when(page.getCorrelationActivityId()).thenReturn(null);
             when(page.getSessionToken()).thenReturn(null);
             when(page.getResponseHeaders()).thenReturn(Map.of());
@@ -164,9 +186,10 @@ class CosmosMapContractTest {
     private static final List<OperationOptions> OPTIONS = List.of(
             OperationOptions.defaults(), OperationOptions.builder().ttlSeconds(120).build());
 
-    @Test
+    @ParameterizedTest
+    @CsvSource({"0, true", "2.5, true", "-1, false", "NaN, false", "Infinity, false", "-Infinity, false"})
     @SuppressWarnings({"unchecked", "rawtypes"})
-    void pointResponsesRetainConsumptionAndAbsorbed404Diagnostics() throws Exception {
+    void pointResponsesRetainConsumptionAndAbsorbed404Diagnostics(double charge, boolean validCharge) throws Exception {
         CosmosClient sdk = mock(CosmosClient.class);
         CosmosDatabase database = mock(CosmosDatabase.class);
         CosmosContainer container = mock(CosmosContainer.class);
@@ -181,18 +204,20 @@ class CosmosMapContractTest {
                 .thenReturn(response);
         when(response.getStatusCode()).thenReturn(201);
         when(response.getActivityId()).thenReturn("activity");
-        when(response.getRequestCharge()).thenReturn(0d);
-        when(response.getResponseHeaders()).thenReturn(Map.of("x-ms-request-charge", "0"));
+        when(response.getRequestCharge()).thenReturn(charge);
+        when(response.getResponseHeaders()).thenReturn(Map.of("x-ms-request-charge", Double.toString(charge)));
         when(response.getETag()).thenReturn("\"written-etag\"");
         when(response.getSessionToken()).thenReturn("0:-1#123");
+        when(response.getItem()).thenReturn(Map.of("name", "Ada"));
         CosmosException notFound = mock(CosmosException.class);
         when(notFound.getStatusCode()).thenReturn(404);
         when(notFound.getActivityId()).thenReturn("missing");
-        when(notFound.getRequestCharge()).thenReturn(1d);
+        when(notFound.getRequestCharge()).thenReturn(charge);
         when(notFound.getResponseHeaders()).thenReturn(Map.of(
-                "X-Ms-Request-Charge", "1", "ETag", "\"error-etag\"", "X-Ms-Session-Token", "0:-1#456"));
+                "X-Ms-Request-Charge", Double.toString(charge),
+                "ETag", "\"error-etag\"", "X-Ms-Session-Token", "0:-1#456"));
         when(container.readItem(anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class), eq(Map.class)))
-                .thenThrow(notFound);
+                .thenReturn(response).thenThrow(notFound);
         when(container.deleteItem(anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
                 .thenThrow(notFound);
         try (MockedConstruction<CosmosClientBuilder> ignored = mockConstruction(CosmosClientBuilder.class,
@@ -211,32 +236,77 @@ class CosmosMapContractTest {
                 assertEquals("activity", diag.requestId());
                 assertEquals("\"written-etag\"", diag.etag());
                 assertEquals("0:-1#123", diag.sessionToken());
-                assertNotNull(diag.consumption());
-                assertEquals(0, diag.consumption().amount());
-                assertEquals(ResourceConsumption.Unit.COSMOS_REQUEST_UNIT, diag.consumption().unit());
-                assertEquals(ResourceConsumption.Coverage.UNKNOWN, diag.consumption().coverage());
+                assertConsumption(diag, charge, validCharge);
             }
             verify(response, never()).getItem();
+            var successfulRead = client.read(ADDRESS, KEY);
+            assertEquals(Map.of("name", "Ada"), successfulRead.result().document());
+            assertEquals(OperationOutcome.SUCCESS, successfulRead.diagnostics().outcome());
+            assertConsumption(successfulRead.diagnostics(), charge, validCharge);
             var read = client.read(ADDRESS, KEY);
             assertNull(read.result());
             assertEquals(OperationOutcome.NOT_FOUND, read.diagnostics().outcome());
+            assertConsumption(read.diagnostics(), charge, validCharge);
             assertEquals("\"error-etag\"", read.diagnostics().etag());
             assertEquals("0:-1#456", read.diagnostics().sessionToken());
             var delete = client.delete(ADDRESS, KEY);
             assertEquals(OperationOutcome.SUCCESS, delete.diagnostics().outcome());
             assertEquals(404, delete.diagnostics().statusCode());
-            assertEquals(1, delete.diagnostics().consumption().amount());
+            assertConsumption(delete.diagnostics(), charge, validCharge);
             assertEquals("\"error-etag\"", delete.diagnostics().etag());
             assertEquals("0:-1#456", delete.diagnostics().sessionToken());
             when(notFound.getStatusCode()).thenReturn(503);
             var failure = assertThrows(MulticloudDbException.class, () -> client.read(ADDRESS, KEY));
-            assertEquals(1, failure.diagnostics().consumption().amount());
+            assertEquals(MulticloudDbErrorCategory.TRANSIENT_FAILURE, failure.error().category());
+            assertTrue(failure.error().retryable());
+            assertSame(notFound, failure.getCause());
+            assertEquals(503, failure.diagnostics().statusCode());
+            assertEquals(OperationOutcome.FAILURE, failure.diagnostics().outcome());
+            assertConsumption(failure.diagnostics(), charge, validCharge);
             assertEquals("\"error-etag\"", failure.diagnostics().etag());
             assertEquals("0:-1#456", failure.diagnostics().sessionToken());
             when(response.getResponseHeaders()).thenReturn(Map.of());
             assertNull(client.create(ADDRESS, KEY, Map.of()).diagnostics().consumption());
-            verify(container, times(2)).readItem(anyString(), any(PartitionKey.class),
+            verify(container, times(3)).readItem(anyString(), any(PartitionKey.class),
                     any(CosmosItemRequestOptions.class), eq(Map.class));
+        }
+    }
+
+    private static void assertConsumption(OperationDiagnostics diagnostics, double charge, boolean validCharge) {
+        if (validCharge) {
+            assertNotNull(diagnostics.consumption());
+            assertEquals(charge, diagnostics.consumption().amount());
+            assertEquals(ResourceConsumption.Unit.COSMOS_REQUEST_UNIT, diagnostics.consumption().unit());
+            assertEquals(ResourceConsumption.Coverage.UNKNOWN, diagnostics.consumption().coverage());
+        } else {
+            assertNull(diagnostics.consumption());
+        }
+    }
+
+    @Test
+    void invalidRequestChargeEmitsWarning() {
+        Logger logger = (Logger) LoggerFactory.getLogger(CosmosDiagnosticsMapper.class);
+        Level originalLevel = logger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.WARN);
+        try {
+            CosmosItemResponse<?> response = mock(CosmosItemResponse.class);
+            when(response.getStatusCode()).thenReturn(201);
+            for (double invalid : new double[]{-1, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+                appender.list.clear();
+                when(response.getRequestCharge()).thenReturn(invalid);
+                when(response.getResponseHeaders()).thenReturn(Map.of("x-ms-request-charge", Double.toString(invalid)));
+                assertNull(CosmosDiagnosticsMapper.from(response, OperationNames.CREATE).consumption());
+                assertEquals(1, appender.list.size());
+                assertEquals(Level.WARN, appender.list.get(0).getLevel());
+                assertTrue(appender.list.get(0).getFormattedMessage().contains("invalid request charge op=create"));
+            }
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+            logger.setLevel(originalLevel);
         }
     }
 

@@ -7,6 +7,19 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- Honor `nativeDiagnosticsEnabled` for fast point responses when native
+  diagnostics are available. Emit INFO details without duplicating existing
+  threshold-triggered WARN details; disabled defaults and error logging remain
+  unchanged. No native-detail response API or extra requests are added.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+- Treat negative, NaN or infinite native RU as unavailable consumption and log a
+  warning without failing successful operations or replacing original database
+  errors. Other diagnostics are retained; legacy `requestCharge()` uses its zero
+  sentinel. Direct `ResourceConsumption` validation remains strict.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+
 ### Changed
 
 - Complete query/change-feed page diagnostics with available Activity/correlation
@@ -14,6 +27,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   Preserve native metadata on cursor-expiry/AVAD/provisioning errors.
   FeedResponse exposes no public HTTP status; success status remains unavailable.
   No additional requests or request aggregation are introduced.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - **Breaking point SPI return migration:** Return portable point carriers and
   retain response/exception HTTP status, Activity ID, RU presence, ETag and
@@ -22,6 +36,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   including absorbed 404s; absent headers remain unavailable.
   Consumption coverage is unknown across hidden requests; no extra read or
   verbose capture is introduced.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Replace the default provider JAR with provider-local relocated Azure SDK,
   Jackson, Reactor, Netty and other Java dependencies. Preserve the explicit JPMS

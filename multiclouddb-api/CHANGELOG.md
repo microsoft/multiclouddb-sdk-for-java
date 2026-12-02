@@ -9,19 +9,29 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- Include start/end times, outcome, status-code domain and consumption
+  amount/unit/coverage in `OperationDiagnostics.toString()`. Preserve legacy
+  fields and session-token masking; unavailable consumption remains distinct
+  from observed zero.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+
 - **Breaking:** Point, cursor-discovery and management calls now return
   `OperationResponse<T>`; read absence is a non-null response with null result
   and `NOT_FOUND` outcome. Query/feed keep their page types. Recompile clients
   and migrate point SPI implementations; see [response migration](../docs/guide.md#response-migration).
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - Add common start/end timestamps, monotonic wrapper duration, outcome,
   HTTP/gRPC status domain and nullable unit/coverage-aware consumption.
   Preserve legacy getters and ordinary validation exception behavior; enrich
   typed SDK errors without replacing their subtype. Query duration now covers
   the public wrapper. Management summaries do not aggregate child operations.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - Attach query diagnostics without re-copying already-owned row maps;
   public `QueryPage` constructors retain their defensive copies.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - Keep blank/`UNKNOWN` fallback request IDs unavailable in normalized error
   diagnostics without changing the original provider error details.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - **Breaking:** Limit create/update/upsert document numbers to Integer/Long in
   inclusive +/-9007199254740991 and finite Double that is zero or has inclusive
@@ -70,10 +80,16 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Documentation
 
+- Clarify `nativeDiagnosticsEnabled` coverage: available Cosmos/Dynamo
+  point/query details, no comparable Spanner object, and no opt-in native
+  logging for feed/cursor/management paths. Existing Cosmos slow/error
+  logging remains independent of the flag.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - Explain application-side cost estimates through properties-based pricing
   policies and a common estimator example, with separate Dynamo read/write
   meters, explicit unavailable results and provisioned/Spanner limitations.
   Configuration and estimation remain application-owned; no SDK pricing API.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - Align development Map examples with source-installed module versions and
   application-owned mapping/cursor callbacks. Clarify missing point-read payloads
   and result ownership. These documentation corrections do not change runtime

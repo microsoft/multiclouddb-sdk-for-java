@@ -10,10 +10,14 @@ import com.multiclouddb.api.OperationDiagnostics;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceConsumption;
 import com.multiclouddb.api.StatusCodeDomain;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 
 final class CosmosDiagnosticsMapper {
+    private static final Logger LOG = LoggerFactory.getLogger(CosmosDiagnosticsMapper.class);
+
     private CosmosDiagnosticsMapper() { }
 
     static OperationDiagnostics from(CosmosItemResponse<?> response, String operation) {
@@ -34,9 +38,10 @@ final class CosmosDiagnosticsMapper {
             requestId = correlationId == null ? null : correlationId.toString();
         }
         // FeedResponse exposes no public HTTP status; do not infer 200/304.
+        double charge = response.getRequestCharge();
         var builder = metadata(operation, 0, requestId,
-                response.getResponseHeaders(), response.getRequestCharge())
-                .requestCharge(response.getRequestCharge());
+                response.getResponseHeaders(), charge)
+                .requestCharge(validCharge(charge) ? charge : 0);
         if (response.getSessionToken() != null) {
             builder.sessionToken(response.getSessionToken());
         }
@@ -60,11 +65,20 @@ final class CosmosDiagnosticsMapper {
                 } else if ("x-ms-request-charge".equalsIgnoreCase(name)
                         && value != null && !value.isBlank()) {
                     // The primitive getter also returns zero when no charge header exists.
-                    builder.consumption(new ResourceConsumption(charge,
-                            ResourceConsumption.Unit.COSMOS_REQUEST_UNIT, ResourceConsumption.Coverage.UNKNOWN));
+                    if (validCharge(charge)) {
+                        builder.consumption(new ResourceConsumption(charge,
+                                ResourceConsumption.Unit.COSMOS_REQUEST_UNIT, ResourceConsumption.Coverage.UNKNOWN));
+                    } else {
+                        LOG.warn("cosmos.diagnostics invalid request charge op={} amount={}; consumption is unavailable",
+                                operation, charge);
+                    }
                 }
             }
         }
         return builder;
+    }
+
+    private static boolean validCharge(double charge) {
+        return Double.isFinite(charge) && charge >= 0;
     }
 }

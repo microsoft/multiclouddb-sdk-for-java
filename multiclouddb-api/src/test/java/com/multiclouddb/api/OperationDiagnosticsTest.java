@@ -6,10 +6,59 @@ package com.multiclouddb.api;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class OperationDiagnosticsTest {
+
+    @Test
+    void toStringIncludesPortableFieldsAndMasksSessionToken() {
+        var start = Instant.parse("2026-01-01T00:00:00Z");
+        var end = start.plusMillis(50);
+        var diagnostics = OperationDiagnostics.builder(ProviderId.COSMOS, OperationNames.READ)
+                .startTime(start).endTime(end).duration(Duration.ofMillis(50))
+                .outcome(OperationOutcome.NOT_FOUND)
+                .statusCode(404).statusCodeDomain(StatusCodeDomain.HTTP)
+                .consumption(new ResourceConsumption(2.5, ResourceConsumption.Unit.COSMOS_REQUEST_UNIT,
+                        ResourceConsumption.Coverage.UNKNOWN))
+                .sessionToken("private-session-token")
+                .build();
+
+        String text = diagnostics.toString();
+        assertTrue(text.contains("startTime=2026-01-01T00:00:00Z"));
+        assertTrue(text.contains("endTime=2026-01-01T00:00:00.050Z"));
+        assertTrue(text.contains("duration=PT0.05S"));
+        assertTrue(text.contains("outcome=NOT_FOUND"));
+        assertTrue(text.contains("statusCode=404"));
+        assertTrue(text.contains("statusCodeDomain=HTTP"));
+        assertTrue(text.contains("requestCharge=2.5"));
+        assertTrue(text.contains("consumption={amount=2.5, unit=COSMOS_REQUEST_UNIT, coverage=UNKNOWN}"));
+        assertTrue(text.contains("sessionToken=<present>"));
+        assertFalse(text.contains("private-session-token"));
+    }
+
+    @Test
+    void toStringDistinguishesUnavailableFieldsFromMeasuredZero() {
+        var diagnostics = new OperationDiagnostics(null, null, null, "legacy-request");
+        String unavailable = diagnostics.toString();
+        assertTrue(unavailable.contains("provider=null"));
+        assertTrue(unavailable.contains("startTime=null"));
+        assertTrue(unavailable.contains("endTime=null"));
+        assertTrue(unavailable.contains("outcome=null"));
+        assertTrue(unavailable.contains("statusCodeDomain=null"));
+        assertTrue(unavailable.contains("consumption=null"));
+        assertTrue(unavailable.contains("sessionToken=null"));
+        assertTrue(unavailable.contains("requestCharge=0.0"));
+
+        String measured = diagnostics.toBuilder()
+                .consumption(new ResourceConsumption(0, ResourceConsumption.Unit.DYNAMODB_CAPACITY_UNIT,
+                        ResourceConsumption.Coverage.PARTIAL))
+                .build().toString();
+        assertTrue(measured.contains(
+                "consumption={amount=0.0, unit=DYNAMODB_CAPACITY_UNIT, coverage=PARTIAL}"));
+        assertFalse(measured.contains("consumption=null"));
+    }
 
     @Test
     void consumptionDistinguishesUnavailableFromZeroAndCopiesWithoutLosingUnits() {

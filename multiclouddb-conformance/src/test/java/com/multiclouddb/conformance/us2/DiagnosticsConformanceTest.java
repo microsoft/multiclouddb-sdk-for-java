@@ -26,7 +26,7 @@ public abstract class DiagnosticsConformanceTest {
 
     protected abstract ProviderId providerId();
 
-    private MulticloudDbClient client;
+    protected MulticloudDbClient client;
 
     @BeforeEach
     void setUp() {
