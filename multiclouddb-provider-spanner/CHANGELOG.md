@@ -9,10 +9,22 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 
-- Change-feed reader backed by Spanner change streams via the `READ_<stream>` TVF (single-use read-only transaction; 5-second bounded window per call). `listCursors` bootstraps the partition tree by calling the TVF with a `NULL` partition token and anchors each cursor''s bookmark at `max(now, childStart)` so `now()` cursors honour their live-tip contract on the emulator. `readChanges` drains a bounded window, absorbs `child_partitions_record` rows (splits/merges), rotates the partition list across partitions, and surfaces `isTerminal()=true` when a cursor''s sole partition closes without children. Each `data_change_record.mod` becomes one `ChangeEvent` with a stable `providerEventId` (`<server_transaction_id>:<commit_ts>:<record_sequence>:<mod_index>`). `INVALID_ARGUMENT` / `NOT_FOUND` / `OUT_OF_RANGE` on the TVF (most commonly a partition token outside the stream''s retention window) is mapped to `CursorExpiredException(reason=PROVIDER_TRIMMED)`.
-- Per-collection change-stream name resolution: defaults to `<collection>_changes`; override via the `changeStream.<collection>` connection key (so producer and reader resolve the same stream when running against an operator-provisioned change stream).
-- Extended-retention provisioning: `SpannerProviderClient.ensureContainer(address)` emits an idempotent `CREATE CHANGE STREAM <name> FOR <table> OPTIONS (value_capture_type = ''NEW_ROW'', retention_period = ''<value>'')` when the user opted in via `ChangeFeedConfig.extendedRetention(...)`, on both the fresh-table and the pre-existing-table paths. `value_capture_type = ''NEW_ROW''` requests new non-key column values in `mods.new_values` (the GoogleSQL default of `OLD_AND_NEW_VALUES` only carries the mutated columns). The duplicate-name path reads back the active `retention_period` from `INFORMATION_SCHEMA.CHANGE_STREAM_OPTIONS` and throws `UNSUPPORTED_CAPABILITY(reason="extended_retention_not_enacted")` (with `requestedRetention` and `activeRetention` in `providerDetails`) when the on-disk retention does not match the request — mirroring Cosmos''s read-back-and-reject so application code that branches on `providerDetails.reason` stays portable. `INVALID_ARGUMENT` from `updateDatabaseDdl(...)` whose message contains the `retention_period` token is re-mapped to `UNSUPPORTED_CAPABILITY(reason="retention_exceeds_native_max")`. `SpannerCapabilities` declares `EXTENDED_CHANGE_FEED_HISTORY_CAP` (default 24h; configurable up to 7d natively).
-- Typed `CLIENT_CLOSED` envelope replacing prior raw `IllegalStateException` from `checkOpen()`. `close()` is idempotent and the `Spanner` field is `final` again; post-close errors attribute the failing operation (`create` / `read` / `update` / ...) instead of the literal `"checkOpen"`.
+- Operation diagnostics with timing, outcome and available gRPC error status.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+- Change-stream reader with live-tip cursors, split/merge handling, stable event
+  IDs and terminal detection. Expired history reports `PROVIDER_TRIMMED`.
+  Reads use bounded 5-second windows; a stream must exist for the target table.
+  ([PR #84](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/84))
+- Per-collection stream names default to `<collection>_changes`; override with
+  `changeStream.<collection>`.
+  ([PR #84](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/84))
+- Opt-in change-stream retention up to 7 days, provisioned with `NEW_ROW` capture.
+  Existing retention mismatches report `extended_retention_not_enacted`;
+  unsupported durations report `retention_exceeds_native_max`.
+  See [retention guidance](../docs/guide.md#extending-change-feed-history-beyond-24-hours).
+  ([PR #84](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/84))
+- Idempotent `close()` and operation-attributed `CLIENT_CLOSED` errors after closing.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 
 ### Changed
 
@@ -21,68 +33,83 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **Breaking:** Portable `update()` now fails with `UNSUPPORTED_CAPABILITY` on Spanner.
   See [update migration](../docs/guide.md#update-migration).
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
-- Expose operation diagnostics with timing, outcome and available gRPC error status.
-  **Breaking:** point SPI return types change; see
+- **Breaking:** Point SPI return types change; see
   [response migration](../docs/guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-
-- Replace the default provider JAR with provider-local relocated Google Cloud SDK,
-  Gson, gRPC/protobuf, Guava and other Java dependencies. API/SLF4J and Conscrypt
-  remain external; Conscrypt is a shared JNI exception. Preserve the explicit
-  JPMS module name, services and prefixed gRPC-Netty native resources. Native
-  exception cause class identities change. Stored JSON, field metadata and
-  change-stream parsing semantics are unchanged, including existing limitations.
-  See the [dependency boundary and migration guidance](../docs/guide.md).
-- Make `SpannerRowMapper` and its conversion method package-private provider
-  implementation details. Applications should use the portable client API rather
-  than calling the native mapper directly.
-- Normalize missing/null change-feed images to null and respect capture mode:
-  `NEW_VALUES`/`NEW_ROW` delete events have no collected payload, even when native
-  old values are `{}`. Collected empty images and null-valued fields are preserved,
-  as are event metadata, numeric decoding and `FIELD_DATA` filtering.
-  A supplied payload is not a guarantee of a complete captured document image.
+- **Breaking:** Embed relocated Google Cloud SDK/Java dependencies, including Gson,
+  in the default JAR; native cause class identities change. API/SLF4J and Conscrypt
+  remain external; coordinates and JPMS module name are unchanged. Embedded updates
+  require a provider release. See [migration guidance](../docs/guide.md#migrating-from-beta2).
+  ([PR #130](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/130))
+- **Breaking:** Make `SpannerRowMapper` package-private; use the portable client API.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
-- Map values to Spanner typed mutations and detached row Maps, preserving
-  existing storage formats and numeric conversions. Keep JSON processing
-  internal to `SpannerRowMapper` and correct numeric lexical-length accounting.
-  Add build-time `com.google.code.gson:gson:2.15.0` and source-level JPMS
-  `requires com.google.gson`; the packaged JAR now includes relocated Gson as noted above.
-  Common write validation now rejects null document roots before native I/O.
-  **Breaking result-type migration:** see the [migration guide](../docs/guide.md#migrating-from-beta2).
-  **Compatibility:** strict JSON parsing rejects unpaired UTF-16 surrogates;
-  legacy marked rows may return raw text. Malformed field-name metadata can
-  disable filtering and metadata stamping, exposing previously excluded columns. Review
-  [existing-data guidance](../docs/guide.md#spanner-json-unicode-compatibility) before upgrading.
+- Normalize missing feed images and `NEW_VALUES`/`NEW_ROW` delete payloads to null.
+  Preserve collected empty images, null-valued fields and metadata; payloads are
+  not guaranteed to be complete document images.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
-- `upsert(address, key, document)` now uses Spanner `INSERT_OR_UPDATE` (was `REPLACE`). `REPLACE` is internally delete-then-insert, which change streams surface as `mod_type=INSERT` — making a second upsert of the same key appear as `ChangeType.CREATE` instead of `ChangeType.UPDATE`. `INSERT_OR_UPDATE` matches the `UPDATE` / `MODIFY` behaviour of Cosmos AVAD and DynamoDB Streams. The observable upsert semantics are unchanged: `FIELD_DATA` continues to project only the new document''s fields on read, so `CrudConformanceTests.upsertOverwrites` still passes.
-- Spanner instance creation in `ensureDatabase` is gated to emulator mode. In production (no `emulatorHost` configured), the instance is expected to pre-exist; only the database is created. Creating a Spanner instance is a billable, region-specific operation that should be done deliberately.
-- Supported complex container values (`Map`, `List`) round-trip through STRING columns using an unambiguous prefix marker (`U+0001` + `mcdb:json:`). User strings that happen to start with `{` or `[` are returned verbatim; user strings that themselves begin with `U+0001` are escaped at write time.
-- `BETWEEN` translation wraps in parentheses (`(field BETWEEN @lo AND @hi)`) for cross-provider consistency.
-
-### Breaking changes
-
-- The legacy Spanner SPI update preserves previously written fields.
-- **Document field named `data` is rejected** with `MulticloudDbException(category = INVALID_REQUEST)`. The provider reserves the `data` column for the internal `FIELD_DATA` metadata. The reserved-field check is case-insensitive (Spanner resolves column names case-insensitively); `Data` / `DATA` / `dAtA` are all rejected with the offending field name echoed back so callers can pinpoint which key to rename.
-- `upsert()` replaces the SDK-visible document; fields omitted from the new document are no longer returned by `read()`.
-- **Customer-managed tables require a `data STRING(MAX)` column.** Tables created by `ensureContainer()` already include it; tables provisioned outside the SDK must run `ALTER TABLE <table> ADD COLUMN data STRING(MAX);`.
-- **`ensureDatabase(name)` throws `MulticloudDbException(INVALID_REQUEST)` when `name` does not match the configured `databaseId`.** Operations always route to the client''s configured database; accepting a different name silently provisioned the wrong database previously. To target a different database, construct a new client.
-- **Lifecycle errors are typed.** `checkOpen()` and the `ensureDatabase` name-mismatch validation throw `MulticloudDbException` with categories `CLIENT_CLOSED` and `INVALID_REQUEST` respectively, replacing the prior raw `IllegalStateException` / `IllegalArgumentException`. Consumers that caught the raw JDK exceptions must catch `MulticloudDbException` and branch on `error().category()`.
-- **`SpannerRowMapper.toMap()` preserves explicitly written `null` values.** Callers iterating `page.items().get(i)` must tolerate `null` (e.g., `Objects.toString(e.getValue(), "")` instead of `e.getValue().toString()`).
+- **Breaking:** Use typed mutations and detached Map results with internal Gson
+  processing; reject null write roots. Storage formats and numeric conversions
+  remain unchanged. See [Map migration](../docs/guide.md#migrating-from-beta2).
+  Strict JSON parsing rejects unpaired UTF-16 surrogates; legacy rows may return
+  raw text, and malformed metadata may expose previously excluded columns.
+  Review [existing-data guidance](../docs/guide.md#spanner-json-unicode-compatibility).
+  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
+- Use `INSERT_OR_UPDATE` so repeated upserts emit UPDATE change events, while
+  retaining full-document replacement on portable reads.
+  ([PR #84](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/84))
+- Create instances only in emulator mode; production instances must pre-exist.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
+- Round-trip Map/List values through marked STRING columns without misreading
+  JSON-looking user strings; leading marker characters are escaped.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
+- **Breaking:** Legacy Spanner SPI updates preserve previously written fields.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
+- **Breaking:** Reject document field `data` case-insensitively with `INVALID_REQUEST`;
+  rename it to avoid the reserved metadata column.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
+- **Breaking:** `upsert()` replaces the SDK-visible document; omitted fields are
+  no longer returned by `read()`.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
+- **Breaking:** Customer-managed tables require `data STRING(MAX)`; run
+  `ALTER TABLE <table> ADD COLUMN data STRING(MAX);` if absent.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
+- **Breaking:** `ensureDatabase(name)` rejects names other than configured
+  `databaseId` with `INVALID_REQUEST`; use a new client for another database.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
+- **Breaking:** Catch `MulticloudDbException` for lifecycle/name errors and branch
+  on `CLIENT_CLOSED` / `INVALID_REQUEST`, not raw JDK exception types.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
+- **Breaking:** Preserve explicitly written nulls in row Maps; make callers null-safe.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
+- Parenthesize `BETWEEN` predicates for cross-provider consistency.
+  ([PR #70](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/70))
 
 ### Fixed
 
-- When `FIELD_DATA` is missing or malformed (including JSON `null`), reads return all columns and legacy SPI updates leave the field list untouched. `[]` is a valid empty list.
-- **Default `ORDER BY` no longer fires for aggregate / `GROUP BY` queries.** The provider previously appended `ORDER BY partitionKey, sortKey` to every SELECT, which GoogleSQL rejects on aggregates with `column not aggregated`. The default is now suppressed when the SQL contains an aggregate function or `GROUP BY`; caller-supplied `ORDER BY` is honoured verbatim. The default also no longer duplicates primary-key columns when the caller already sorts by them — only the missing key is appended as a tiebreaker — and `ORDER BY` detection ignores string literals so `WHERE comment = ''please ORDER BY date''` is no longer a false positive.
-- `ensureDatabase()` / `ensureContainer()` no longer leak raw `RuntimeException` on non-Spanner failures. `InterruptedException` surfaces as `MulticloudDbException(TRANSIENT_FAILURE, retryable=true)` (with the interrupt flag restored); non-Spanner causes inside the admin `ExecutionException` surface as `MulticloudDbException(PROVIDER_ERROR)` preserving the original cause.
-- Applications must explicitly convert unsupported Java values (for example, `java.time.Instant`) to supported Map/List/scalar values; common validation rejects them rather than invoking `toString()`.
-
-### Known limitations
-
-- `setMutationValue` / `bindParameter` write `(String) null` for null values regardless of the target column type. Writing `null` into a Spanner `INT64`, `BOOL`, or `FLOAT64` column will be rejected with `INVALID_ARGUMENT` until the provider performs schema introspection to bind the correctly typed null. Workaround: pass a typed zero / sentinel value (e.g., `0L`, `false`), or wrap the column in a STRING.
+- When `FIELD_DATA` is missing/malformed (including JSON null), reads return all
+  columns and legacy SPI updates leave the field list untouched; `[]` remains valid.
+  Create/upsert writes a complete metadata stamp.
+  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
+- Reject unsupported Java values instead of invoking `toString()`; explicitly map
+  them to supported Map/List/scalar values.
+  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
+- Suppress default ordering for aggregate/GROUP BY queries, avoid duplicate key
+  tiebreakers and ignore `ORDER BY` inside string literals.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
+- Normalize provisioning failures: interruptions become retryable `TRANSIENT_FAILURE`
+  with interrupt status restored; other non-Spanner causes become `PROVIDER_ERROR`.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 
 ### Documentation
 
-- `delete()` of a missing key is documented as a silent no-op (idempotent); `Mutation.delete(table, Key.of(pk, sk))` is idempotent natively.
+- Clarify that deleting a missing key is an idempotent no-op.
+  ([PR #70](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/70))
+
+### Known limitations
+
+- Top-level nulls are bound as STRING nulls, so non-STRING columns can reject them.
+  Use a schema-compatible sentinel or STRING column; typed-null binding remains unsupported.
+  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 
 ## [0.1.0-beta.1] — 2026-04-23
 
