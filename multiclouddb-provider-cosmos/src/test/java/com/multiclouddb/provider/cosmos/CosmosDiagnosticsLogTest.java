@@ -15,6 +15,8 @@ import com.azure.cosmos.CosmosContainer;
 import com.azure.cosmos.CosmosDatabase;
 import com.azure.cosmos.models.CosmosItemRequestOptions;
 import com.azure.cosmos.models.CosmosItemResponse;
+import com.azure.cosmos.models.CosmosPatchItemRequestOptions;
+import com.azure.cosmos.models.CosmosPatchOperations;
 import com.azure.cosmos.models.FeedResponse;
 import com.azure.cosmos.models.PartitionKey;
 import com.multiclouddb.api.MulticloudDbClient;
@@ -263,8 +265,8 @@ class CosmosDiagnosticsLogTest {
                 .thenReturn(response);
         when(container.readItem(anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class), eq(Map.class)))
                 .thenReturn(response);
-        when(container.replaceItem(any(Map.class), anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenReturn(response);
+        when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
+                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(response);
         when(container.upsertItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
                 .thenReturn(response);
         when(container.deleteItem(anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))

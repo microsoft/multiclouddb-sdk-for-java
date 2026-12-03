@@ -498,6 +498,7 @@ for (Capability cap : caps.all()) {
 | Cross-partition query | ✓ | ✗ | ✓ |
 | Transactions | ✓ | ✓ | ✓ |
 | Batch operations | ✓ | ✓ | ✓ |
+| [Partial update](docs/guide.md#partial-update) | ✓ | ✓ | ✗ |
 | Strong consistency | ✓ | ✓ | ✓ |
 | Change feed | ✓ | ✓ | ✓ |
 | **Result limit** (`Top N`) | ✓ | ✓ (per-page) | ✓ |
@@ -534,7 +535,7 @@ if (client.capabilities().supports(Capability.ORDER_BY)) {
 
 ## Document TTL
 
-Set a per-document TTL at write time using `OperationOptions`:
+Set a per-document TTL on `create()` or `upsert()`:
 
 ```java
 OperationOptions opts = OperationOptions.builder()
@@ -543,7 +544,6 @@ OperationOptions opts = OperationOptions.builder()
 
 client.create(address, key, doc, opts);
 client.upsert(address, key, doc, opts);
-client.update(address, key, updatedDoc, opts);
 ```
 
 TTL requires collection-level configuration first (enable "Default TTL" on the

@@ -277,14 +277,11 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * merged metadata together with the partial column updates in a single
      * atomic commit.
      * <p>
-     * <strong>Cross-provider asymmetry.</strong> This makes Spanner
-     * {@code update()} a partial update that preserves unrelated fields. The
-     * sibling providers do not: Cosmos {@code update()} calls
-     * {@code replaceItem} (full-document replace) and DynamoDB
-     * {@code update()} calls {@code PutItem} with an {@code attribute_exists}
-     * guard (full-item replace). The portable SPI contract for {@code update()}
-     * partial-vs-full semantics is currently undefined; aligning the three
-     * providers is tracked as follow-up work.
+     * This schema-dependent method is the legacy Spanner SPI update path.
+     * Portable {@code update()} requires {@code PARTIAL_UPDATE} and rejects
+     * Spanner before this method is invoked. Cosmos DB and DynamoDB implement
+     * the supported atomic shallow partial-update contract using native
+     * {@code patchItem} and {@code UpdateItem} operations, respectively.
      *
      * @param address  the logical database + collection
      * @param key      the document key identifying the row to update

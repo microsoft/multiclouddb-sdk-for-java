@@ -29,6 +29,9 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Changed:**
 
+- **Breaking:** `update()` now changes only the supplied fields on Cosmos DB and DynamoDB; Spanner is unsupported.
+  See [update migration](guide.md#update-migration).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - **Breaking:** Point, cursor-discovery and management calls now return
   `OperationResponse<T>`. Missing reads return a null result with `NOT_FOUND`.
   See [response migration](guide.md#response-migration).
@@ -129,6 +132,9 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Changed:**
 
+- **Breaking:** `update()` now patches an existing document instead of replacing it.
+  See [update migration](guide.md#update-migration).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - **Breaking:** Point SPI return types change; see
   [response migration](guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
@@ -215,6 +221,9 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Changed:**
 
+- **Breaking:** `update()` now changes only the supplied attributes instead of replacing the item.
+  See [update migration](guide.md#update-migration).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - **Breaking:** Point SPI return types change; see
   [response migration](guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
@@ -289,6 +298,9 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Changed:**
 
+- **Breaking:** Portable `update()` now fails with `UNSUPPORTED_CAPABILITY` on Spanner.
+  See [update migration](guide.md#update-migration).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - **Breaking:** Point SPI return types change; see [response migration](guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - **Breaking:** Embed relocated Google Cloud SDK/Java dependencies, including Gson,
@@ -313,13 +325,13 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Round-trip Map/List values through marked STRING columns without misreading
   JSON-looking user strings.
   ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
-- **Breaking:** `update()` preserves omitted fields, unlike Cosmos/Dynamo full
-  replacement. Use `upsert()` for full-document replacement.
+- **Breaking:** Legacy Spanner SPI updates preserve previously written fields.
   ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 - **Breaking:** Reject document field `data` case-insensitively with `INVALID_REQUEST`;
   rename it to avoid the reserved metadata column.
   ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
-- **Breaking:** `upsert()` replaces the visible document; use `update()` for partial changes.
+- **Breaking:** `upsert()` replaces the SDK-visible document; omitted fields are
+  no longer returned by `read()`.
   ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 - **Breaking:** Customer-managed tables require `data STRING(MAX)`; run
   `ALTER TABLE <table> ADD COLUMN data STRING(MAX);` if absent.
@@ -337,8 +349,9 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Fixed:**
 
-- Preserve legacy columns during partial updates when `FIELD_DATA` is JSON null;
-  a valid empty field list remains distinct.
+- When `FIELD_DATA` is missing/malformed (including JSON null), reads return all
+  columns and legacy SPI updates leave the field list untouched; `[]` remains valid.
+  Create/upsert writes a complete metadata stamp.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - Retain native JSON feed values, including numeric strings; INT64 normalization remains deferred.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
@@ -347,9 +360,6 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - Suppress default ordering for aggregate/GROUP BY queries, avoid duplicate key
   tiebreakers and ignore `ORDER BY` inside string literals.
-  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
-- Preserve all legacy columns, including nulls, on read/update when metadata is
-  absent or malformed; create/upsert writes a complete metadata stamp.
   ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 - Normalize provisioning failures: interruptions become retryable `TRANSIENT_FAILURE`
   with interrupt status restored; other non-Spanner causes become `PROVIDER_ERROR`.

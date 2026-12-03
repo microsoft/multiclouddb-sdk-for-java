@@ -3,12 +3,14 @@
 
 package com.multiclouddb.conformance;
 
+import com.multiclouddb.api.Capability;
 import com.multiclouddb.api.CapabilitySet;
 import com.multiclouddb.api.DocumentResult;
 import com.multiclouddb.api.MulticloudDbClient;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
 import com.multiclouddb.api.MulticloudDbException;
 import com.multiclouddb.api.MulticloudDbKey;
+import com.multiclouddb.api.OperationOptions;
 import com.multiclouddb.api.QueryPage;
 import com.multiclouddb.api.QueryRequest;
 import com.multiclouddb.api.ResourceAddress;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.opentest4j.AssertionFailedError;
 
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -27,6 +30,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -149,12 +154,14 @@ public abstract class CrudConformanceTests {
             assertNull(assertResponse(client.create(getAddress(), key, Map.of()),
                     client.providerId(), "create", SUCCESS));
             assertNotNull(assertResponse(client.read(getAddress(), key), client.providerId(), "read", SUCCESS));
-            assertNull(assertResponse(client.update(getAddress(), key, Map.of()),
-                    client.providerId(), "update", SUCCESS));
+            var failure = assertThrows(MulticloudDbException.class, () -> client.update(getAddress(), key, Map.of()));
+            assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, failure.error().category());
+            assertDiagnostics(failure.diagnostics(), client.providerId(), "update", FAILURE);
             assertNull(assertResponse(client.upsert(getAddress(), key, Map.of()),
                     client.providerId(), "upsert", SUCCESS));
             assertNotNull(assertResponse(client.read(getAddress(), key), client.providerId(), "read", SUCCESS));
             for (String operation : List.of("create", "update", "upsert")) {
+                if (operation.equals("update") && !client.capabilities().isSupported(Capability.PARTIAL_UPDATE)) continue;
                 if (operation.equals("create")) safeDelete(key);
                 Map<String, Object> inner = new LinkedHashMap<>();
                 inner.put("nullable", null);
@@ -199,6 +206,128 @@ public abstract class CrudConformanceTests {
             case "upsert" -> client.upsert(getAddress(), key, document);
             default -> throw new AssertionError(operation);
         }
+    }
+
+    private Map<String, Object> awaitPartialUpdateState(MulticloudDbKey key,
+                                                        Consumer<Map<String, Object>> assertState) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        String interrupted = "Interrupted while waiting for " + key;
+        AssertionFailedError lastMismatch;
+        do {
+            assertFalse(Thread.currentThread().isInterrupted(), interrupted);
+            var response = client.read(getAddress(), key);
+            assertNotNull(response, "A missing read must still return a response");
+            var result = response.result();
+            assertDiagnostics(response.diagnostics(), client.providerId(), "read", result == null ? NOT_FOUND : SUCCESS);
+            assertFalse(Thread.currentThread().isInterrupted(), interrupted);
+            lastMismatch = null;
+            if (result != null) {
+                var document = result.document();
+                assertNotNull(document, "A successful read must contain a document");
+                try {
+                    assertState.accept(document);
+                    return document;
+                } catch (AssertionFailedError mismatch) {
+                    lastMismatch = mismatch;
+                }
+            }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) break;
+            try {
+                TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(100)));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted, e);
+            }
+        } while (deadline - System.nanoTime() > 0);
+        throw new AssertionError("Timed out waiting for " + key + "; last read: "
+                + (lastMismatch == null ? "NOT_FOUND" : lastMismatch.getMessage()), lastMismatch);
+    }
+
+    @Test
+    void partialUpdatePreservesOmittedFieldsAndReplacesNestedValues() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(client.capabilities().isSupported(Capability.PARTIAL_UPDATE));
+        MulticloudDbKey key = MulticloudDbKey.of("conf-partial", UUID.randomUUID().toString());
+        try {
+            client.create(getAddress(), key, Map.of("status", "NEW", "owner", "ana",
+                    "nestedObj", Map.of("old", 1, "shared", 2), "arrayField", List.of(1, 2)));
+            var fields = new LinkedHashMap<String, Object>();
+            fields.put("status", "DONE");
+            fields.put("nestedObj", Map.of("new", 3));
+            fields.put("arrayField", List.of());
+            fields.put("nullable", null);
+            fields.put("emptyObj", Map.of());
+            assertNull(assertResponse(client.update(getAddress(), key, fields), client.providerId(), "update", SUCCESS));
+            awaitPartialUpdateState(key, stored -> {
+                assertEquals("ana", stored.get("owner"));
+                assertEquals("DONE", stored.get("status"));
+                Map<?, ?> nested = assertInstanceOf(Map.class, stored.get("nestedObj"));
+                assertEquals(Set.of("new"), nested.keySet());
+                assertEquals(3.0, assertInstanceOf(Number.class, nested.get("new")).doubleValue());
+                assertEquals(List.of(), stored.get("arrayField"));
+                assertTrue(stored.containsKey("nullable"), "nullable must be present");
+                assertNull(stored.get("nullable"));
+                assertEquals(Map.of(), stored.get("emptyObj"));
+            });
+            assertEquals(5, fields.size());
+        } finally {
+            safeDelete(key);
+        }
+    }
+
+    @Test
+    void partialUpdateUsesLiteralNamesAndEnforcesFieldCountWithoutChangingStoredState() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(client.capabilities().isSupported(Capability.PARTIAL_UPDATE));
+        MulticloudDbKey key = MulticloudDbKey.of("conf-partial-literal", UUID.randomUUID().toString());
+        try {
+            client.create(getAddress(), key, Map.of("owner", "ana", "a", Map.of("b", "untouched")));
+            var fields = new LinkedHashMap<String, Object>();
+            fields.put("a.b", 1);
+            fields.put("a/b~c", 2);
+            fields.put(".", 3);
+            fields.put("/", 4);
+            fields.put("~", 5);
+            fields.put("size", 6);
+            fields.put(" customer ", 7);
+            for (int i = 7; i < 10; i++) fields.put("field" + i, i);
+            assertNull(assertResponse(client.update(getAddress(), key, fields), client.providerId(), "update", SUCCESS));
+            Map<String, Object> stored = awaitPartialUpdateState(key, document -> {
+                assertEquals("ana", document.get("owner"));
+                assertEquals(Map.of("b", "untouched"), document.get("a"));
+                fields.forEach((name, value) -> assertEquals(((Number) value).doubleValue(),
+                        assertInstanceOf(Number.class, document.get(name), name).doubleValue(), name));
+            });
+            fields.put("eleventh", 11);
+            var error = assertThrows(MulticloudDbException.class,
+                    () -> client.update(getAddress(), key, fields));
+            assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, error.error().category());
+            assertEquals("partial_update_field_count_limit", error.error().providerDetails().get("reason"));
+            assertDiagnostics(error.diagnostics(), client.providerId(), "update", FAILURE);
+            awaitPartialUpdateState(key, document -> assertEquals(stored, document));
+        } finally {
+            safeDelete(key);
+        }
+    }
+
+    @Test
+    void partialUpdateRejectsInvalidNamesAndTtlBeforeCapabilityLookup() {
+        MulticloudDbKey key = MulticloudDbKey.of("conf-partial-invalid", UUID.randomUUID().toString());
+        for (String name : List.of("", " \t", "id", "ID", "partitionKey", "PARTITIONKEY",
+                "sortKey", "SORTKEY", "ttl", "TTL", "ttlExpiry", "TTLEXPIRY", "data", "DATA",
+                "_custom", "x".repeat(50_001), "\u00e9".repeat(25_001))) {
+            var failure = assertThrows(MulticloudDbException.class,
+                    () -> client.update(getAddress(), key, Map.of(name, "value")));
+            assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, failure.error().category());
+            assertEquals("update", failure.error().operation());
+            assertFalse(failure.error().retryable());
+        }
+        var failure = assertThrows(MulticloudDbException.class,
+                () -> client.update(getAddress(), key, Map.of("status", "DONE"),
+                        OperationOptions.builder().ttlSeconds(120).build()));
+        assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, failure.error().category());
+        assertEquals("partial_update_ttl_option", failure.error().providerDetails().get("reason"));
+        assertEquals("update", failure.error().operation());
+        assertFalse(failure.error().retryable());
     }
 
     @Test @Order(1)
