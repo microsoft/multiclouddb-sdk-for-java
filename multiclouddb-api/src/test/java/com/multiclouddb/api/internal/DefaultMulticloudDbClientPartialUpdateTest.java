@@ -77,8 +77,14 @@ class DefaultMulticloudDbClientPartialUpdateTest {
             fields.put("large", "x".repeat(408_577));
             fields.put("\u00e9".repeat(25_000), true);
             for (int i = 6; i < 10; i++) fields.put("f" + i, i);
-            client.update(ADDRESS, KEY, fields);
+            var metadata = OperationDiagnostics.builder(ProviderId.DYNAMO, "update").requestId("native-id").build();
+            when(boundary.update(eq(ADDRESS), eq(KEY), same(fields), same(OperationOptions.defaults())))
+                    .thenReturn(new OperationResponse<>(null, metadata));
+            var response = client.update(ADDRESS, KEY, fields);
             verify(boundary).update(eq(ADDRESS), eq(KEY), same(fields), same(OperationOptions.defaults()));
+            assertNull(response.result());
+            assertEquals(OperationOutcome.SUCCESS, response.diagnostics().outcome());
+            assertEquals("native-id", response.diagnostics().requestId());
             assertNull(fields.get("~"));
             assertEquals(10, fields.size());
             assertEquals(408_577, ((String) fields.get("large")).length());
@@ -111,10 +117,11 @@ class DefaultMulticloudDbClientPartialUpdateTest {
             var result = new DocumentResult(new LinkedHashMap<>(legacy));
             var request = QueryRequest.builder().build();
             var page = new QueryPage(List.of(legacy), null);
-            when(boundary.read(eq(ADDRESS), eq(KEY), any())).thenReturn(result);
+            when(boundary.read(eq(ADDRESS), eq(KEY), any())).thenReturn(new OperationResponse<>(result,
+                    OperationDiagnostics.builder(ProviderId.DYNAMO, "read").build()));
             when(boundary.query(eq(ADDRESS), same(request), any())).thenReturn(page);
-            assertSame(result, client.read(ADDRESS, KEY));
-            assertSame(page, client.query(ADDRESS, request));
+            assertSame(result, client.read(ADDRESS, KEY).result());
+            assertSame(page.items(), client.query(ADDRESS, request).items());
             assertEquals(legacy, result.document());
             client.close();
             clearInvocations(boundary);
@@ -133,9 +140,8 @@ class DefaultMulticloudDbClientPartialUpdateTest {
         assertEquals(category, error.error().category());
         assertEquals("update", error.error().operation());
         assertFalse(error.error().retryable());
-        if (category != MulticloudDbErrorCategory.CLIENT_CLOSED) {
-            assertNotNull(error.diagnostics());
-            assertEquals("update", error.diagnostics().operation());
-        }
+        assertNotNull(error.diagnostics());
+        assertEquals("update", error.diagnostics().operation());
+        assertEquals(OperationOutcome.FAILURE, error.diagnostics().outcome());
     }
 }

@@ -7,6 +7,13 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- Honor `nativeDiagnosticsEnabled` for fast point operations.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+- Treat invalid native RU as unavailable without masking operation results or errors.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+
 ### Changed
 
 - **Breaking:** Implement `update()` with one native `patchItem` instead of full
@@ -14,6 +21,11 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   fields; missing items remain NOT_FOUND. Advertise `partial_update`. Native size
   errors keep existing normalization; patch can restart an existing relative TTL.
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
+- Expose operation diagnostics with available RU and native metadata.
+  **Breaking:** point SPI return types change; see
+  [response migration](../docs/guide.md#response-migration).
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+
 - Replace the default provider JAR with provider-local relocated Azure SDK,
   Jackson, Reactor, Netty and other Java dependencies. Preserve the explicit JPMS
   module name, services, multi-release classes and prefixed Netty native resources.

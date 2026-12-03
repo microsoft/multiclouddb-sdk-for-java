@@ -7,6 +7,11 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- Operation diagnostics with timing, outcomes and available provider metadata/resource consumption.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+
 ### Changed
 
 - **Breaking:** `update()` now performs capability-gated shallow top-level partial
@@ -17,6 +22,14 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   added; upsert can create missing items. Native size acceptance and existing
   TTL expiry timing remain provider-dependent. See [migration](../docs/guide.md#update---partial-update).
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
+- **Breaking:** Point, cursor-discovery and management calls now return
+  `OperationResponse<T>`. Missing reads return a null result with `NOT_FOUND`.
+  See [response migration](../docs/guide.md#response-migration).
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+- Include timing, outcome and consumption details in `OperationDiagnostics.toString()`,
+  retaining session-token masking.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+
 - **Breaking:** Limit create/update/upsert document numbers to Integer/Long in
   inclusive +/-9007199254740991 and finite Double that is zero or has inclusive
   absolute magnitude [1E-130, 9007199254740991]. Reject other numeric classes and

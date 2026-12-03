@@ -30,6 +30,8 @@ import java.time.Duration;
  * <tr><td>Point op latency &gt; {@link CosmosConstants#DIAG_THRESHOLD_POINT_MS} ms
  *         OR ruCharge &gt; {@link CosmosConstants#DIAG_THRESHOLD_POINT_RU}</td>
  *     <td>WARN</td><td>+ full {@code CosmosDiagnostics.toString()}</td></tr>
+ * <tr><td>Other point ops with native diagnostics enabled</td>
+ *     <td>INFO</td><td>Available full native diagnostics, without duplicating WARN</td></tr>
  * <tr><td>Every query page</td>
  *     <td>DEBUG</td><td>ruCharge, itemCount, hasMore, latencyMs</td></tr>
  * <tr><td>Query latency &gt; {@link CosmosConstants#DIAG_THRESHOLD_QUERY_MS} ms
@@ -58,14 +60,16 @@ final class CosmosDiagnosticsLogger {
      * Always logs at DEBUG. Emits WARN with the full
      * {@link CosmosDiagnostics} string when the client-side latency exceeds
      * {@link CosmosConstants#DIAG_THRESHOLD_POINT_MS} or the RU charge exceeds
-     * {@link CosmosConstants#DIAG_THRESHOLD_POINT_RU}.
+     * {@link CosmosConstants#DIAG_THRESHOLD_POINT_RU}. Otherwise, opt-in native
+     * diagnostics are logged at INFO when available.
      *
      * @param operation human-readable operation name (e.g. {@code "create"})
      * @param address   the target database + container
      * @param response  the Cosmos SDK item response
+     * @param nativeDiagnosticsEnabled whether to log available native details for normal point operations
      */
     static void logItem(String operation, ResourceAddress address,
-            CosmosItemResponse<?> response) {
+            CosmosItemResponse<?> response, boolean nativeDiagnosticsEnabled) {
         CosmosDiagnostics diag = response.getDiagnostics();
         double ruCharge = response.getRequestCharge();
         String activityId = response.getActivityId();
@@ -82,6 +86,9 @@ final class CosmosDiagnosticsLogger {
             LOG.warn("cosmos.slow op={} db={} col={} activityId={} latencyMs={} ruCharge={} diagnostics={}",
                     operation, address.database(), address.collection(),
                     activityId, latencyMs, ruCharge, diag);
+        } else if (nativeDiagnosticsEnabled && diag != null) {
+            LOG.info("cosmos.native-diagnostics op={} db={} col={} details={}",
+                    operation, address.database(), address.collection(), diag);
         }
     }
 

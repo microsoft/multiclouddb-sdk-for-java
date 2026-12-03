@@ -39,6 +39,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static com.multiclouddb.conformance.ConformanceHarness.assertDiagnostics;
+import static com.multiclouddb.conformance.ConformanceHarness.assertResponse;
+import static com.multiclouddb.api.OperationOutcome.SUCCESS;
+import static com.multiclouddb.api.OperationOutcome.NOT_FOUND;
+import static com.multiclouddb.api.OperationOutcome.FAILURE;
 
 /**
  * Provider-agnostic conformance tests exercising the portable CRUD + query
@@ -133,6 +138,7 @@ public abstract class CrudConformanceTests {
                         () -> write(operation, key, document));
                 assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, failure.error().category());
                 assertEquals(operation, failure.error().operation());
+                assertDiagnostics(failure.diagnostics(), client.providerId(), operation, FAILURE);
                 assertFalse(failure.error().retryable());
             }
         }
@@ -142,12 +148,15 @@ public abstract class CrudConformanceTests {
     void emptyMapsNestedNullsAndDetachedMutableResultsRemainSupported() {
         MulticloudDbKey key = MulticloudDbKey.of("conf-neutral-ownership", UUID.randomUUID().toString());
         try {
-            client.create(getAddress(), key, Map.of());
-            assertNotNull(client.read(getAddress(), key));
-            assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, assertThrows(MulticloudDbException.class,
-                    () -> client.update(getAddress(), key, Map.of())).error().category());
-            client.upsert(getAddress(), key, Map.of());
-            assertNotNull(client.read(getAddress(), key));
+            assertNull(assertResponse(client.create(getAddress(), key, Map.of()),
+                    client.providerId(), "create", SUCCESS));
+            assertNotNull(assertResponse(client.read(getAddress(), key), client.providerId(), "read", SUCCESS));
+            var failure = assertThrows(MulticloudDbException.class, () -> client.update(getAddress(), key, Map.of()));
+            assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, failure.error().category());
+            assertDiagnostics(failure.diagnostics(), client.providerId(), "update", FAILURE);
+            assertNull(assertResponse(client.upsert(getAddress(), key, Map.of()),
+                    client.providerId(), "upsert", SUCCESS));
+            assertNotNull(assertResponse(client.read(getAddress(), key), client.providerId(), "read", SUCCESS));
             for (String operation : List.of("create", "update", "upsert")) {
                 if (operation.equals("update") && !client.capabilities().isSupported(Capability.PARTIAL_UPDATE)) continue;
                 if (operation.equals("create")) safeDelete(key);
@@ -162,7 +171,7 @@ public abstract class CrudConformanceTests {
                 inner.clear();
                 nested.clear();
                 input.clear();
-                Map<String, Object> first = client.read(getAddress(), key).document();
+                Map<String, Object> first = client.read(getAddress(), key).result().document();
                 List<?> returned = org.junit.jupiter.api.Assertions.assertInstanceOf(List.class, first.get("arrayField"));
                 Map<?, ?> returnedInner = org.junit.jupiter.api.Assertions.assertInstanceOf(Map.class, returned.get(0));
                 assertEquals("original", returnedInner.get("text"));
@@ -171,7 +180,7 @@ public abstract class CrudConformanceTests {
                 returnedInner.clear();
                 returned.clear();
                 first.clear();
-                Map<String, Object> second = client.read(getAddress(), key).document();
+                Map<String, Object> second = client.read(getAddress(), key).result().document();
                 List<?> again = org.junit.jupiter.api.Assertions.assertInstanceOf(List.class, second.get("arrayField"));
                 Map<?, ?> againInner = org.junit.jupiter.api.Assertions.assertInstanceOf(Map.class, again.get(0));
                 assertTrue(againInner.containsKey("nullable"));
@@ -179,7 +188,7 @@ public abstract class CrudConformanceTests {
                 assertEquals("original", againInner.get("text"));
                 assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, assertThrows(MulticloudDbException.class,
                         () -> client.upsert(getAddress(), key, null)).error().category());
-                assertEquals(second, client.read(getAddress(), key).document(),
+                assertEquals(second, client.read(getAddress(), key).result().document(),
                         "rejected null upsert must leave the stored document unchanged");
             }
         } finally {
@@ -209,8 +218,8 @@ public abstract class CrudConformanceTests {
             fields.put("arrayField", List.of());
             fields.put("nullable", null);
             fields.put("emptyObj", Map.of());
-            client.update(getAddress(), key, fields);
-            Map<String, Object> stored = client.read(getAddress(), key).document();
+            assertNull(assertResponse(client.update(getAddress(), key, fields), client.providerId(), "update", SUCCESS));
+            Map<String, Object> stored = assertResponse(client.read(getAddress(), key), client.providerId(), "read", SUCCESS).document();
             assertEquals("ana", stored.get("owner"));
             assertEquals("DONE", stored.get("status"));
             Map<?, ?> nested = assertInstanceOf(Map.class, stored.get("nestedObj"));
@@ -241,8 +250,8 @@ public abstract class CrudConformanceTests {
             fields.put("size", 6);
             fields.put(" customer ", 7);
             for (int i = 7; i < 10; i++) fields.put("field" + i, i);
-            client.update(getAddress(), key, fields);
-            Map<String, Object> stored = client.read(getAddress(), key).document();
+            assertNull(assertResponse(client.update(getAddress(), key, fields), client.providerId(), "update", SUCCESS));
+            Map<String, Object> stored = assertResponse(client.read(getAddress(), key), client.providerId(), "read", SUCCESS).document();
             assertEquals("ana", stored.get("owner"));
             assertEquals(Map.of("b", "untouched"), stored.get("a"));
             fields.forEach((name, value) -> assertEquals(((Number) value).intValue(),
@@ -252,7 +261,8 @@ public abstract class CrudConformanceTests {
                     () -> client.update(getAddress(), key, fields));
             assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, error.error().category());
             assertEquals("partial_update_field_count_limit", error.error().providerDetails().get("reason"));
-            assertEquals(stored, client.read(getAddress(), key).document());
+            assertDiagnostics(error.diagnostics(), client.providerId(), "update", FAILURE);
+            assertEquals(stored, client.read(getAddress(), key).result().document());
         } finally {
             safeDelete(key);
         }
@@ -283,9 +293,11 @@ public abstract class CrudConformanceTests {
     @DisplayName("upsert + read roundtrip")
     void upsertAndRead() {
         MulticloudDbKey key = MulticloudDbKey.of("conf-test-1", "conf-test-1");
-        client.upsert(getAddress(), key, Map.of("title", "Conformance Test Item", "value", 42, "active", true));
+        assertNull(assertResponse(client.upsert(getAddress(), key,
+                Map.of("title", "Conformance Test Item", "value", 42, "active", true)),
+                client.providerId(), "upsert", SUCCESS));
 
-        DocumentResult result = client.read(getAddress(), key);
+        DocumentResult result = assertResponse(client.read(getAddress(), key), client.providerId(), "read", SUCCESS);
         assertNotNull(result, "Document should be returned after upsert");
         assertEquals("Conformance Test Item", result.document().get("title"));
         assertEquals(42, ((Number) result.document().get("value")).intValue());
@@ -299,7 +311,7 @@ public abstract class CrudConformanceTests {
         client.upsert(getAddress(), key, Map.of("version", 1, "originalOnly", "should-disappear", "shared", "v1"));
         client.upsert(getAddress(), key, Map.of("version", 2, "extra", "field", "shared", "v2"));
 
-        DocumentResult result = client.read(getAddress(), key);
+        DocumentResult result = client.read(getAddress(), key).result();
         assertNotNull(result);
         Map<String, Object> doc = result.document();
         assertEquals(2, ((Number) doc.get("version")).intValue(), "version should be replaced");
@@ -313,10 +325,11 @@ public abstract class CrudConformanceTests {
     }
 
     @Test @Order(3)
-    @DisplayName("read returns null for nonexistent key")
+    @DisplayName("read miss returns a non-null response with null result and NOT_FOUND")
     void readNonExistent() {
-        assertNull(client.read(getAddress(), MulticloudDbKey.of("does-not-exist-xyz", "does-not-exist-xyz")),
-                "Should return null for nonexistent document");
+        assertNull(assertResponse(client.read(getAddress(),
+                        MulticloudDbKey.of("does-not-exist-xyz", "does-not-exist-xyz")),
+                client.providerId(), "read", NOT_FOUND), "Missing document must have a null result");
     }
 
     @Test @Order(4)
@@ -324,9 +337,9 @@ public abstract class CrudConformanceTests {
     void deleteDocument() {
         MulticloudDbKey key = MulticloudDbKey.of("conf-test-delete", "conf-test-delete");
         client.upsert(getAddress(), key, Map.of("title", "To be deleted"));
-        assertNotNull(client.read(getAddress(), key));
-        client.delete(getAddress(), key);
-        assertNull(client.read(getAddress(), key));
+        assertNotNull(client.read(getAddress(), key).result());
+        assertNull(assertResponse(client.delete(getAddress(), key), client.providerId(), "delete", SUCCESS));
+        assertNull(assertResponse(client.read(getAddress(), key), client.providerId(), "read", NOT_FOUND));
     }
 
     @Test @Order(5)
@@ -339,8 +352,9 @@ public abstract class CrudConformanceTests {
         // Delete is the LCD across Cosmos/Dynamo/Spanner: a missing key is a silent
         // no-op, never an exception. Callers that need NOT_FOUND on a missing key
         // must use update() instead.
-        assertDoesNotThrow(() -> client.delete(getAddress(), key),
-                "Delete of a nonexistent key must be silent — providers must not throw on missing");
+        assertNull(assertResponse(assertDoesNotThrow(() -> client.delete(getAddress(), key),
+                "Delete of a nonexistent key must be silent — providers must not throw on missing"),
+                client.providerId(), "delete", SUCCESS));
     }
 
     @Test @Order(6)
@@ -353,6 +367,8 @@ public abstract class CrudConformanceTests {
                 QueryRequest.builder().expression("SELECT * FROM c").maxPageSize(50).build());
         assertNotNull(page);
         assertFalse(page.items().isEmpty(), "Query should return at least our inserted items");
+        assertDiagnostics(page.diagnostics(), client.providerId(), "query", SUCCESS);
+        assertEquals(page.items().size(), page.diagnostics().itemCount());
         for (int i = 1; i <= 3; i++) safeDelete(MulticloudDbKey.of("conf-query-" + i, "conf-query-" + i));
     }
 
@@ -487,7 +503,7 @@ public abstract class CrudConformanceTests {
 
         try {
             client.upsert(getAddress(), key, doc);
-            DocumentResult r = client.read(getAddress(), key);
+            DocumentResult r = client.read(getAddress(), key).result();
             assertNotNull(r, "Document should be readable after upsert");
             Map<String, Object> d = r.document();
 
@@ -539,7 +555,7 @@ public abstract class CrudConformanceTests {
                 Map<String, Object> input = Map.of(field, value,
                         "nestedObj", Map.of("n", value), "arrayField", List.of(value));
                 client.upsert(getAddress(), key, input);
-                Map<String, Object> read = client.read(getAddress(), key).document();
+                Map<String, Object> read = client.read(getAddress(), key).result().document();
                 QueryPage page = client.query(getAddress(), QueryRequest.builder().partitionKey(id).build());
                 assertEquals(1, page.items().size());
                 for (Map<String, Object> result : List.of(read, page.items().get(0))) {
@@ -548,7 +564,7 @@ public abstract class CrudConformanceTests {
                             field, result.get(field),
                             "nestedObj", result.get("nestedObj"),
                             "arrayField", result.get("arrayField")));
-                    assertNumericBoundary(client.read(getAddress(), key).document(), field, value);
+                    assertNumericBoundary(client.read(getAddress(), key).result().document(), field, value);
                 }
             }
         } finally {
@@ -594,6 +610,7 @@ public abstract class CrudConformanceTests {
                     "create of duplicate key must throw");
             assertEquals(MulticloudDbErrorCategory.CONFLICT, ex.error().category(),
                     "Duplicate-create must normalize to CONFLICT across providers");
+            assertDiagnostics(ex.diagnostics(), client.providerId(), "create", FAILURE);
         } finally {
             safeDelete(key);
         }
@@ -614,6 +631,8 @@ public abstract class CrudConformanceTests {
         assertNotNull(page, "Query must return a non-null page even when no items match");
         assertNotNull(page.items(), "Page items() must never be null");
         assertTrue(page.items().isEmpty(), "Items list must be empty when no documents match");
+        assertDiagnostics(page.diagnostics(), client.providerId(), "query", SUCCESS);
+        assertEquals(0, page.diagnostics().itemCount());
     }
 
     @Test @Order(17)
@@ -662,6 +681,8 @@ public abstract class CrudConformanceTests {
             if (token != null) b.continuationToken(token);
             QueryPage p = client.query(getAddress(), b.build());
             assertNotNull(p);
+            assertDiagnostics(p.diagnostics(), client.providerId(), "query", SUCCESS);
+            assertEquals(p.items().size(), p.diagnostics().itemCount());
             for (Map<String, Object> item : p.items()) {
                 // The seed loop assigns the field "n" the values 1..seedCount, one
                 // value per inserted document, so "n" is guaranteed unique within
@@ -699,20 +720,26 @@ public abstract class CrudConformanceTests {
     @DisplayName("ensureDatabase() is idempotent on existing database")
     void ensureDatabaseIsIdempotent() {
         String db = getAddress().database();
-        assertDoesNotThrow(() -> client.ensureDatabase(db),
-                "ensureDatabase on existing database must not throw");
-        assertDoesNotThrow(() -> client.ensureDatabase(db),
-                "ensureDatabase must be idempotent on subsequent calls");
+        assertNull(assertResponse(client.ensureDatabase(db), client.providerId(), "ensureDatabase", SUCCESS));
+        assertNull(assertResponse(client.ensureDatabase(db), client.providerId(), "ensureDatabase", SUCCESS));
     }
 
     @Test @Order(20)
     @DisplayName("ensureContainer() is idempotent on existing container")
     void ensureContainerIsIdempotent() {
         ResourceAddress address = getAddress();
-        assertDoesNotThrow(() -> client.ensureContainer(address),
-                "ensureContainer on existing container must not throw");
-        assertDoesNotThrow(() -> client.ensureContainer(address),
-                "ensureContainer must be idempotent on subsequent calls");
+        assertNull(assertResponse(client.ensureContainer(address), client.providerId(), "ensureContainer", SUCCESS));
+        assertNull(assertResponse(client.ensureContainer(address), client.providerId(), "ensureContainer", SUCCESS));
+    }
+
+    @Test
+    @DisplayName("provisionSchema returns a summary for existing resources and the empty-schema no-op")
+    void provisionSchemaHasDiagnostics() {
+        assertNull(assertResponse(client.provisionSchema(Map.of(
+                getAddress().database(), List.of(getAddress().collection()))),
+                client.providerId(), "provisionSchema", SUCCESS));
+        assertNull(assertResponse(client.provisionSchema(Map.of()),
+                client.providerId(), "provisionSchema", SUCCESS));
     }
 
     @Test @Order(21)
@@ -781,6 +808,7 @@ public abstract class CrudConformanceTests {
     }
 
     private static void assertClientClosed(MulticloudDbException ex, String operation) {
+        assertDiagnostics(ex.diagnostics(), ex.error().provider(), operation, FAILURE);
         assertEquals(MulticloudDbErrorCategory.CLIENT_CLOSED, ex.error().category(),
                 operation + ": post-close operation must surface CLIENT_CLOSED, not "
                         + ex.error().category());

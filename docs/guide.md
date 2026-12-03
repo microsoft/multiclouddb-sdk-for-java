@@ -83,8 +83,12 @@ for the existing per-provider schema and numeric limitations.
   - [System Property Stripping](#system-property-stripping)
 - [Document Size Enforcement](#document-size-enforcement)
 - [Provider Diagnostics](#provider-diagnostics)
+  - [Point Diagnostics](#point-diagnostics)
   - [Query Diagnostics](#query-diagnostics)
-  - [Provider Field Availability](#provider-field-availability)
+  - [Populated Fields by Operation](#populated-fields-by-operation)
+  - [Response Migration](#response-migration)
+  - [Estimating Cost from Diagnostics](#estimating-cost-from-diagnostics)
+  - [Checking Spanner Billing](#checking-spanner-billing)
   - [Structured Logging](#structured-logging)
 - [Customizing the User-Agent](#customizing-the-user-agent)
   - [Why Set a Suffix?](#why-set-a-suffix)
@@ -540,7 +544,7 @@ ObjectMapper mapper = applicationConfiguredMapper;
 Map<String, Object> fields = mapper.convertValue(customer,
         new TypeReference<Map<String, Object>>() {});
 client.upsert(address, key, fields);
-DocumentResult result = client.read(address, key);
+DocumentResult result = client.read(address, key).result();
 if (result == null) throw new IllegalStateException("Document not found.");
 Customer restored = mapper.convertValue(result.document(), Customer.class);
 ```
@@ -563,7 +567,7 @@ illustrates handwritten mapping:
 PlainCustomerMapping mapping = new PlainCustomerMapping();
 PlainCustomerMapping.Customer customer = new PlainCustomerMapping.Customer("Grace", 7);
 client.create(address, key, mapping.toMap(customer));
-DocumentResult result = client.read(address, key);
+DocumentResult result = client.read(address, key).result();
 if (result == null) throw new IllegalStateException("Document not found.");
 PlainCustomerMapping.Customer restored = mapping.fromMap(result.document());
 ```
@@ -636,7 +640,7 @@ Map<String, Object> input = Map.of(
         "largeInteger", largeInteger.toString(),
         "amount", amount.toString());
 client.upsert(address, key, input);
-DocumentResult result = client.read(address, key);
+DocumentResult result = client.read(address, key).result();
 if (result == null) throw new IllegalStateException("Document not found.");
 BigInteger restoredInteger = new BigInteger((String) result.document().get("largeInteger"));
 BigDecimal restoredAmount = new BigDecimal((String) result.document().get("amount"));
@@ -688,10 +692,12 @@ post-images for every event or native configuration.
 
 #### Migrating from beta.2
 
-Against released API **0.1.0-beta.2**, write signatures remain Maps,
+Against released API **0.1.0-beta.2**, write payload arguments remain Maps,
 `DocumentResult.document()` changes from ObjectNode to Map, and
-`ChangeEvent.data()` changes from JsonNode to Object. A missing point read still
-returns null. QueryPage remains `List<Map<String, Object>>`, including nested
+`ChangeEvent.data()` changes from JsonNode to Object. Calls now return common
+responses as described in [Response Migration](#response-migration); a missing
+point read has a null result inside its non-null response. QueryPage retains
+`List<Map<String, Object>>`, including nested
 scalar/array values and existing unsupported top-level result errors.
 
 Some no-image change-feed paths that previously synthesized an empty object or
@@ -1077,15 +1083,16 @@ client.create(addr, key, doc);   // Fails if document already exists
 | Operation | `createItem()` | `putItem()` with `attribute_not_exists` condition | `newInsertBuilder` mutation |
 | If exists | Throws CONFLICT | Throws CONFLICT | Throws CONFLICT |
 | If not exists | Create | Create | Create |
-| Return value | None (void) | None (void) | None (void) |
+| Return value | `OperationResponse<Void>` | `OperationResponse<Void>` | `OperationResponse<Void>` |
 
 ### read - Point Read
 
 `read()` performs a single-document read using the full key. Returns a
-`DocumentResult` wrapping a detached mutable Map, or `null` if not found.
+non-null `OperationResponse<DocumentResult>`. Its `result()` contains a detached
+mutable Map, or is null on absence; diagnostics then report `NOT_FOUND`.
 
 ```java
-DocumentResult result = client.read(addr, MulticloudDbKey.of("customer-456", "order-123"));
+DocumentResult result = client.read(addr, MulticloudDbKey.of("customer-456", "order-123")).result();
 if (result != null) {
     String status = (String) result.document().get("status");
 }
@@ -1096,7 +1103,7 @@ if (result != null) {
 | Behavior | Cosmos DB | DynamoDB | Spanner |
 |----------|-----------|----------|---------|
 | Operation | `readItem(id, partitionKey)` | `getItem(keyMap)` | `SELECT * WHERE partitionKey=@pk AND sortKey=@sk` |
-| Not found | Returns `null` | Returns `null` | Returns `null` |
+| Not found | Null result, `NOT_FOUND` | Null result, `NOT_FOUND` | Null result, `NOT_FOUND` |
 | Consistency | Session (default) | Eventual (default) | Strong |
 
 Point reads are always efficient because the full key is provided. The provider
@@ -1138,6 +1145,7 @@ write just because a read is stale. The E2E sample demonstrates this distinction
 | If exists | Set supplied fields | Set supplied fields | UNSUPPORTED_CAPABILITY |
 | If not exists | NOT_FOUND | NOT_FOUND | UNSUPPORTED_CAPABILITY |
 | Pre-read / read-merge | None | None | None |
+| Successful response | `OperationResponse<Void>` | `OperationResponse<Void>` | Not supported |
 
 Updates require **1 to 10 fields** (the common single-patch limit). Names must
 be non-blank and at most 50,000 UTF-8 bytes. `id`, `partitionKey`, `sortKey`,
@@ -1191,7 +1199,7 @@ client.upsert(addr, key, doc);   // Creates or replaces the document
 | Operation | `upsertItem()` | `putItem()` (no condition) | `insertOrUpdate` mutation |
 | If exists | Replace | Replace | Replace |
 | If not exists | Create | Create | Create |
-| Return value | None (void) | None (void) | None (void) |
+| Return value | `OperationResponse<Void>` | `OperationResponse<Void>` | `OperationResponse<Void>` |
 
 ### delete - Idempotent Delete (silent on missing key)
 
@@ -1208,10 +1216,12 @@ client.delete(addr, MulticloudDbKey.of("customer-456", "order-123"));
 client.delete(addr, MulticloudDbKey.of("customer-456", "order-123"));
 ```
 
-If you need to detect whether a key exists, use `read()` — it returns
-`null` on every provider when the key does not exist, and does not mutate
-state. Supported `update()` calls also throw `NOT_FOUND` on a missing key, but
-**modify supplied fields on a hit**,
+If you need to detect whether a key exists, use `read()` — it returns a
+non-null response with `result() == null` and `diagnostics().outcome() == NOT_FOUND` when
+the key does not exist, and does not mutate state. Check
+`client.read(addr, key).result() != null`, not whether the response is non-null.
+On supporting providers, `update()` also throws `NOT_FOUND` on a missing key,
+but **modifies the supplied fields on a hit**,
 so it is not a safe pure existence probe.
 
 **Key behavior across providers:**
@@ -1220,7 +1230,7 @@ so it is not a safe pure existence probe.
 |----------|-----------|----------|---------|
 | Operation | `deleteItem(id, partitionKey)` | `deleteItem` (no condition) | `Mutation.delete(table, key)` |
 | Not found | 404 swallowed (silent) | Silent (native) | Silent (native) |
-| Return value | None (void) | None (void) | None (void) |
+| Return value | `OperationResponse<Void>` | `OperationResponse<Void>` | `OperationResponse<Void>` |
 
 
 ### Document Field Injection
@@ -1900,7 +1910,7 @@ point-in-time read of a whole collection, use `query()`.
 |---|---|
 | `ChangeFeedCursor` | An opaque, immutable position in the stream. Persist via `cursor.toToken(serialize)` / `ChangeFeedCursor.fromToken(token, deserialize)`; the token wire format is intentionally opaque and may evolve across SDK versions. |
 | `ChangeFeedCursor.now()` | A provider-agnostic sentinel meaning "the live tip at the time of the next read". The first `readChanges` call hydrates it. |
-| `client.listCursors(address)` | Discovers the current set of provider-side partitions and returns one cursor per partition, each positioned at the live tip. Use this to seed a multi-threaded reader. On Cosmos this fetches the feed ranges and runs a one-item warmup query per range to capture a live-tip continuation, so the RU cost scales with the partition count; cache the cursors for the lifetime of your reader rather than calling `listCursors` per page. |
+| `client.listCursors(address).result()` | Discovers the current set of provider-side partitions and returns one cursor per partition, each positioned at the live tip. Use this to seed a multi-threaded reader. On Cosmos this fetches the feed ranges and runs a one-item warmup query per range to capture a live-tip continuation, so the RU cost scales with the partition count; cache the cursors for the lifetime of your reader rather than calling `listCursors` per page. |
 | `client.readChanges(address, cursor)` | Drains **one page** of events from `cursor` and returns a `ChangeFeedPage` carrying `events`, `nextCursor`, `hasMore`, and `terminal` flags. |
 | `CursorExpiredException` | Thrown when the SDK detects that a cursor can no longer be honoured (provider trimmed events, client-side 24h age cap, malformed/wrong-provider/wrong-resource token). |
 
@@ -2047,7 +2057,7 @@ A complete runnable worker-pool example will ship in a follow-up release. The
 sketch:
 
 ```java
-List<ChangeFeedCursor> cursors = client.listCursors(address);
+List<ChangeFeedCursor> cursors = client.listCursors(address).result();
 ExecutorService pool = Executors.newFixedThreadPool(cursors.size());
 for (ChangeFeedCursor seed : cursors) {
     pool.submit(() -> runWorker(client, address, seed));
@@ -2238,7 +2248,7 @@ OperationOptions opts = OperationOptions.builder()
         .includeMetadata(true)
         .build();
 
-DocumentResult result = client.read(address, key, opts);
+DocumentResult result = client.read(address, key, opts).result();
 DocumentMetadata meta = result.metadata();
 
 if (meta != null) {
@@ -2262,7 +2272,7 @@ Fields the provider cannot supply are returned as `null`. Use
 ```java
 if (client.capabilities().isSupported(Capability.WRITE_TIMESTAMP)) {
     DocumentResult r = client.read(address, key,
-            OperationOptions.builder().includeMetadata(true).build());
+            OperationOptions.builder().includeMetadata(true).build()).result();
     System.out.println(r.metadata().lastModified());
 }
 ```
@@ -2346,46 +2356,157 @@ It does not change cursor validation or provider read/query/feed parser limits.
 
 ## Provider Diagnostics
 
-Every operation can return structured diagnostics via `OperationDiagnostics`. Diagnostics are available on `QueryPage` and can be accessed after read/write operations through provider-specific logging (SLF4J).
+Point, cursor-discovery and management calls return `OperationResponse<T>` with
+`result()` and `diagnostics()`. Query and change-feed pages expose the same
+`OperationDiagnostics` type. Typed database failures carry available diagnostics
+on `MulticloudDbException`; ordinary Java validation exceptions are unchanged.
+
+### Point Diagnostics
+
+```java
+OperationResponse<DocumentResult> response = client.read(address, key);
+OperationDiagnostics diag = response.diagnostics();
+if (diag.outcome() == OperationOutcome.NOT_FOUND) {
+    // The response and diagnostics still exist; response.result() is null.
+} else {
+    Map<String, Object> document = response.result().document();
+}
+
+System.out.println(diag.startTime());
+System.out.println(diag.endTime());
+System.out.println(diag.duration());
+ResourceConsumption consumption = diag.consumption();
+if (consumption != null) {
+    System.out.printf("%s %s (coverage=%s)%n",
+            consumption.amount(), consumption.unit(), consumption.coverage());
+}
+```
+
+Timing covers the public client call, including retries and result materialization.
+Use monotonic `duration()` for elapsed time; wall-clock timestamps may move backward.
+`outcome()` describes the operation independently of native status: a missing read
+is `NOT_FOUND` whether the provider returns HTTP 200 or 404.
+
+Consumption is observed RU or capacity, **not currency**. `null` means unavailable;
+a present zero is measured zero. Current `coverage()` is `UNKNOWN`, so the amount
+is not a guaranteed total across retries or internal requests. Keep units separate.
+Legacy `requestCharge()` cannot distinguish unavailable from zero, and old builder
+calls do not populate `consumption()`.
+
+Invalid native amounts (negative, NaN or infinite) produce a WARN and null
+consumption without changing the result or original error. Direct
+`ResourceConsumption` construction still rejects invalid amounts.
+
+`toString()` includes the common and native fields but masks session tokens as
+`<present>`; `sessionToken()` still returns the value. Request IDs and ETags remain
+visible. Treat this as diagnostic text, not a stable serialization format.
 
 ### Query Diagnostics
 
 ```java
-QueryRequest q = QueryRequest.builder()
-        .expression("status = @s")
-        .parameter("s", "active")
-        .build();
-
 QueryPage page = client.query(address, q);
-
-OperationDiagnostics diag = page.diagnostics();  // may be null
-if (diag != null) {
-    System.out.printf("Provider  : %s%n", diag.provider().id());
-    System.out.printf("Operation : %s%n", diag.operation());
-    System.out.printf("Latency   : %s ms%n", diag.duration().toMillis());
-    System.out.printf("Request ID: %s%n", diag.requestId());
-    System.out.printf("RU charge : %.2f%n", diag.requestCharge());
-    System.out.printf("Item count: %d%n", diag.itemCount());
-    System.out.printf("ETag      : %s%n", diag.etag());
-}
+OperationDiagnostics diag = page.diagnostics();
+System.out.printf("%s: %d items in %d ms%n",
+        diag.outcome(), diag.itemCount(), diag.duration().toMillis());
 ```
 
-### Provider Field Availability
+The common summary is guaranteed for results completed by the public client,
+not manually constructed legacy pages.
 
-| Field | Cosmos DB | DynamoDB | Spanner |
-|-------|:---------:|:--------:|:-------:|
-| `requestId` | activityId | x-amzn-RequestId | - |
-| `statusCode` | HTTP status | HTTP status | gRPC code |
-| `requestCharge` | RU cost | consumed capacity | - |
-| `etag` | `_etag` | - | commit timestamp |
-| `sessionToken` | session token | - | - |
-| `itemCount` | ✓ | ✓ | ✓ |
-| `duration` | ✓ | ✓ | ✓ |
+Change-feed pages use the same access pattern:
+
+```java
+// Use a previously acquired cursor on a provider with CHANGE_FEED support.
+ChangeFeedPage page = client.readChanges(address, cursor);
+OperationDiagnostics diag = page.diagnostics();
+System.out.printf("Outcome: %s, events: %d%n", diag.outcome(), diag.itemCount());
+cursor = page.nextCursor(); // Preserve the cursor separately from diagnostics.
+```
+
+### Populated Fields by Operation
+
+| Path | Cosmos DB | DynamoDB | Spanner |
+|---|---|---|---|
+| Common summary | Start/end, monotonic duration, outcome, provider/operation | Same | Same |
+| Point native metadata | HTTP status/Activity ID, ETag/session token, RU when returned | HTTP status/request ID, capacity when returned | No synthesized success status, ID, ETag or consumption |
+| Typed provider failure | Available HTTP status/ID and RU | Available HTTP status/ID; consumption generally unavailable | Available gRPC error code; consumption unavailable |
+| Query page | Activity/correlation ID, session token/response ETag, typed RU when returned, item count; native success status unavailable | HTTP/request ID, typed capacity when returned (Query/Scan and both PartiQL routes), item count | Wrapper summary/item count only |
+| Feed page | Observed page ID/tokens/RU and event count; native success status unavailable | GetRecords HTTP/request ID and event count; no capacity value | Wrapper summary/event count only |
+| Cursor/management | Wrapper summary only; no native aggregation | Same; ensureDatabase is a local no-op | Same |
+
+Native fields are optional. Interpret `statusCode()` with `statusCodeDomain()`;
+`requestId()` identifies a provider request, not the whole operation or its retries.
+Page ETags belong to the page, not an individual document. When no native page
+is returned, only the common summary is guaranteed. Diagnostics do not add
+provider requests, profiling or aggregation.
+
+### Native Diagnostics Logging
+
+Enable `nativeDiagnosticsEnabled(true)` to log available Cosmos/Dynamo
+point/query details. It is disabled by default and does not expose native strings
+or SDK objects through responses. See the [configuration reference](configuration.md#native-diagnostics-logging)
+for supported paths, log levels and sensitive-output considerations.
+
+### Response Migration
+
+This is a **source/binary return-type change**: recompile applications and
+external providers, even when ignoring a write's return value.
+
+- Unwrap reads and cursor lists with `.result()`. A missing read returns a
+  non-null response with null result and `NOT_FOUND`.
+- Public management calls return `OperationResponse<Void>`. Query/feed page
+  types and document ownership are unchanged.
+- Point SPI methods return response carriers; management/cursor SPI signatures
+  are unchanged.
+- `duration()` now measures the public call rather than adapter-only query time;
+  `operation()` names the public method.
+
+### Estimating Cost from Diagnostics
+
+Diagnostics report **observed resource usage, not a bill**. Applications can
+apply a matching price to that usage for a limited estimate; the SDK does not
+fetch prices, identify billing modes or calculate charges.
+
+| Billing model | How diagnostics help | What else is needed |
+|---|---|---|
+| Cosmos DB serverless | Sum observed `COSMOS_REQUEST_UNIT` amounts, divide by 1,000,000 and multiply by the applicable price per million RU | Account/region/currency-specific serverless price; other bill components are separate |
+| Cosmos DB manual/autoscale provisioned throughput | Measure workload RU demand and compare query/operation efficiency | Provisioned/autoscaled RU/s and applicable hourly billing rules; consumed RU is not provisioned RU/s |
+| DynamoDB on-demand | Sum observed read and write capacity separately, then apply the corresponding read/write request-unit prices | Verified request/meter classification, region, table class and applicable pricing; the common unit does not distinguish reads from writes |
+| DynamoDB provisioned capacity | Measure usage to inform capacity planning | Provisioned read/write capacity over time and its hourly prices; observed consumption is not reserved capacity |
+| Spanner | Compare operation latency and workload volume, not per-request monetary cost | Cloud Billing and deployment/storage/network information; `consumption()` is unavailable |
+
+Pricing belongs in the application, not the SDK. Group observations by resource,
+region, billing model, currency and price period. For DynamoDB, classify native
+reads and writes separately; the public method name and common capacity unit
+do not identify the billing meter.
+
+Count each observation once; do not multiply it by `itemCount()` or reapply
+item-size/consistency factors. Track missing usage separately from zero.
+With `UNKNOWN` coverage, hidden requests/retries may be missing, so an estimate
+is neither a complete bill nor a guaranteed lower bound. Storage and other
+charges also require external billing data.
+
+For applicable usage-based pricing, multiply observed millions of units by the
+matching price per million. Keep rates application-configured and reconcile
+estimates against provider billing reports:
+[Cosmos provisioned versus serverless](https://learn.microsoft.com/en-us/azure/cosmos-db/throughput-serverless),
+[Cosmos billing](https://learn.microsoft.com/en-us/azure/cosmos-db/understand-your-bill),
+[DynamoDB on-demand units](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/on-demand-capacity-mode.html)
+and [DynamoDB pricing](https://aws.amazon.com/dynamodb/pricing/).
+
+### Checking Spanner Billing
+
+Spanner has no per-call RU-equivalent charge; latency and mutation counts are
+not prices. Use [Cloud Billing Reports](https://docs.cloud.google.com/billing/docs/how-to/reports)
+filtered to Spanner, or [Cost table](https://docs.cloud.google.com/billing/docs/how-to/cost-table)
+for billing-period details. These require billing permissions and are not
+synchronous per-request bills. The SDK does not enable PROFILE or collect
+billing data.
 
 ### Structured Logging
 
-All providers emit structured SLF4J log lines at `ERROR` (failures) and
-`DEBUG` (slow operations) levels with a consistent key=value format:
+Existing providers use SLF4J for diagnostics; levels and coverage vary by
+provider/operation. This return API does not change logging configuration:
 
 ```
 cosmos.error op=read db=mydb col=users statusCode=408 subStatus=20001 activityId=abc message=...

@@ -97,7 +97,7 @@ public abstract class TtlAndMetadataConformanceTest {
             var failure = assertThrows(MulticloudDbException.class,
                     () -> client.update(getAddress(), key, updated, opts));
             assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, failure.error().category());
-            assertEquals("ttl-update-seed", client.read(getAddress(), key).document().get("name"));
+            assertEquals("ttl-update-seed", client.read(getAddress(), key).result().document().get("name"));
         } finally {
             client.delete(getAddress(), key);
         }
@@ -114,7 +114,7 @@ public abstract class TtlAndMetadataConformanceTest {
         client.upsert(getAddress(), key, doc, OperationOptions.defaults());
 
         OperationOptions readOpts = OperationOptions.builder().includeMetadata(true).build();
-        DocumentResult result = client.read(getAddress(), key, readOpts);
+        DocumentResult result = client.read(getAddress(), key, readOpts).result();
 
         assertNotNull(result, "read() must return a result");
         assertNotNull(result.metadata(),
@@ -132,7 +132,7 @@ public abstract class TtlAndMetadataConformanceTest {
         client.upsert(getAddress(), key, doc, OperationOptions.defaults());
 
         OperationOptions readOpts = OperationOptions.builder().includeMetadata(true).build();
-        DocumentResult result = client.read(getAddress(), key, readOpts);
+        DocumentResult result = client.read(getAddress(), key, readOpts).result();
 
         assertNotNull(result, "read() must return a result");
         assertNotNull(result.metadata(), "metadata() must be non-null");
@@ -154,7 +154,7 @@ public abstract class TtlAndMetadataConformanceTest {
         client.upsert(getAddress(), key, doc, OperationOptions.defaults());
 
         OperationOptions readOpts = OperationOptions.builder().includeMetadata(true).build();
-        DocumentResult result = client.read(getAddress(), key, readOpts);
+        DocumentResult result = client.read(getAddress(), key, readOpts).result();
 
         assertNotNull(result, "read() must return a result");
         assertNotNull(result.metadata(), "metadata() must be non-null");
@@ -173,7 +173,7 @@ public abstract class TtlAndMetadataConformanceTest {
         client.upsert(getAddress(), key, doc, OperationOptions.defaults());
 
         // Default options — includeMetadata is false
-        DocumentResult result = client.read(getAddress(), key, OperationOptions.defaults());
+        DocumentResult result = client.read(getAddress(), key, OperationOptions.defaults()).result();
 
         assertNotNull(result, "read() must return a result");
         assertNull(result.metadata(),

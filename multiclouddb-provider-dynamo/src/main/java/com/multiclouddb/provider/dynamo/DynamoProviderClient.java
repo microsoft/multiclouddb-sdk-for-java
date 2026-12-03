@@ -15,6 +15,7 @@ import com.multiclouddb.api.MulticloudDbKey;
 import com.multiclouddb.api.OperationDiagnostics;
 import com.multiclouddb.api.OperationNames;
 import com.multiclouddb.api.OperationOptions;
+import com.multiclouddb.api.OperationResponse;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.QueryPage;
 import com.multiclouddb.api.QueryRequest;
@@ -212,7 +213,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *         item already exists, or any other mapped DynamoDB error
      */
     @Override
-    public void create(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
+    public OperationResponse<Void> create(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
         checkOpen(OperationNames.CREATE);
         try {
             Map<String, AttributeValue> item = DynamoItemMapper.mapToAttributeMap(document);
@@ -232,8 +233,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     .build();
 
             PutItemResponse response = dynamoClient.putItem(request);
-            logItemDiagnostics(OperationNames.CREATE, address, response.responseMetadata().requestId(),
+            logItemDiagnostics(OperationNames.CREATE, address, pointRequestId(response),
                     response.consumedCapacity());
+            return new OperationResponse<>(null, pointDiagnostics(OperationNames.CREATE, response, response.consumedCapacity()));
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.CREATE);
         }
@@ -250,11 +252,11 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param address the logical database + collection
      * @param key     the document key
      * @param options operation options (currently unused by this provider)
-     * @return the item as a {@code Map<String, Object>}, or {@code null} if not found
+     * @return a response with document result, or null result when absent
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
     @Override
-    public DocumentResult read(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
+    public OperationResponse<DocumentResult> read(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         checkOpen(OperationNames.READ);
         try {
             Map<String, AttributeValue> keyMap = new LinkedHashMap<>();
@@ -269,10 +271,10 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     .build();
 
             GetItemResponse response = dynamoClient.getItem(request);
-            logItemDiagnostics(OperationNames.READ, address, response.responseMetadata().requestId(),
+            logItemDiagnostics(OperationNames.READ, address, pointRequestId(response),
                     response.consumedCapacity());
             if (!response.hasItem() || response.item().isEmpty()) {
-                return null;
+                return new OperationResponse<>(null, pointDiagnostics(OperationNames.READ, response, response.consumedCapacity()));
             }
             Map<String, Object> doc = DynamoItemMapper.attributeMapToMap(response.item());
 
@@ -286,7 +288,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                 }
                 metadata = metaBuilder.build();
             }
-            return new DocumentResult(doc, metadata);
+            return new OperationResponse<>(new DocumentResult(doc, metadata),
+                    pointDiagnostics(OperationNames.READ, response, response.consumedCapacity()));
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.READ);
         }
@@ -304,7 +307,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *         item does not exist
      */
     @Override
-    public void update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options) {
+    public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options) {
         checkOpen(OperationNames.UPDATE);
         try {
             Map<String, AttributeValue> itemKey = new LinkedHashMap<>();
@@ -335,14 +338,17 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     .build();
 
             UpdateItemResponse response = dynamoClient.updateItem(request);
-            logItemDiagnostics(OperationNames.UPDATE, address, response.responseMetadata().requestId(),
+            logItemDiagnostics(OperationNames.UPDATE, address, pointRequestId(response),
                     response.consumedCapacity());
+            return new OperationResponse<>(null, pointDiagnostics(OperationNames.UPDATE, response, response.consumedCapacity()));
         } catch (ConditionalCheckFailedException e) {
-            // attribute_exists() guard failed — item does not exist; map to NOT_FOUND
-            // to match the contract and the behaviour of Cosmos (HTTP 404) and Spanner (NOT_FOUND).
+            // The existence guard distinguishes a missing update target from a create conflict.
             Map<String, String> details = new java.util.LinkedHashMap<>();
             if (e.awsErrorDetails() != null) {
                 details.put("errorCode", e.awsErrorDetails().errorCode());
+            }
+            if (e.requestId() != null && !"UNKNOWN".equals(e.requestId())) {
+                details.put("requestId", e.requestId());
             }
             throw new MulticloudDbException(new MulticloudDbError(
                     MulticloudDbErrorCategory.NOT_FOUND,
@@ -351,7 +357,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     OperationNames.UPDATE,
                     false,
                     e.statusCode(),
-                    details), e);
+                    details), e).withDiagnostics(DynamoDiagnosticsMapper.from(e, OperationNames.UPDATE));
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.UPDATE);
         }
@@ -371,7 +377,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
     @Override
-    public void upsert(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
+    public OperationResponse<Void> upsert(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
         checkOpen(OperationNames.UPSERT);
         try {
             Map<String, AttributeValue> item = DynamoItemMapper.mapToAttributeMap(document);
@@ -390,8 +396,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     .build();
 
             PutItemResponse response = dynamoClient.putItem(request);
-            logItemDiagnostics(OperationNames.UPSERT, address, response.responseMetadata().requestId(),
+            logItemDiagnostics(OperationNames.UPSERT, address, pointRequestId(response),
                     response.consumedCapacity());
+            return new OperationResponse<>(null, pointDiagnostics(OperationNames.UPSERT, response, response.consumedCapacity()));
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.UPSERT);
         }
@@ -412,7 +419,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
     @Override
-    public void delete(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
+    public OperationResponse<Void> delete(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         checkOpen(OperationNames.DELETE);
         try {
             Map<String, AttributeValue> keyMap = new LinkedHashMap<>();
@@ -427,11 +434,21 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     .build();
 
             DeleteItemResponse response = dynamoClient.deleteItem(request);
-            logItemDiagnostics(OperationNames.DELETE, address, response.responseMetadata().requestId(),
+            logItemDiagnostics(OperationNames.DELETE, address, pointRequestId(response),
                     response.consumedCapacity());
+            return new OperationResponse<>(null, pointDiagnostics(OperationNames.DELETE, response, response.consumedCapacity()));
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.DELETE);
         }
+    }
+
+    private OperationDiagnostics pointDiagnostics(String operation,
+            software.amazon.awssdk.services.dynamodb.model.DynamoDbResponse response, ConsumedCapacity capacity) {
+        return DynamoDiagnosticsMapper.from(response, operation, capacity);
+    }
+
+    private static String pointRequestId(software.amazon.awssdk.services.dynamodb.model.DynamoDbResponse response) {
+        return DynamoDiagnosticsMapper.requestId(response);
     }
 
     /**
@@ -579,6 +596,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
 
             ExecuteStatementRequest.Builder stmtBuilder = ExecuteStatementRequest.builder()
                     .statement(stmt)
+                    .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL)
                     .limit(pageSize);
 
             if (!params.isEmpty()) stmtBuilder.parameters(params);
@@ -602,9 +620,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             items.sort(SORT_KEY_ASC);
 
             OperationDiagnostics diag = buildQueryDiagnostics(OperationNames.QUERY_WITH_TRANSLATION, address,
-                    response.responseMetadata().requestId(),
+                    response,
                     response.consumedCapacity(), items.size(), response.nextToken(),
-                    java.time.Duration.between(queryStart, java.time.Instant.now()), response.sdkHttpResponse());
+                    java.time.Duration.between(queryStart, java.time.Instant.now()));
 
             return new QueryPage(items, response.nextToken(), diag);
         } catch (DynamoDbException e) {
@@ -638,6 +656,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
 
         ExecuteStatementRequest.Builder stmtBuilder = ExecuteStatementRequest.builder()
                 .statement(statement)
+                .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL)
                 .limit(pageSize);
 
         if (!params.isEmpty()) stmtBuilder.parameters(params);
@@ -652,9 +671,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
         }
 
         OperationDiagnostics partiqlDiag = buildQueryDiagnostics(DynamoConstants.OP_QUERY_PARTIQL, null,
-                response.responseMetadata().requestId(),
+                response,
                 response.consumedCapacity(), items.size(), response.nextToken(),
-                java.time.Duration.between(partiqlStart, java.time.Instant.now()), response.sdkHttpResponse());
+                java.time.Duration.between(partiqlStart, java.time.Instant.now()));
 
         return new QueryPage(items, response.nextToken(), partiqlDiag);
     }
@@ -727,9 +746,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
         }
 
         OperationDiagnostics keyCondDiag = buildQueryDiagnostics(DynamoConstants.OP_QUERY_KEY_CONDITION, address,
-                response.sdkHttpResponse().firstMatchingHeader(DynamoConstants.HEADER_REQUEST_ID).orElse(null),
+                response,
                 response.consumedCapacity(), items.size(), continuationToken,
-                java.time.Duration.between(keyQueryStart, java.time.Instant.now()), response.sdkHttpResponse());
+                java.time.Duration.between(keyQueryStart, java.time.Instant.now()));
 
         return new QueryPage(items, continuationToken, keyCondDiag);
     }
@@ -777,9 +796,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
         }
 
         OperationDiagnostics scanDiag = buildQueryDiagnostics(DynamoConstants.OP_QUERY_SCAN, null,
-                response.sdkHttpResponse().firstMatchingHeader(DynamoConstants.HEADER_REQUEST_ID).orElse(null),
+                response,
                 response.consumedCapacity(), items.size(), continuationToken,
-                java.time.Duration.between(scanStart, java.time.Instant.now()), response.sdkHttpResponse());
+                java.time.Duration.between(scanStart, java.time.Instant.now()));
 
         return new QueryPage(items, continuationToken, scanDiag);
     }
@@ -843,9 +862,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
         }
 
         OperationDiagnostics filterDiag = buildQueryDiagnostics(DynamoConstants.OP_QUERY_SCAN_FILTER, null,
-                response.sdkHttpResponse().firstMatchingHeader(DynamoConstants.HEADER_REQUEST_ID).orElse(null),
+                response,
                 response.consumedCapacity(), items.size(), continuationToken,
-                java.time.Duration.between(filterScanStart, java.time.Instant.now()), response.sdkHttpResponse());
+                java.time.Duration.between(filterScanStart, java.time.Instant.now()));
 
         return new QueryPage(items, continuationToken, filterDiag);
     }
@@ -1183,31 +1202,24 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *                        {@link DynamoConstants})
      * @param address         the resource address, or {@code null} for PartiQL
      *                        passthrough queries where the address is not available
-     * @param requestId       the AWS request ID, or {@code null} for Scan responses
-     *                        (extracted from HTTP headers separately)
+     * @param response        the native response carrying request ID and HTTP metadata
      * @param consumedCapacity the consumed capacity, or {@code null}
      * @param itemCount       the number of items in the current page
      * @param nextToken       the pagination token, or {@code null} if no more pages
      */
     private OperationDiagnostics buildQueryDiagnostics(String operation, ResourceAddress address,
-            String requestId, ConsumedCapacity consumedCapacity,
-            int itemCount, String nextToken, java.time.Duration duration,
-            SdkHttpResponse httpResponse) {
-        double capacityUnits = consumedCapacity != null && consumedCapacity.capacityUnits() != null
-                ? consumedCapacity.capacityUnits() : 0.0;
-        int statusCode = httpResponse != null ? httpResponse.statusCode() : 0;
+            software.amazon.awssdk.services.dynamodb.model.DynamoDbResponse response, ConsumedCapacity consumedCapacity,
+            int itemCount, String nextToken, java.time.Duration duration) {
+        SdkHttpResponse httpResponse = response.sdkHttpResponse();
         String db  = address != null ? address.database()   : "-";
         String col = address != null ? address.collection() : "-";
-        OperationDiagnostics diag = OperationDiagnostics
-                .builder(ProviderId.DYNAMO, operation, duration)
-                .requestId(requestId)
-                .statusCode(statusCode)
-                .requestCharge(capacityUnits)
+        OperationDiagnostics diag = DynamoDiagnosticsMapper.from(response, operation, consumedCapacity).toBuilder()
+                .duration(duration)
                 .itemCount(itemCount)
                 .build();
 
         LOG.debug("dynamo.diagnostics op={} db={} col={} requestId={} capacityUnits={} itemCount={} hasMore={}",
-                operation, db, col, requestId, capacityUnits, itemCount, nextToken != null);
+                operation, db, col, diag.requestId(), diag.requestCharge(), itemCount, nextToken != null);
 
         if (config.nativeDiagnosticsEnabled()) {
             LOG.info("dynamo.native-diagnostics op={} db={} col={} headers={} consumedCapacity={}",

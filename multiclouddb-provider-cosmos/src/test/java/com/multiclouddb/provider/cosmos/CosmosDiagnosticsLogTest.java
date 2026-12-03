@@ -9,17 +9,35 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.azure.cosmos.CosmosDiagnostics;
 import com.azure.cosmos.CosmosException;
+import com.azure.cosmos.CosmosClient;
+import com.azure.cosmos.CosmosClientBuilder;
+import com.azure.cosmos.CosmosContainer;
+import com.azure.cosmos.CosmosDatabase;
+import com.azure.cosmos.models.CosmosItemRequestOptions;
 import com.azure.cosmos.models.CosmosItemResponse;
+import com.azure.cosmos.models.CosmosPatchItemRequestOptions;
+import com.azure.cosmos.models.CosmosPatchOperations;
 import com.azure.cosmos.models.FeedResponse;
+import com.azure.cosmos.models.PartitionKey;
+import com.multiclouddb.api.MulticloudDbClient;
+import com.multiclouddb.api.MulticloudDbClientConfig;
+import com.multiclouddb.api.MulticloudDbClientFactory;
+import com.multiclouddb.api.MulticloudDbKey;
+import com.multiclouddb.api.OperationNames;
+import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceAddress;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.MockedConstruction;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -46,12 +64,14 @@ class CosmosDiagnosticsLogTest {
 
     private ListAppender<ILoggingEvent> appender;
     private Logger cosmosLogger;
+    private Level originalLevel;
 
     private static final ResourceAddress ADDR = new ResourceAddress("testdb", "testcol");
 
     @BeforeEach
     void attachAppender() {
         cosmosLogger = (Logger) LoggerFactory.getLogger(CosmosProviderClient.class);
+        originalLevel = cosmosLogger.getLevel();
         cosmosLogger.setLevel(Level.DEBUG);   // ensure DEBUG events are captured
         appender = new ListAppender<>();
         appender.start();
@@ -62,6 +82,7 @@ class CosmosDiagnosticsLogTest {
     void detachAppender() {
         cosmosLogger.detachAppender(appender);
         appender.stop();
+        cosmosLogger.setLevel(originalLevel);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -82,9 +103,9 @@ class CosmosDiagnosticsLogTest {
 
     /** Build a mock CosmosItemResponse with given latency, RU, activityId, statusCode. */
     @SuppressWarnings("unchecked")
-    private CosmosItemResponse<Object> mockItemResponse(long latencyMs, double ru,
+    private <T> CosmosItemResponse<T> mockItemResponse(long latencyMs, double ru,
             String activityId, int statusCode) {
-        CosmosItemResponse<Object> resp = mock(CosmosItemResponse.class);
+        CosmosItemResponse<T> resp = mock(CosmosItemResponse.class);
         CosmosDiagnostics diag = mock(CosmosDiagnostics.class);
         when(diag.getDuration()).thenReturn(Duration.ofMillis(latencyMs));
         when(diag.toString()).thenReturn("DIAG[latency=" + latencyMs + "ms]");
@@ -152,7 +173,7 @@ class CosmosDiagnosticsLogTest {
     void writeDiagnosticsDoNotInspectPayloadSize() {
         var response = mockItemResponse(1, 1, "act-write", 200);
         for (String operation : List.of("create", "update", "upsert")) {
-            CosmosDiagnosticsLogger.logItem(operation, ADDR, response);
+            CosmosDiagnosticsLogger.logItem(operation, ADDR, response, false);
             assertTrue(messageContains(Level.DEBUG, "cosmos.op=" + operation));
         }
         verify(response.getDiagnostics(), never()).getDiagnosticsContext();
@@ -164,7 +185,7 @@ class CosmosDiagnosticsLogTest {
     @DisplayName("logItem: always emits DEBUG with activityId and statusCode")
     void logItem_alwaysDebug() {
         var resp = mockItemResponse(1, 1.0, "act-1", 201);
-        CosmosDiagnosticsLogger.logItem("create", ADDR, resp);
+        CosmosDiagnosticsLogger.logItem("create", ADDR, resp, false);
 
         assertTrue(hasLevel(Level.DEBUG), "Expected at least one DEBUG event");
         assertTrue(messageContains(Level.DEBUG, "act-1"), "DEBUG should include activityId");
@@ -176,7 +197,7 @@ class CosmosDiagnosticsLogTest {
     void logItem_noWarnWhenFastAndLowRu() {
         // 1 ms latency, 1 RU — well below both thresholds
         var resp = mockItemResponse(1, 1.0, "act-fast", 200);
-        CosmosDiagnosticsLogger.logItem("read", ADDR, resp);
+        CosmosDiagnosticsLogger.logItem("read", ADDR, resp, false);
 
         assertFalse(hasLevel(Level.WARN), "No WARN expected for fast, low-RU operation");
     }
@@ -186,7 +207,7 @@ class CosmosDiagnosticsLogTest {
     void logItem_warnOnSlowLatency() {
         long slowMs = CosmosConstants.DIAG_THRESHOLD_POINT_MS + 1;
         var resp = mockItemResponse(slowMs, 1.0, "act-slow", 200);
-        CosmosDiagnosticsLogger.logItem("read", ADDR, resp);
+        CosmosDiagnosticsLogger.logItem("read", ADDR, resp, false);
 
         assertTrue(hasLevel(Level.WARN), "Expected WARN for slow point read");
         assertTrue(messageContains(Level.WARN, "DIAG["),
@@ -198,7 +219,7 @@ class CosmosDiagnosticsLogTest {
     void logItem_warnOnHighRu() {
         double highRu = CosmosConstants.DIAG_THRESHOLD_POINT_RU + 1;
         var resp = mockItemResponse(1, highRu, "act-ru", 200);
-        CosmosDiagnosticsLogger.logItem("upsert", ADDR, resp);
+        CosmosDiagnosticsLogger.logItem("upsert", ADDR, resp, false);
 
         assertTrue(hasLevel(Level.WARN), "Expected WARN for high-RU point op");
         assertTrue(messageContains(Level.WARN, "DIAG["),
@@ -210,11 +231,74 @@ class CosmosDiagnosticsLogTest {
     void logItem_warnContainsOpAndAddress() {
         long slowMs = CosmosConstants.DIAG_THRESHOLD_POINT_MS + 5;
         var resp = mockItemResponse(slowMs, 1.0, "act-x", 200);
-        CosmosDiagnosticsLogger.logItem("delete", ADDR, resp);
+        CosmosDiagnosticsLogger.logItem("delete", ADDR, resp, false);
 
         assertTrue(messageContains(Level.WARN, "delete"), "WARN should contain operation name");
         assertTrue(messageContains(Level.WARN, "testdb"), "WARN should contain database name");
         assertTrue(messageContains(Level.WARN, "testcol"), "WARN should contain collection name");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "true, true, 10, 2.5, INFO",
+            "false, true, 10, 2.5, NONE",
+            "true, false, 10, 2.5, NONE",
+            "true, true, 200, 2.5, WARN",
+            "true, true, 10, 31, WARN"
+    })
+    @SuppressWarnings("rawtypes")
+    void pointOperationsHonorNativeDiagnosticsFlag(boolean enabled, boolean available,
+                                                   long latencyMs, double charge, String expectedLevel) throws Exception {
+        CosmosClient sdk = mock(CosmosClient.class);
+        CosmosDatabase database = mock(CosmosDatabase.class);
+        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosItemResponse<Map> response = mockItemResponse(latencyMs, charge, "activity", 200);
+        CosmosItemResponse<Object> deleteResponse = mockItemResponse(latencyMs, charge, "activity", 200);
+        when(response.getItem()).thenReturn(Map.of("value", 1));
+        if (!available) {
+            when(response.getDiagnostics()).thenReturn(null);
+            when(deleteResponse.getDiagnostics()).thenReturn(null);
+        }
+        when(sdk.getDatabase(ADDR.database())).thenReturn(database);
+        when(database.getContainer(ADDR.collection())).thenReturn(container);
+        when(container.createItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
+                .thenReturn(response);
+        when(container.readItem(anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class), eq(Map.class)))
+                .thenReturn(response);
+        when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
+                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(response);
+        when(container.upsertItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
+                .thenReturn(response);
+        when(container.deleteItem(anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
+                .thenReturn(deleteResponse);
+        try (MockedConstruction<CosmosClientBuilder> ignored = mockConstruction(CosmosClientBuilder.class,
+                withSettings().defaultAnswer(RETURNS_SELF),
+                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+             MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
+                     .provider(ProviderId.COSMOS)
+                     .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
+                     .nativeDiagnosticsEnabled(enabled)
+                     .build())) {
+            MulticloudDbKey key = MulticloudDbKey.of("tenant", "record");
+            client.create(ADDR, key, Map.of("value", 1));
+            assertNotNull(client.read(ADDR, key).result());
+            client.update(ADDR, key, Map.of("value", 2));
+            client.upsert(ADDR, key, Map.of("value", 3));
+            client.delete(ADDR, key);
+        }
+        var nativeEvents = logs().stream()
+                .filter(event -> event.getFormattedMessage().contains("DIAG[")).toList();
+        if (expectedLevel.equals("NONE")) {
+            assertTrue(nativeEvents.isEmpty());
+        } else {
+            assertEquals(5, nativeEvents.size(), "Emit native details once per point operation");
+            for (String operation : List.of(OperationNames.CREATE, OperationNames.READ, OperationNames.UPDATE,
+                    OperationNames.UPSERT, OperationNames.DELETE)) {
+                assertEquals(1, nativeEvents.stream().filter(event ->
+                        event.getLevel() == Level.toLevel(expectedLevel)
+                                && event.getFormattedMessage().contains("op=" + operation + " ")).count());
+            }
+        }
     }
 
     // ── logFeed — query diagnostics ───────────────────────────────────────────

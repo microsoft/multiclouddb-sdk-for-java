@@ -6,6 +6,8 @@ package com.multiclouddb.provider.dynamo;
 import com.multiclouddb.api.QueryPage;
 import com.multiclouddb.api.QueryRequest;
 import com.multiclouddb.api.ResourceAddress;
+import com.multiclouddb.api.ResourceConsumption;
+import com.multiclouddb.api.StatusCodeDomain;
 import com.multiclouddb.api.MulticloudDbKey;
 import com.multiclouddb.api.query.TranslatedQuery;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,11 +19,14 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.QueryResponse;
 import software.amazon.awssdk.services.dynamodb.model.ScanRequest;
 import software.amazon.awssdk.services.dynamodb.model.ScanResponse;
+import software.amazon.awssdk.services.dynamodb.model.ConsumedCapacity;
+import software.amazon.awssdk.awscore.DefaultAwsResponseMetadata;
+import software.amazon.awssdk.services.dynamodb.model.ExecuteStatementRequest;
+import software.amazon.awssdk.services.dynamodb.model.ExecuteStatementResponse;
+import software.amazon.awssdk.services.dynamodb.model.ReturnConsumedCapacity;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
-import software.amazon.awssdk.services.dynamodb.model.ExecuteStatementRequest;
-import software.amazon.awssdk.services.dynamodb.model.ExecuteStatementResponse;
 import software.amazon.awssdk.services.dynamodb.model.DynamoDbResponseMetadata;
 
 import java.util.Collections;
@@ -158,6 +163,91 @@ class DynamoQueryRoutingTest {
     }
 
     @Test
+    void everyQueryRoutePreservesObservedCapacityAndNativeMetadata() {
+        var metadata = DefaultAwsResponseMetadata.create(Map.of("AWS_REQUEST_ID", "metadata-id"));
+        var http = SdkHttpResponse.builder().statusCode(200)
+                .putHeader(DynamoConstants.HEADER_REQUEST_ID, "header-id").build();
+        ResourceAddress address = new ResourceAddress("testdb", "users");
+        for (ConsumedCapacity capacity : java.util.Arrays.asList(
+                ConsumedCapacity.builder().capacityUnits(2.5).build(),
+                ConsumedCapacity.builder().capacityUnits(0d).build(),
+                ConsumedCapacity.builder().capacityUnits(-1d).build(),
+                ConsumedCapacity.builder().capacityUnits(Double.NaN).build(),
+                ConsumedCapacity.builder().capacityUnits(Double.POSITIVE_INFINITY).build(),
+                ConsumedCapacity.builder().capacityUnits(Double.NEGATIVE_INFINITY).build(),
+                ConsumedCapacity.builder().build(), null)) {
+            var scan = ScanResponse.builder().consumedCapacity(capacity);
+            scan.responseMetadata(metadata);
+            scan.sdkHttpResponse(http);
+            when(mockDynamoClient.scan(any(ScanRequest.class))).thenReturn(scan.build());
+            var keyQuery = QueryResponse.builder().consumedCapacity(capacity);
+            keyQuery.responseMetadata(metadata);
+            keyQuery.sdkHttpResponse(http);
+            when(mockDynamoClient.query(any(software.amazon.awssdk.services.dynamodb.model.QueryRequest.class)))
+                    .thenReturn(keyQuery.build());
+            var statement = ExecuteStatementResponse.builder().consumedCapacity(capacity).nextToken("next-page");
+            statement.responseMetadata(metadata);
+            statement.sdkHttpResponse(http);
+            when(mockDynamoClient.executeStatement(any(ExecuteStatementRequest.class)))
+                    .thenReturn(statement.build());
+            for (QueryRequest query : List.of(QueryRequest.builder().build(),
+                    QueryRequest.builder().partitionKey("pk").build(),
+                    QueryRequest.builder().expression("age > :a").parameters(Map.of("a", 1)).build(),
+                    QueryRequest.builder().partitionKey("pk").expression("age > :a")
+                            .parameters(Map.of("a", 1)).build(),
+                    QueryRequest.builder().nativeExpression("SELECT * FROM \"testdb__users\"").build())) {
+                assertQueryDiagnostics(client.query(address, query, null), capacity);
+            }
+            var translated = TranslatedQuery.withPositionalParameters(
+                    "SELECT * FROM \"users\" WHERE age > ?", "age > ?", List.of(1));
+            var page = client.queryWithTranslation(address, translated, QueryRequest.builder().build(), null);
+            assertQueryDiagnostics(page, capacity);
+            assertEquals("next-page", page.continuationToken());
+        }
+        ArgumentCaptor<ExecuteStatementRequest> captor = ArgumentCaptor.forClass(ExecuteStatementRequest.class);
+        verify(mockDynamoClient, times(16)).executeStatement(captor.capture());
+        assertTrue(captor.getAllValues().stream()
+                .allMatch(request -> request.returnConsumedCapacity() == ReturnConsumedCapacity.TOTAL));
+    }
+
+    @Test
+    void queryFallsBackToHttpRequestIdAndLeavesMissingMetadataUnavailable() {
+        ResourceAddress address = new ResourceAddress("testdb", "users");
+        var http = SdkHttpResponse.builder().statusCode(200)
+                .putHeader(DynamoConstants.HEADER_REQUEST_ID, "header-id").build();
+        var response = ScanResponse.builder();
+        response.sdkHttpResponse(http);
+        when(mockDynamoClient.scan(any(ScanRequest.class)))
+                .thenReturn(response.build())
+                .thenReturn(ScanResponse.builder().build());
+        assertEquals("header-id", client.query(address, QueryRequest.builder().build(), null)
+                .diagnostics().requestId());
+        var absent = client.query(address, QueryRequest.builder().build(), null).diagnostics();
+        assertNull(absent.requestId(), "AWS UNKNOWN sentinel is not an observed ID");
+        assertNull(absent.statusCode());
+        assertNull(absent.statusCodeDomain());
+        assertNull(absent.consumption());
+    }
+
+    private static void assertQueryDiagnostics(QueryPage page, ConsumedCapacity capacity) {
+        var diag = page.diagnostics();
+        assertEquals("metadata-id", diag.requestId());
+        assertEquals(200, diag.statusCode());
+        assertEquals(StatusCodeDomain.HTTP, diag.statusCodeDomain());
+        assertEquals(page.items().size(), diag.itemCount());
+        if (capacity == null || capacity.capacityUnits() == null
+                || !Double.isFinite(capacity.capacityUnits()) || capacity.capacityUnits() < 0) {
+            assertNull(diag.consumption());
+            assertEquals(0, diag.requestCharge());
+        } else {
+            assertEquals(capacity.capacityUnits(), diag.consumption().amount());
+            assertEquals(capacity.capacityUnits(), diag.requestCharge());
+            assertEquals(ResourceConsumption.Unit.DYNAMODB_CAPACITY_UNIT, diag.consumption().unit());
+            assertEquals(ResourceConsumption.Coverage.UNKNOWN, diag.consumption().coverage());
+        }
+    }
+
+    @Test
     void readAndEveryQueryRouteDecodeNativeExponentValuesWithoutRestrictingLegacyReads() {
         ResourceAddress address = new ResourceAddress("testdb", "users");
         Map<String, AttributeValue> item = Map.of(
@@ -190,7 +280,7 @@ class DynamoQueryRoutingTest {
                 .thenReturn(scanResponse);
         when(mockDynamoClient.executeStatement(any(ExecuteStatementRequest.class)))
                 .thenReturn(statementResponse);
-        assertEquals(expected, client.read(address, MulticloudDbKey.of("tenant", "id"), null).document());
+        assertEquals(expected, client.read(address, MulticloudDbKey.of("tenant", "id"), null).result().document());
         for (QueryRequest request : List.of(
                 QueryRequest.builder().build(),
                 QueryRequest.builder().partitionKey("tenant").build(),

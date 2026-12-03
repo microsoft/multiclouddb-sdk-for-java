@@ -16,6 +16,22 @@ on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need non
 | `multiclouddb.provider` | Provider ID | `cosmos`, `dynamo`, `spanner` |
 | `multiclouddb.feature.*` | Feature flags | Provider-specific opt-ins |
 
+### Native diagnostics logging
+
+The Java builder's `nativeDiagnosticsEnabled(true)` logs available native details.
+It is disabled by default and has no `.properties` key.
+
+- Cosmos point/query responses: `CosmosDiagnostics`.
+- DynamoDB point responses: consumed capacity; query responses also include HTTP headers.
+- Spanner: no comparable native diagnostics object.
+
+Change-feed, cursor-discovery and management calls do not support this opt-in.
+
+Application log levels still apply. Cosmos point details use INFO, or WARN when
+slow/high-RU thresholds are exceeded, without duplication. Existing slow/error
+logging is independent of this flag. Native output may contain sensitive data
+and incur rendering overhead; control its access, retention and redaction.
+
 ---
 
 ## Azure Cosmos DB

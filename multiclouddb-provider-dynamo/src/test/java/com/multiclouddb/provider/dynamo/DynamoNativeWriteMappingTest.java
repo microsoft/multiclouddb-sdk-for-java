@@ -3,9 +3,16 @@
 
 package com.multiclouddb.provider.dynamo;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.multiclouddb.api.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
+import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
 import software.amazon.awssdk.services.dynamodb.model.*;
@@ -26,6 +33,134 @@ class DynamoNativeWriteMappingTest {
             MulticloudDbKey.of("tenant", "record"), MulticloudDbKey.of("tenant"));
     private static final List<OperationOptions> OPTIONS = List.of(
             OperationOptions.defaults(), OperationOptions.builder().ttlSeconds(120).build());
+
+    @Test
+    void missingUpdateRetainsHttpHeaderIdInDiagnostics() {
+        var sdk = mock(DynamoDbClient.class);
+        var http = software.amazon.awssdk.http.SdkHttpResponse.builder().statusCode(400)
+                .putHeader(DynamoConstants.HEADER_REQUEST_ID, "update-header-id").build();
+        var nativeError = ConditionalCheckFailedException.builder().statusCode(400).requestId("UNKNOWN")
+                .message("missing item").awsErrorDetails(software.amazon.awssdk.awscore.exception.AwsErrorDetails.builder()
+                        .errorCode("ConditionalCheckFailedException").sdkHttpResponse(http).build()).build();
+        when(sdk.updateItem(any(UpdateItemRequest.class))).thenThrow(nativeError);
+        var client = new DynamoProviderClient(sdk);
+        var failure = assertThrows(MulticloudDbException.class,
+                () -> client.update(ADDRESS, KEYS.get(0), Map.of("name", "Ada"), OperationOptions.defaults()));
+        assertEquals(MulticloudDbErrorCategory.NOT_FOUND, failure.error().category());
+        assertSame(nativeError, failure.getCause());
+        assertEquals("update-header-id", failure.diagnostics().requestId());
+        assertEquals(400, failure.diagnostics().statusCode());
+        assertEquals(StatusCodeDomain.HTTP, failure.diagnostics().statusCodeDomain());
+        assertNull(failure.diagnostics().consumption());
+        verify(sdk).updateItem(any(UpdateItemRequest.class));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, true", "2.5, true", "-1, false", "NaN, false", "Infinity, false", "-Infinity, false"})
+    void pointResponsesDistinguishUnavailableCapacityFromValidAmounts(double amount, boolean validAmount) throws Exception {
+        var sdk = mock(DynamoDbClient.class);
+        var streams = mock(DynamoDbStreamsClient.class);
+        var builder = mock(DynamoDbClientBuilder.class, RETURNS_SELF);
+        var streamBuilder = mock(DynamoDbStreamsClientBuilder.class, RETURNS_SELF);
+        when(builder.build()).thenReturn(sdk);
+        when(streamBuilder.build()).thenReturn(streams);
+        var capacity = ConsumedCapacity.builder().capacityUnits(amount).build();
+        var metadata = software.amazon.awssdk.awscore.DefaultAwsResponseMetadata.create(Map.of("AWS_REQUEST_ID", "request"));
+        var http = software.amazon.awssdk.http.SdkHttpResponse.builder().statusCode(200).build();
+        var put = PutItemResponse.builder().consumedCapacity(capacity);
+        put.responseMetadata(metadata);
+        put.sdkHttpResponse(http);
+        var update = UpdateItemResponse.builder().consumedCapacity(capacity);
+        update.responseMetadata(metadata);
+        update.sdkHttpResponse(http);
+        var get = GetItemResponse.builder().consumedCapacity(capacity);
+        get.responseMetadata(metadata);
+        get.sdkHttpResponse(http);
+        var absentItem = get.build();
+        var delete = DeleteItemResponse.builder();
+        delete.sdkHttpResponse(http);
+        when(sdk.putItem(any(PutItemRequest.class))).thenReturn(put.build());
+        when(sdk.updateItem(any(UpdateItemRequest.class))).thenReturn(update.build());
+        when(sdk.getItem(any(GetItemRequest.class)))
+                .thenReturn(get.item(Map.of("value", AttributeValue.fromN("1"))).build())
+                .thenReturn(get.item(Map.of()).build())
+                .thenReturn(absentItem);
+        when(sdk.deleteItem(any(DeleteItemRequest.class))).thenReturn(delete.build());
+        try (MockedStatic<DynamoDbClient> clients = mockStatic(DynamoDbClient.class);
+             MockedStatic<DynamoDbStreamsClient> streamClients = mockStatic(DynamoDbStreamsClient.class)) {
+            clients.when(DynamoDbClient::builder).thenReturn(builder);
+            streamClients.when(DynamoDbStreamsClient::builder).thenReturn(streamBuilder);
+            try (MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
+                    .provider(ProviderId.DYNAMO).connection(Map.of("region", "us-east-1")).build())) {
+                for (var result : List.of(client.create(ADDRESS, KEYS.get(0), Map.of()),
+                        client.update(ADDRESS, KEYS.get(0), Map.of("value", 1)), client.upsert(ADDRESS, KEYS.get(0), Map.of()))) {
+                    var diag = result.diagnostics();
+                    assertEquals(200, diag.statusCode());
+                    assertEquals(StatusCodeDomain.HTTP, diag.statusCodeDomain());
+                    assertEquals("request", diag.requestId());
+                    assertEquals(OperationOutcome.SUCCESS, diag.outcome());
+                    assertConsumption(diag, amount, validAmount);
+                }
+                var read = client.read(ADDRESS, KEYS.get(0));
+                assertEquals(Map.of("value", 1), read.result().document());
+                assertEquals(OperationOutcome.SUCCESS, read.diagnostics().outcome());
+                assertConsumption(read.diagnostics(), amount, validAmount);
+                var missing = client.read(ADDRESS, KEYS.get(0));
+                assertNull(missing.result());
+                assertEquals(OperationOutcome.NOT_FOUND, missing.diagnostics().outcome());
+                assertConsumption(missing.diagnostics(), amount, validAmount);
+                var absent = client.read(ADDRESS, KEYS.get(0));
+                assertNull(absent.result());
+                assertEquals(OperationOutcome.NOT_FOUND, absent.diagnostics().outcome());
+                assertConsumption(absent.diagnostics(), amount, validAmount);
+                var deleted = client.delete(ADDRESS, KEYS.get(0));
+                assertEquals(OperationOutcome.SUCCESS, deleted.diagnostics().outcome());
+                assertNull(deleted.diagnostics().consumption());
+                assertNull(deleted.diagnostics().requestId());
+                verify(sdk, times(2)).putItem(any(PutItemRequest.class));
+                verify(sdk).updateItem(any(UpdateItemRequest.class));
+                verify(sdk, times(3)).getItem(any(GetItemRequest.class));
+                verify(sdk).deleteItem(any(DeleteItemRequest.class));
+                verifyNoMoreInteractions(sdk);
+            }
+        }
+    }
+
+    private static void assertConsumption(OperationDiagnostics diagnostics, double amount, boolean validAmount) {
+        if (validAmount) {
+            assertNotNull(diagnostics.consumption());
+            assertEquals(amount, diagnostics.consumption().amount());
+            assertEquals(ResourceConsumption.Unit.DYNAMODB_CAPACITY_UNIT, diagnostics.consumption().unit());
+            assertEquals(ResourceConsumption.Coverage.UNKNOWN, diagnostics.consumption().coverage());
+        } else {
+            assertNull(diagnostics.consumption());
+        }
+    }
+
+    @Test
+    void invalidCapacityEmitsWarning() {
+        Logger logger = (Logger) LoggerFactory.getLogger(DynamoDiagnosticsMapper.class);
+        Level originalLevel = logger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.WARN);
+        try {
+            for (double invalid : new double[]{-1, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+                appender.list.clear();
+                var capacity = ConsumedCapacity.builder().capacityUnits(invalid).build();
+                assertNull(DynamoDiagnosticsMapper.from(PutItemResponse.builder().build(),
+                        OperationNames.CREATE, capacity).consumption());
+                assertEquals(1, appender.list.size());
+                assertEquals(Level.WARN, appender.list.get(0).getLevel());
+                assertTrue(appender.list.get(0).getFormattedMessage().contains("invalid consumed capacity op=create"));
+            }
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+            logger.setLevel(originalLevel);
+        }
+    }
 
     private static List<Map<String, Object>> fixtures() {
         var numbers = List.<Number>of(Integer.MIN_VALUE, Integer.MAX_VALUE,
@@ -159,6 +294,7 @@ class DynamoNativeWriteMappingTest {
                     verify(sdk).updateItem(captor.capture());
                     verifyNoMoreInteractions(sdk);
                     var request = captor.getValue();
+                    assertEquals(ReturnConsumedCapacity.TOTAL, request.returnConsumedCapacity());
                     assertEquals("SET #f0 = :v0, #f1 = :v1, #f2 = :v2, #f3 = :v3",
                             request.updateExpression());
                     assertEquals("attribute_exists(#pk)", request.conditionExpression());
@@ -187,6 +323,9 @@ class DynamoNativeWriteMappingTest {
                             failure.error().category());
                     assertEquals(nativeError.statusCode() == 503, failure.error().retryable());
                     assertEquals("update", failure.error().operation());
+                    assertEquals(nativeError.statusCode(), failure.diagnostics().statusCode());
+                    assertEquals(StatusCodeDomain.HTTP, failure.diagnostics().statusCodeDomain());
+                    assertEquals(OperationOutcome.FAILURE, failure.diagnostics().outcome());
                     assertSame(nativeError, failure.getCause());
                     verify(sdk).updateItem(any(UpdateItemRequest.class));
                     verifyNoMoreInteractions(sdk);

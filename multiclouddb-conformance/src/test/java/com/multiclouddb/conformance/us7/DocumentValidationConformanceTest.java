@@ -35,6 +35,12 @@ class DocumentValidationConformanceTest {
         for (ProviderId provider : List.of(ProviderId.COSMOS, ProviderId.DYNAMO, ProviderId.SPANNER)) {
             var boundary = mock(MulticloudDbProviderClient.class);
             when(boundary.capabilities()).thenReturn(new CapabilitySet(List.of(Capability.PARTIAL_UPDATE_CAP)));
+            when(boundary.create(any(), any(), anyMap(), any())).thenReturn(
+                    new OperationResponse<>(null, OperationDiagnostics.builder(provider, "create").build()));
+            when(boundary.update(any(), any(), anyMap(), any())).thenReturn(
+                    new OperationResponse<>(null, OperationDiagnostics.builder(provider, "update").build()));
+            when(boundary.upsert(any(), any(), anyMap(), any())).thenReturn(
+                    new OperationResponse<>(null, OperationDiagnostics.builder(provider, "upsert").build()));
             try (var client = new DefaultMulticloudDbClient(boundary,
                     MulticloudDbClientConfig.builder().provider(provider).build())) {
                 for (String operation : List.of("create", "update", "upsert")) {
@@ -71,8 +77,9 @@ class DocumentValidationConformanceTest {
                     MulticloudDbClientConfig.builder().provider(provider).build())) {
                 Map<String, Object> legacy = Map.of("n", 9_007_199_254_740_992L);
                 var result = new DocumentResult(legacy, null);
-                when(boundary.read(eq(ADDRESS), eq(KEY), any())).thenReturn(result);
-                assertEquals(legacy, client.read(ADDRESS, KEY).document());
+                when(boundary.read(eq(ADDRESS), eq(KEY), any())).thenReturn(
+                        new OperationResponse<>(result, OperationDiagnostics.builder(provider, "read").build()));
+                assertEquals(legacy, client.read(ADDRESS, KEY).result().document());
                 var request = QueryRequest.builder().partitionKey(KEY.partitionKey())
                         .expression("n = :n").parameters(Map.of(":n", java.math.BigDecimal.ONE)).build();
                 when(boundary.query(eq(ADDRESS), same(request), same(OPTIONS)))
@@ -93,6 +100,12 @@ class DocumentValidationConformanceTest {
         for (ProviderId provider : List.of(ProviderId.COSMOS, ProviderId.DYNAMO, ProviderId.SPANNER)) {
             var boundary = mock(MulticloudDbProviderClient.class);
             when(boundary.capabilities()).thenReturn(new CapabilitySet(List.of(Capability.PARTIAL_UPDATE_CAP)));
+            when(boundary.create(any(), any(), anyMap(), any())).thenReturn(
+                    new OperationResponse<>(null, OperationDiagnostics.builder(provider, "create").build()));
+            when(boundary.update(any(), any(), anyMap(), any())).thenReturn(
+                    new OperationResponse<>(null, OperationDiagnostics.builder(provider, "update").build()));
+            when(boundary.upsert(any(), any(), anyMap(), any())).thenReturn(
+                    new OperationResponse<>(null, OperationDiagnostics.builder(provider, "upsert").build()));
             try (var client = new DefaultMulticloudDbClient(boundary,
                     MulticloudDbClientConfig.builder().provider(provider).build())) {
                 for (String operation : List.of("create", "update", "upsert")) {

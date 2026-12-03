@@ -8,10 +8,14 @@ import com.multiclouddb.api.DocumentResult;
 import com.multiclouddb.api.MulticloudDbClient;
 import com.multiclouddb.api.MulticloudDbClientFactory;
 import com.multiclouddb.api.MulticloudDbKey;
+import com.multiclouddb.api.OperationDiagnostics;
+import com.multiclouddb.api.OperationOutcome;
+import com.multiclouddb.api.OperationResponse;
 import com.multiclouddb.api.QueryPage;
 import com.multiclouddb.api.QueryRequest;
 import com.multiclouddb.api.ResourceAddress;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -74,8 +78,8 @@ public class Main {
 
         // ── Schema provisioning ───────────────────────────────────────
         System.out.println("── Schema provisioning ────────────────────────────────────────");
-        client.ensureDatabase(address.database());
-        client.ensureContainer(address);
+        checkResponse(client.ensureDatabase(address.database()), "ensureDatabase", OperationOutcome.SUCCESS);
+        checkResponse(client.ensureContainer(address), "ensureContainer", OperationOutcome.SUCCESS);
         System.out.println("  Database and collection are ready.");
         System.out.println();
 
@@ -109,35 +113,7 @@ public class Main {
         }
         System.out.println();
 
-        if (client.capabilities().isSupported(Capability.PARTIAL_UPDATE)) {
-            LOG.info("Partial update prod-005: mark in-stock and change price");
-            client.update(address, MulticloudDbKey.of("prod-005", "prod-005"),
-                    Map.of("price", 54.99, "inStock", true));
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (true) {
-                DocumentResult updateResult = read("prod-005");
-                if (updateResult != null
-                        && "USB-C Hub".equals(updateResult.document().get("name"))
-                        && "electronics".equals(updateResult.document().get("category"))
-                        && Boolean.TRUE.equals(updateResult.document().get("inStock"))
-                        && updateResult.document().get("price") instanceof Number price
-                        && Double.compare(price.doubleValue(), 54.99) == 0) {
-                    break;
-                }
-                if (System.nanoTime() - deadline >= 0) {
-                    throw new AssertionError("Partial update must change supplied fields and preserve omitted fields; "
-                            + "last read: " + updateResult);
-                }
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("Interrupted while waiting for partial update visibility", interrupted);
-                }
-            }
-        } else {
-            LOG.info("Skipping partial update: provider does not support {}", Capability.PARTIAL_UPDATE);
-        }
+        updateProductAndAwaitVisibility(Duration.ofSeconds(5));
 
         // ── LIST (full scan, paged) ───────────────────────────────────
         System.out.println("── LIST (pageSize=3) ──────────────────────────────────────────");
@@ -167,6 +143,7 @@ public class Main {
         // ── DELETE ────────────────────────────────────────────────────
         System.out.println("── DELETE (prod-003) ──────────────────────────────────────────");
         delete("prod-003");
+        awaitDeletion("prod-003", Duration.ofSeconds(10));
         System.out.println();
 
         // ── LIST (confirm deletion, expect 4 items) ───────────────────
@@ -202,7 +179,7 @@ public class Main {
                 "price", price, "inStock", inStock);
 
         System.out.printf("  client.upsert(address, key(%s), doc)%n", id);
-        client.upsert(address, key, doc);
+        checkResponse(client.upsert(address, key, doc), "upsert", OperationOutcome.SUCCESS);
         System.out.printf("    → upserted: %s | %s | $%.2f | inStock=%b%n",
                 id, name, price, inStock);
     }
@@ -211,7 +188,13 @@ public class Main {
         MulticloudDbKey key = MulticloudDbKey.of(id, id);
 
         System.out.printf("  client.read(address, key(%s))%n", id);
-        DocumentResult result = client.read(address, key);
+        var response = client.read(address, key);
+        if (response == null) {
+            throw new AssertionError("read must return a response even when the document is absent");
+        }
+        DocumentResult result = response.result();
+        checkDiagnostics(response.diagnostics(), "read",
+                result == null ? OperationOutcome.NOT_FOUND : OperationOutcome.SUCCESS);
         if (result != null) {
             Map<String, Object> document = result.document();
             System.out.printf("    → name=%s, price=%s%n",
@@ -226,8 +209,62 @@ public class Main {
         MulticloudDbKey key = MulticloudDbKey.of(id, id);
 
         System.out.printf("  client.delete(address, key(%s))%n", id);
-        client.delete(address, key);
+        checkResponse(client.delete(address, key), "delete", OperationOutcome.SUCCESS);
         System.out.println("    → deleted");
+    }
+
+    void updateProductAndAwaitVisibility(Duration timeout) {
+        if (!client.capabilities().isSupported(Capability.PARTIAL_UPDATE)) {
+            LOG.info("Skipping partial update: provider does not support {}", Capability.PARTIAL_UPDATE);
+            return;
+        }
+        LOG.info("Partial update prod-005: mark in-stock and change price");
+        checkResponse(client.update(address, MulticloudDbKey.of("prod-005", "prod-005"),
+                Map.of("price", 54.99, "inStock", true)), "update", OperationOutcome.SUCCESS);
+        long deadline = System.nanoTime() + timeout.toNanos();
+        DocumentResult result;
+        do {
+            result = read("prod-005");
+            if (result != null
+                    && "USB-C Hub".equals(result.document().get("name"))
+                    && "electronics".equals(result.document().get("category"))
+                    && Boolean.TRUE.equals(result.document().get("inStock"))
+                    && result.document().get("price") instanceof Number price
+                    && Double.compare(price.doubleValue(), 54.99) == 0) {
+                return;
+            }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) break;
+            try {
+                TimeUnit.NANOSECONDS.sleep(Math.min(TimeUnit.MILLISECONDS.toNanos(100), remaining));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for partial update visibility", interrupted);
+            }
+        } while (deadline - System.nanoTime() > 0);
+        throw new AssertionError("Partial update must change supplied fields and preserve omitted fields; "
+                + "last read: " + result);
+    }
+
+    void awaitDeletion(String id, Duration timeout) {
+        long start = System.nanoTime();
+        long timeoutNanos = timeout.toNanos();
+        do {
+            if (read(id) == null) {
+                return;
+            }
+            long remaining = timeoutNanos - (System.nanoTime() - start);
+            if (remaining <= 0) {
+                break;
+            }
+            try {
+                TimeUnit.NANOSECONDS.sleep(Math.min(TimeUnit.MILLISECONDS.toNanos(100), remaining));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("Interrupted while waiting for deletion of " + id, e);
+            }
+        } while (System.nanoTime() - start < timeoutNanos);
+        throw new AssertionError("Deleted " + id + " remained visible after " + timeout);
     }
 
     /** Executes a query (looping through all pages) and returns total items found. */
@@ -246,6 +283,10 @@ public class Main {
 
         while (true) {
             QueryPage page = client.query(address, currentRequest);
+            checkDiagnostics(page.diagnostics(), "query", OperationOutcome.SUCCESS);
+            if (page.diagnostics().itemCount() != page.items().size()) {
+                throw new AssertionError("query diagnostics must describe this page's item count");
+            }
             totalItems += page.items().size();
 
             System.out.printf("    → page %d: %d item(s) returned%s%n",
@@ -268,5 +309,29 @@ public class Main {
 
         System.out.printf("    → total: %d item(s) across %d page(s)%n", totalItems, pageNumber);
         return totalItems;
+    }
+
+    private void checkResponse(OperationResponse<Void> response, String operation, OperationOutcome outcome) {
+        if (response == null || response.result() != null) {
+            throw new AssertionError(operation + " must return a non-null response with no body");
+        }
+        checkDiagnostics(response.diagnostics(), operation, outcome);
+    }
+
+    private void checkDiagnostics(OperationDiagnostics diagnostics, String operation, OperationOutcome outcome) {
+        if (diagnostics == null || !client.providerId().equals(diagnostics.provider())
+                || !operation.equals(diagnostics.operation()) || diagnostics.outcome() != outcome
+                || diagnostics.startTime() == null || diagnostics.endTime() == null
+                || diagnostics.duration() == null || diagnostics.duration().isNegative()) {
+            throw new AssertionError(operation + " must provide completed common diagnostics");
+        }
+        if (diagnostics.statusCode() != null && diagnostics.statusCodeDomain() == null) {
+            throw new AssertionError("Native status requires a status domain");
+        }
+        var consumption = diagnostics.consumption();
+        if (consumption != null && (!Double.isFinite(consumption.amount()) || consumption.amount() < 0
+                || consumption.unit() == null || consumption.coverage() == null)) {
+            throw new AssertionError("Observed consumption requires a valid amount, unit and coverage");
+        }
     }
 }
