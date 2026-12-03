@@ -366,7 +366,7 @@ if [ "${LIVE_COSMOS_TARGET_GOAL:-}" = "$goal" ]; then
 fi
 
 case "$goal" in
-  help:active-profiles|help:effective-pom|verify)
+  help:active-profiles|help:effective-pom|test)
     exec "$LIVE_COSMOS_REAL_MAVEN" "$goal" "$@" --no-transfer-progress
     ;;
   process-test-classes)
@@ -512,15 +512,15 @@ $output
   $calls = Get-Content -LiteralPath $callLog -Raw
   Assert-Contains $calls 'BEGIN process-test-classes' `
     "Provider metadata case '$Name' did not reach classpath preparation."
-  Assert-True (-not $calls.Contains('BEGIN verify')) `
+  Assert-True (-not $calls.Contains('BEGIN test')) `
     "Provider metadata case '$Name' reached live test execution."
-  Write-Host "PASS provider metadata $Name rejected before verify."
+  Write-Host "PASS provider metadata $Name rejected before test execution."
 }
 
 function Invoke-StreamingFailureCase {
   param(
     [Parameter(Mandatory)]
-    [ValidateSet('profiles', 'effective-pom', 'compile', 'verify')]
+    [ValidateSet('profiles', 'effective-pom', 'compile', 'test')]
     [string]$Phase,
 
     [Parameter(Mandatory)]
@@ -555,13 +555,13 @@ function Invoke-StreamingFailureCase {
     profiles = 'help:active-profiles'
     'effective-pom' = 'help:effective-pom'
     compile = 'process-test-classes'
-    verify = 'verify'
+    test = 'test'
   }
   $errorByPhase = @{
     profiles = 'Maven could not activate the live-cosmos profile'
     'effective-pom' = 'Maven could not produce the activated live-cosmos effective POM'
     compile = 'classpath preparation failed with Maven exit code'
-    verify = 'Live Cosmos DB tests failed with Maven exit code'
+    test = 'Live Cosmos DB tests failed with Maven exit code'
   }
   $environment =
     [Collections.Generic.Dictionary[string, string]]::new(
@@ -581,7 +581,7 @@ function Invoke-StreamingFailureCase {
     $environment['LIVE_COSMOS_SUPPRESS_STREAM'] = 'true'
   }
 
-  if ($Phase -in @('compile', 'verify')) {
+  if ($Phase -in @('compile', 'test')) {
     $preflightEnvironment =
       [Collections.Generic.Dictionary[string, string]]::new(
         $environment, [StringComparer]::Ordinal)
@@ -664,7 +664,7 @@ function Invoke-StreamingFailureCase {
     Assert-True ($process.ExitCode -ne 0) "$caseName unexpectedly succeeded."
     Assert-Contains $output $errorByPhase[$Phase] `
       "$caseName did not fail with its phase-specific error."
-    if ($Mode -eq 'exit' -and $Phase -in @('compile', 'verify')) {
+    if ($Mode -eq 'exit' -and $Phase -in @('compile', 'test')) {
       Assert-Contains $output 'exit code 37' `
         "$caseName did not preserve the native Maven exit code."
     }
@@ -929,15 +929,113 @@ wait "$child"
   $realEnvironment = New-TestEnvironment
   $realEnvironment['COSMOS_ENDPOINT'] =
     'https://fixture.documents.azure.com:443/'
-  $realOutput = Invoke-LiveScript -ScriptPath $preflightPath `
+  $realEnvironment['AZURE_TOKEN_CREDENTIALS'] = ''
+  $realEnvironment['AZURE_CONFIG_DIR'] = Join-Path $realRepositoryTemp 'empty-azure-config'
+  Invoke-LiveScript -ScriptPath $preflightPath `
     -SourceDirectory $RepositoryRoot -TempDirectory $realRepositoryTemp `
-    -Environment $realEnvironment -ExpectedExitCode 1
-  Assert-Contains $realOutput `
-    'The live-cosmos profile must be declared exactly once' `
-    'The current repository did not reject the missing module-local profile.'
-  Assert-True (-not (Test-Path -LiteralPath (
-        Join-Path $realRepositoryTemp 'live-cosmos-maven-arguments.json'))) `
-    'Missing-profile preflight produced an authentication manifest.'
+    -Environment $realEnvironment | Out-Null
+  $realManifest = Join-Path $realRepositoryTemp 'live-cosmos-maven-arguments.json'
+  Assert-True (Test-Path -LiteralPath $realManifest -PathType Leaf) `
+    'The real live profile and sentinel did not pass no-auth preflight.'
+  [xml]$liveModel = Get-Content -LiteralPath (
+    Join-Path $realRepositoryTemp 'live-cosmos-effective-pom.xml') -Raw
+  $liveSurefire = $liveModel.SelectSingleNode(
+    "//*[local-name()='project'][*[local-name()='artifactId']='multiclouddb-conformance']" +
+    "/*[local-name()='build']/*[local-name()='plugins']/*[local-name()='plugin']" +
+    "[*[local-name()='artifactId']='maven-surefire-plugin']/*[local-name()='configuration']")
+  Assert-True ($null -ne $liveSurefire) 'Missing live Surefire configuration.'
+  $liveIncludes = @($liveSurefire.SelectNodes(
+    "./*[local-name()='includes']/*[local-name()='include']"))
+  Assert-True ($liveIncludes.Count -eq 1 -and
+    $liveIncludes[0].InnerText -ceq '**/LiveCosmosEntraAuthenticationTest.java') `
+    'The live profile must select only the real sentinel.'
+  Assert-True ($null -eq $liveSurefire.SelectSingleNode(
+    "./*[local-name()='excludes']")) `
+    'The live profile retained default test exclusions.'
+  Write-Host 'PASS real profile/source preflight without Azure authentication.'
+
+  $realMaven = Resolve-FirstApplicationPath 'mvn'
+  $realArguments = [string[]](Get-Content -LiteralPath $realManifest -Raw | ConvertFrom-Json)
+  Invoke-CheckedProcess -FilePath $realMaven -ArgumentList (
+    @('process-test-classes', 'org.apache.maven.plugins:maven-dependency-plugin:3.7.0:build-classpath') +
+    $realArguments + '--no-transfer-progress') `
+    -WorkingDirectory $RepositoryRoot -Environment $realEnvironment | Out-Null
+
+  # Withholding the credential selector makes the sentinel stop before client construction.
+  $probeSuffix = "classpath-probe-$([Guid]::NewGuid().ToString('N'))"
+  $realTarget = Join-Path $RepositoryRoot 'multiclouddb-conformance/target'
+  $probeReportBase = Join-Path $realTarget `
+    "surefire-reports/com.multiclouddb.conformance.LiveCosmosEntraAuthenticationTest-$probeSuffix"
+  $probeXml = Join-Path (Split-Path -Parent $probeReportBase) `
+    "TEST-$(Split-Path -Leaf $probeReportBase).xml"
+  try {
+    $classpathProbe = Invoke-CheckedProcess -FilePath $realMaven -ArgumentList (
+      @('test') + $realArguments + @("-Dsurefire.reportNameSuffix=$probeSuffix", '--no-transfer-progress')) `
+      -WorkingDirectory $RepositoryRoot -Environment $realEnvironment -ExpectedExitCode 1
+    Assert-Contains $classpathProbe "requires the pipeline's Azure CLI credential" `
+      'The real sentinel did not terminate at the pre-client credential guard.'
+    [xml]$probeReport = Get-Content -LiteralPath $probeXml -Raw
+    $launchedClasspath = $probeReport.SelectSingleNode(
+      "/testsuite/properties/property[@name='surefire.test.class.path']")
+    Assert-True ($null -ne $launchedClasspath) 'Surefire did not report its test classpath.'
+    $classpathSeparator = [regex]::Escape([IO.Path]::PathSeparator)
+    $conformanceOutputs = @((Join-Path $realTarget 'test-classes'), (Join-Path $realTarget 'classes'))
+    $launchedDependencies = @($launchedClasspath.GetAttribute('value') -split $classpathSeparator |
+      Where-Object { $_ -and $_ -cnotin $conformanceOutputs })
+    $auditedDependencies = @((Get-Content -LiteralPath (
+      Join-Path $realRepositoryTemp 'live-cosmos-test-classpath.txt') -Raw).Trim() -split $classpathSeparator)
+    foreach ($module in @('multiclouddb-api', 'multiclouddb-provider-cosmos',
+        'multiclouddb-provider-dynamo', 'multiclouddb-provider-spanner')) {
+      $classes = Join-Path $RepositoryRoot "$module/target/classes"
+      Assert-True ($classes -cin $auditedDependencies) `
+        "Maven's prepared classpath is missing reactor output for $module."
+    }
+    Assert-True (Test-ExactStringArray -Actual $launchedDependencies -Expected $auditedDependencies) `
+      'Surefire dependency paths or order differ from the audited reactor classpath.'
+    Write-Host 'PASS real Surefire uses the audited dependency paths in order.'
+  } finally {
+    foreach ($report in @($probeXml, "$probeReportBase.txt")) {
+      if (Test-Path -LiteralPath $report -PathType Leaf) {
+        Remove-Item -LiteralPath $report -Force
+      }
+    }
+  }
+
+  foreach ($profile in @('default', 'unit', 'emulator-cosmos', 'emulator-dynamo', 'emulator-spanner')) {
+    $modelPath = Join-Path $realRepositoryTemp "$profile-effective-pom.xml"
+    $modelArguments = @('help:effective-pom', '-pl', 'multiclouddb-conformance',
+      "-Doutput=$modelPath", '--no-transfer-progress')
+    if ($profile -ne 'default') {
+      $modelArguments += "-P$profile"
+    }
+    Invoke-CheckedProcess -FilePath $realMaven -ArgumentList $modelArguments `
+      -WorkingDirectory $RepositoryRoot -Environment $realEnvironment | Out-Null
+    [xml]$model = Get-Content -LiteralPath $modelPath -Raw
+    Assert-True ($null -ne $model.SelectSingleNode(
+      "//*[local-name()='build']/*[local-name()='plugins']/*[local-name()='plugin']" +
+      "[*[local-name()='artifactId']='maven-surefire-plugin']/*[local-name()='configuration']" +
+      "/*[local-name()='excludes']/*[local-name()='exclude']" +
+      "[text()='**/LiveCosmosEntraAuthenticationTest.java']")) `
+      "The $profile build no longer excludes the live sentinel."
+    Assert-True ($null -ne $model.SelectSingleNode(
+      "//*[local-name()='build']/*[local-name()='plugins']/*[local-name()='plugin']" +
+      "[*[local-name()='artifactId']='maven-surefire-plugin']/*[local-name()='configuration']" +
+      "/*[local-name()='excludes']/*[local-name()='exclude'][text()='**/*$*']")) `
+      "The $profile build lost Surefire's default nested-class exclusion."
+    Write-Host "PASS $profile build excludes the live sentinel."
+  }
+  foreach ($endpointCase in @(
+      @{ Name = 'missing'; Arguments = @(); Expected = 'Pass the approved live account URI' },
+      @{ Name = 'emulator'; Arguments = @('-Dcosmos.endpoint=https://127.0.0.1:8081');
+        Expected = 'must be an HTTPS live Cosmos account URI' })) {
+    $endpointOutput = Invoke-CheckedProcess -FilePath $realMaven `
+      -ArgumentList (@('validate', '-Plive-cosmos', '-pl', 'multiclouddb-conformance',
+        '--no-transfer-progress') + $endpointCase.Arguments) `
+      -WorkingDirectory $RepositoryRoot -Environment $realEnvironment -ExpectedExitCode 1
+    Assert-Contains $endpointOutput $endpointCase.Expected `
+      "Live profile accepted a $($endpointCase.Name) endpoint."
+    Write-Host "PASS live profile rejects $($endpointCase.Name) endpoint during validate."
+  }
 
   Assert-ProviderOutputs
   $commandTopology = Join-Path $script:TestRoot 'command topology'
@@ -1011,6 +1109,32 @@ wait "$child"
   Assert-True (-not (Test-Path -LiteralPath $fixtureReportDirectory)) `
     'Cleanup entry point retained the stale report directory.'
 
+  $fixturePom = Join-Path $fixtureRoot 'multiclouddb-conformance/pom.xml'
+  $savedFixturePom = [IO.File]::ReadAllBytes($fixturePom)
+  try {
+    [xml]$missingProfilePom = Get-Content -LiteralPath $fixturePom -Raw
+    $profileNode = $missingProfilePom.SelectSingleNode(
+      "/*[local-name()='project']/*[local-name()='profiles']")
+    [void]$profileNode.ParentNode.RemoveChild($profileNode)
+    $missingProfilePom.Save($fixturePom)
+    [IO.File]::WriteAllText($environment['LIVE_COSMOS_MAVEN_CALL_LOG'], '')
+    $missingProfileOutput = Invoke-LiveScript -ScriptPath $fixturePreflight `
+      -SourceDirectory $fixtureRoot -TempDirectory $fixtureTemp `
+      -Environment $environment -ExpectedExitCode 1
+    Assert-Contains $missingProfileOutput `
+      'The live-cosmos profile must be declared exactly once' `
+      'A missing module-local profile was not rejected.'
+    Assert-True (-not (Test-Path -LiteralPath (
+      Join-Path $fixtureTemp 'live-cosmos-maven-arguments.json'))) `
+      'Missing-profile preflight produced an authentication manifest.'
+    Assert-True ([string]::IsNullOrWhiteSpace((
+      Get-Content -LiteralPath $environment['LIVE_COSMOS_MAVEN_CALL_LOG'] -Raw))) `
+      'Missing-profile preflight reached Maven.'
+    Write-Host 'PASS missing module-local profile rejected before Maven.'
+  } finally {
+    [IO.File]::WriteAllBytes($fixturePom, $savedFixturePom)
+  }
+
   $sentinelSource = Join-Path $fixtureRoot `
     'multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/LiveCosmosEntraAuthenticationTest.java'
   $sentinelBaseline = Get-Content -LiteralPath $sentinelSource -Raw
@@ -1024,6 +1148,23 @@ wait "$child"
         Expected = 'assertNotNull(response.result())'
         Source = $sentinelBaseline.Replace(
           'assertNotNull(result.result());', 'assertNotNull(result);')
+      },
+      @{
+        Name = 'truncated-key'
+        Expected = 'a full random UUID'
+        Source = $sentinelBaseline.Replace(
+          'java.util.UUID.randomUUID()', 'java.util.UUID.randomUUID().toString().substring(0, 8)')
+      },
+      @{
+        Name = 'cleanup-wrong-key'
+        Expected = 'a cleanup resource that deletes the same client/address/key'
+        Source = $sentinelBaseline.Replace('client.delete(address, key)', 'client.delete(address, null)')
+      },
+      @{
+        Name = 'extra-lambda'
+        Expected = 'exactly one lambda for the direct cleanup call'
+        Source = $sentinelBaseline.Replace(
+          $configDeclaration, "    Runnable extra = () -> {};`n$configDeclaration")
       },
       @{
         Name = 'cosmos-then-dynamo'
@@ -1511,7 +1652,7 @@ $tamperedOutput
     }
   }
   Assert-True (($calls | ForEach-Object Goal) -join ',' -ceq
-      'help:active-profiles,help:effective-pom,process-test-classes,verify') `
+      'help:active-profiles,help:effective-pom,process-test-classes,test') `
     'Maven invocation order changed.'
   $sharedArguments = $calls[0].Arguments
   Assert-True ($sharedArguments.Count -eq 12) `
@@ -1530,7 +1671,7 @@ $tamperedOutput
   Assert-True (
     [string]::Join([char]0, $calls[3].Arguments) -ceq
       [string]::Join([char]0, $sharedArguments)) `
-    'Verify arguments differ from the validated manifest.'
+    'Test arguments differ from the validated manifest.'
 
   $savedManifest = [IO.File]::ReadAllBytes($argumentManifest)
   Remove-Item -LiteralPath $argumentManifest -Force
@@ -1760,7 +1901,7 @@ $tamperedOutput
   }
 
   foreach ($mode in @('delay', 'exit')) {
-    foreach ($phase in @('profiles', 'effective-pom', 'compile', 'verify')) {
+    foreach ($phase in @('profiles', 'effective-pom', 'compile', 'test')) {
       Invoke-StreamingFailureCase -Phase $phase -Mode $mode `
         -FixtureRoot $fixtureRoot -FixtureTemp $fixtureTemp `
         -PreflightScript $fixturePreflight -RunnerScript $fixtureRunner `
@@ -1823,6 +1964,82 @@ $tamperedOutput
   Assert-True (-not $profileFallbackOutput.Contains(
       'FILTERED_FIXTURE_VALUE')) `
     'Profile fallback leaked filtered option output.'
+
+  # Rewrite rather than copy timestamps so Maven recompiles the fixture sentinel.
+  [IO.File]::WriteAllBytes($sentinelSource, [IO.File]::ReadAllBytes((Join-Path $RepositoryRoot `
+    'multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/LiveCosmosEntraAuthenticationTest.java')))
+  Invoke-LiveScript -ScriptPath $fixturePreflight `
+    -SourceDirectory $fixtureRoot -TempDirectory $fixtureTemp `
+    -Environment $environment | Out-Null
+  Invoke-LiveScript -ScriptPath $fixtureRunner `
+    -SourceDirectory $fixtureRoot -TempDirectory $fixtureTemp `
+    -Environment $environment | Out-Null
+  Invoke-SourceScript -ScriptPath $fixtureResult `
+    -SourceDirectory $fixtureRoot -Environment $environment | Out-Null
+  Write-Host 'PASS real sentinel source with in-memory create/read/delete.'
+
+  foreach ($failureCase in @(
+      @{ Name = 'read-failure'; Property = 'fixture.read.fail'; Expected = 'synthetic read failure' },
+      @{ Name = 'read-and-delete-failure'; Property = @('fixture.read.fail', 'fixture.delete.fail');
+        Expected = 'synthetic read failure'; Suppressed = 'synthetic delete failure' },
+      @{ Name = 'missing-payload'; Property = 'fixture.read.missing'; Expected = 'expected: not <null>' },
+      @{ Name = 'wrong-document'; Property = 'fixture.read.mismatch'; Expected = "The read must return this run's document" },
+      @{ Name = 'delete-failure'; Property = 'fixture.delete.fail'; Expected = 'synthetic delete failure' },
+      @{ Name = 'close-failure'; Property = 'fixture.close.fail'; Expected = 'synthetic close failure' })) {
+    $failureEnvironment = [Collections.Generic.Dictionary[string, string]]::new(
+      $environment, [StringComparer]::Ordinal)
+    $markerDirectory = "target/$($failureCase.Name)-markers"
+    $failureArguments = @($failureCase.Property | ForEach-Object { "-D$_=true" })
+    $failureEnvironment['MAVEN_ARGS'] =
+      ($failureArguments + "-Dfixture.marker.dir=$markerDirectory") -join ' '
+    $failureOutput = Invoke-LiveScript -ScriptPath $fixtureRunner `
+      -SourceDirectory $fixtureRoot -TempDirectory $fixtureTemp `
+      -Environment $failureEnvironment -ExpectedExitCode 1
+    Assert-Contains $failureOutput $failureCase.Expected `
+      "The real sentinel hid $($failureCase.Name)."
+    if ($failureCase.ContainsKey('Suppressed')) {
+      [xml]$failureReport = Get-Content -LiteralPath $fixtureReport -Raw
+      $errorNode = $failureReport.SelectSingleNode('/testsuite/testcase/error')
+      Assert-True ($null -ne $errorNode -and
+        $errorNode.GetAttribute('message') -ceq $failureCase.Expected) `
+        'Surefire did not report the read failure as primary.'
+      Assert-Contains $errorNode.InnerText "Suppressed: java.lang.IllegalStateException: $($failureCase.Suppressed)" `
+        'Surefire did not retain the delete failure as suppressed.'
+    }
+    foreach ($marker in @('delete', 'close')) {
+      Assert-True (Test-Path -LiteralPath (Join-Path $fixtureRoot `
+        "multiclouddb-conformance/$markerDirectory/$marker")) `
+        "The real sentinel did not attempt $marker after $($failureCase.Name)."
+    }
+    Invoke-SourceScript -ScriptPath $fixtureResult `
+      -SourceDirectory $fixtureRoot -Environment $environment -ExpectedExitCode 1 | Out-Null
+    Write-Host "PASS real sentinel $($failureCase.Name) fails and attempts delete/close."
+  }
+
+  foreach ($guardCase in @(
+      @{ Name = 'credential'; Credential = ''; Endpoint = $environment['COSMOS_ENDPOINT'];
+        Arguments = @(); Expected = "requires the pipeline's Azure CLI credential" },
+      @{ Name = 'endpoint'; Credential = 'AzureCliCredential'; Endpoint = 'https://127.0.0.1:8081';
+        Arguments = @(); Expected = 'An HTTPS live Cosmos account endpoint is required' },
+      @{ Name = 'key'; Credential = 'AzureCliCredential'; Endpoint = $environment['COSMOS_ENDPOINT'];
+        Arguments = @('-Dcosmos.key=not-a-real-key'); Expected = 'must not inherit the emulator key' })) {
+    $guardEnvironment = [Collections.Generic.Dictionary[string, string]]::new(
+      $environment, [StringComparer]::Ordinal)
+    $guardEnvironment['AZURE_TOKEN_CREDENTIALS'] = $guardCase.Credential
+    $markerDirectory = "target/$($guardCase.Name)-guard-markers"
+    $guardArguments = @(Get-LiveCosmosMavenArguments `
+      -Endpoint $guardCase.Endpoint -TempDirectory $fixtureTemp)
+    $guardOutput = Invoke-CheckedProcess -FilePath $realMaven `
+      -ArgumentList (@('test') + $guardArguments + $guardCase.Arguments +
+        @("-Dfixture.marker.dir=$markerDirectory", '--no-transfer-progress')) `
+      -WorkingDirectory $fixtureRoot -Environment $guardEnvironment -ExpectedExitCode 1
+    Assert-Contains $guardOutput $guardCase.Expected `
+      "The real sentinel did not reject invalid $($guardCase.Name) configuration."
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $fixtureRoot `
+      "multiclouddb-conformance/$markerDirectory/client"))) `
+      "The real sentinel constructed a client before rejecting $($guardCase.Name)."
+    Write-Host "PASS real sentinel $($guardCase.Name) guard rejects before client creation."
+  }
 
   Write-Host 'Live Cosmos no-auth regression harness passed.'
 } finally {

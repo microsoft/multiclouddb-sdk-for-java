@@ -363,3 +363,23 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Portable expression translation to GoogleSQL
 - Native GoogleSQL passthrough
 - Schema provisioning (DDL-based table creation)
+
+---
+
+## multiclouddb-conformance
+
+### [Unreleased]
+
+**Added:**
+
+- Opt-in `live-cosmos` profile and real Entra authentication smoke test.
+  Default, unit, and emulator builds exclude the sentinel; the live profile
+  replaces emulator settings and requires an explicit live endpoint.
+  The test requires the Azure CLI credential and verifies a UUID-keyed
+  document's create/read round trip against the preprovisioned
+  `multiclouddb-live-ci/sentinel` fixture. Cleanup preserves any earlier
+  create or read failure.
+- No-auth regression coverage for the real profile/source, non-live test
+  exclusions, missing/invalid endpoint validation, and the real sentinel's
+  readback, cleanup, failure propagation, and pre-client guards using an
+  explicitly in-memory fixture.

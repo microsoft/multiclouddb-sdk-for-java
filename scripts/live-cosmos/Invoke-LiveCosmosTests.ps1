@@ -658,13 +658,10 @@ definitions are unsupported.
 Write-Host (
   'Validated production API and provider class origins without loading classes.')
 
-# This exact future sentinel must perform a real Cosmos data-plane
-# operation using DefaultAzureCredential and fail (never skip) if
-# endpoint, Azure CLI auth, RBAC, or fixtures are unavailable.
-# Splat the preflight-authored data array; never evaluate it as script.
-& mvn verify @liveMavenArguments 2>&1 |
+# Stop before package so Surefire uses the audited reactor classes, not shaded JARs.
+& mvn test @liveMavenArguments 2>&1 |
   Write-FilteredMavenOutput
-$verifyExitCode = $LASTEXITCODE
-if ($verifyExitCode -ne 0) {
-  throw "Live Cosmos DB tests failed with Maven exit code $verifyExitCode."
+$testExitCode = $LASTEXITCODE
+if ($testExitCode -ne 0) {
+  throw "Live Cosmos DB tests failed with Maven exit code $testExitCode."
 }

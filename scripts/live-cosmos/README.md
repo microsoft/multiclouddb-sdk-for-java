@@ -7,7 +7,8 @@ These scripts back `azure-pipelines-live-cosmos.yml`.
 - `Invoke-LiveCosmosTests.ps1` runs inside the same `AzureCLI@2` task that
   establishes the Workload Identity Federation session. It compiles and
   validates SDK-owned API, SPI, and provider class origins, then executes the
-  live sentinel.
+  live sentinel with `mvn test`, before Maven replaces the audited reactor
+  classes with packaged artifacts.
 - `Remove-LiveCosmosTestResults.ps1` removes stale sentinel reports before the
   build and fails if cleanup does not complete.
 - `Test-LiveCosmosResults.ps1` requires a passing, non-skipped sentinel result
@@ -18,6 +19,40 @@ These scripts back `azure-pipelines-live-cosmos.yml`.
 The preflight and test entry points require explicit `-SourceDirectory` and
 `-TempDirectory` arguments and fail if the common helper is unavailable. The
 report scripts require `-SourceDirectory`.
+
+## Real live sentinel
+
+The conformance module's `live-cosmos` Maven profile selects
+`LiveCosmosEntraAuthenticationTest#entraAuthenticationPerformsCreateReadDelete`.
+Default, unit, and emulator builds exclude this class. The live profile
+replaces the emulator Surefire configuration entirely: it injects neither an
+emulator endpoint nor a key. Maven validation requires an explicit
+`-Dcosmos.endpoint` HTTPS Cosmos account URI.
+
+The test checks `AZURE_TOKEN_CREDENTIALS=AzureCliCredential`, the live endpoint,
+and absence of the emulator key before constructing the endpoint-only client.
+It uses a full random UUID for the document key and checks that the point-read
+payload belongs to this run. Nested try-with-resources attempts deletion before
+closing the client and preserves the original create or read failure if cleanup
+also fails. Delete and close failures also fail the test on their own. The
+JUnit timeout is 60 seconds; the profile also bounds the fork lifetime to 120
+seconds. Process termination can prevent cleanup, so fixture operators must
+allow for leftover documents.
+
+The fixed, administrator-provisioned fixture contract is database
+`multiclouddb-live-ci`, container `sentinel`, partition key `/partitionKey`.
+The test does not provision infrastructure and must not target an application
+container. The pipeline identity needs Cosmos data-plane metadata and item
+create/read/delete permissions scoped to this fixture, not account keys or
+resource-provisioning rights.
+
+Use the existing preflight and authenticated runner for pipeline execution.
+Selecting the Maven profile alone is not equivalent to their configuration,
+source, class-origin, or report checks. A WIF service connection, protected
+environment, fixed endpoint, and resource-owned access checks remain external
+prerequisites; adding the profile does not make an unconfigured pipeline live.
+
+## No-auth regression harness
 
 The no-live-auth regression harness requires PowerShell 7.4 or later, Java 17,
 Maven 3, and a POSIX environment that provides `/bin/sh` and `chmod` (the
@@ -33,4 +68,10 @@ The fixture pins `maven-compiler-plugin` 3.12.1, matching this repository. Its
 separate fixture API module models the canonical reactor API output so the
 origin checks are exercised without test-output API or SPI shadows. The
 harness uses fake Azure CLI authentication and an in-memory test client. It
-does not contact Azure or Cosmos DB.
+does not contact Azure or Cosmos DB, although Maven may download dependencies.
+It checks the real repository's preflight, Surefire dependency classpath, and
+default/emulator exclusions. It also tests a missing-profile fixture and runs
+the real sentinel source against the in-memory client to exercise payload
+verification, cleanup, failure propagation, and pre-client guards. These
+simulations do not establish live Azure authentication or data-plane RBAC
+correctness.

@@ -83,6 +83,30 @@ and incur rendering overhead; control its access, retention and redaction.
 - **Master key** - when `connection.key` is provided, uses shared-key authentication.
   Suitable for local emulator development only.
 
+### Opt-in live authentication test
+
+The conformance module's `live-cosmos` Maven profile selects a real
+`LiveCosmosEntraAuthenticationTest`, excluded from default, unit, and emulator
+builds. It replaces the emulator test configuration and requires an explicit
+`-Dcosmos.endpoint` live HTTPS account URI. Before client construction, the test
+requires `AZURE_TOKEN_CREDENTIALS=AzureCliCredential` and rejects an inherited
+`cosmos.key`; it supplies only the endpoint to the SDK.
+
+The test creates, reads back, and deletes a UUID-keyed document in the dedicated
+`multiclouddb-live-ci` database and `sentinel` container, with partition key
+`/partitionKey`. These resources and the identity's scoped data-plane permissions
+must already exist. It does not provision resources. Cleanup errors fail the test
+without masking an earlier create or read failure; hard cancellation or timeout
+can still leave a document behind. This Cosmos-specific authentication smoke
+test is not a new portable SDK capability or the full cross-provider conformance
+suite.
+
+The ADO pipeline runs additional preflight and result checks; using the Maven
+profile alone does not provide those protections. See the
+[pipeline scripts and no-auth harness](https://github.com/microsoft/multiclouddb-sdk-for-java/tree/main/scripts/live-cosmos)
+for the test contract. No-auth harness success is not evidence that a live
+account's identity or permissions are configured.
+
 ### Transport Defaults
 
 The provider always uses **Gateway mode with HTTP/2 enabled**. Connection mode
