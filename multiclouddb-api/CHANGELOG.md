@@ -9,7 +9,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 
-- Operation diagnostics with timing, outcomes and available provider metadata/resource consumption.
+- Operation diagnostics with timing, outcomes and available provider metadata/consumption.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 ### Changed
@@ -21,58 +21,42 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Include timing, outcome and consumption details in `OperationDiagnostics.toString()`,
   retaining session-token masking.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-
-- **Breaking:** Limit create/update/upsert document numbers to Integer/Long in
-  inclusive +/-9007199254740991 and finite Double that is zero or has inclusive
-  absolute magnitude [1E-130, 9007199254740991]. Reject other numeric classes and
-  out-of-range values before provider I/O with non-retryable `INVALID_REQUEST`,
-  including nested values. Negative zero is allowed without guaranteed sign
-  preservation. No implicit conversion is added. Query/read/feed/cursor policies
-  remain unchanged; readable documents can fail when written back.
+- **Breaking:** Create/update/upsert numeric values, including nested values, must
+  be Integer/Long within +/-9007199254740991 or finite Double that is zero or has
+  absolute magnitude [1E-130, 9007199254740991] (inclusive).
+  Other numeric values fail with `INVALID_REQUEST` before I/O.
+  Map them explicitly; read/query/feed/cursor policies are unchanged.
+  See [numeric migration](../docs/guide.md#supported-values-and-numeric-precision).
   ([PR #131](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/131))
-- **Breaking:** Narrow cursor deserializer callback numeric results to the exact
-  Byte, Short, Integer, Long, Float, Double, BigInteger and BigDecimal classes.
-  Previously accepted BigInteger/BigDecimal subclasses now fail with the existing
-  unsupported-neutral-value `IllegalStateException`, preventing overridden
-  `toString()` from introducing locale-dependent cursor text. Standard numeric
-  coercion, scale/exponent text and cursor wire behavior are unchanged.
-- Validate shared Map/List subgraphs once per call, retaining cycle checks and
-  checking cached subtree height at every write-depth reuse. Cursor callback
-  results use the same completed-identity approach without a document-depth
-  limit. This bounds validation traversal, not native serialization expansion.
-- Keep invalid cursor retention values out of error messages and sanitize runtime
-  failures while accessing callback results. Malformed retention fields retain
-  `MALFORMED`; callback contract/access failures use `IllegalStateException`
-  without original messages, causes or suppressed exceptions.
+- **Breaking:** Cursor deserializer callbacks no longer accept BigInteger/BigDecimal
+  subclasses; return standard numeric classes instead. Rejections use
+  `IllegalStateException`; cursor wire compatibility is unchanged.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
-- Normalize unavailable change-feed images to `data() == null` rather than
-  synthesizing an empty object or returning a Cosmos transport envelope.
-  Alongside the JsonNode-to-Object migration, callers use `data() != null` for
-  payload availability; an empty Map and null-valued fields remain distinct.
-  The earlier API already allowed null data; this changes image normalization,
-  not whether null is legal. Events retain their metadata without a payload.
+- Avoid repeated validation of shared Map/List subgraphs while retaining cycle
+  and write-depth checks; native serialization expansion remains unbounded.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
-- **Breaking:** Remove the existing 399 KiB logical JSON size gate; native
-  SDKs/services decide size acceptance, which can differ across providers.
-  Common create/update/upsert validation now permits 32 nested Map/List levels
-  below the root Map (depth zero), retaining neutral-type, key, finite-number
-  and cycle checks. Input validation does not guarantee native storage success.
+- Sanitize cursor retention and callback failures without exposing callback
+  messages or causes; retain `MALFORMED` and `IllegalStateException` classifications.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
-- **Breaking:** Replace Jackson payload types with Map/Object in point-read
-  and change-feed results; applications own object mapping. Cursor persistence
-  now requires explicit JSON callbacks, retaining existing JSON token compatibility.
-  Writes reject null roots, non-finite numbers and formerly implicitly serialized
-  values outside the supported Map/List/scalar vocabulary; applications map them
-  explicitly and declare their own Jackson dependencies/JPMS requirements if used.
-  See the [migration guide](../docs/guide.md#migrating-from-beta2).
+- Normalize unavailable change-feed images to `data() == null`, retaining event
+  metadata. Check `data() != null`; supplied empty Maps remain valid images.
+  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
+- **Breaking:** Replace the 399 KiB logical-size gate with provider-native limits
+  and cap write nesting at 32 Map/List levels below the root. Size acceptance
+  can differ by provider; see [size guidance](../docs/guide.md#document-size-enforcement).
+  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
+- **Breaking:** Replace Jackson result payloads with Map/Object and require explicit
+  JSON callbacks for cursor persistence (existing tokens remain compatible).
+  Applications own mapping and JSON dependencies; writes reject null roots,
+  non-finite numbers and unsupported Java values instead of serializing them.
+  See [migration guidance](../docs/guide.md#migrating-from-beta2).
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 
 ### Documentation
 
-- Align development Map examples with source-installed module versions and
-  application-owned mapping/cursor callbacks. Clarify missing point-read payloads
-  and result ownership. These documentation corrections do not change runtime
-  behavior.
+- Align Map examples with source-installed versions, application-owned mapping,
+  cursor callbacks and result ownership.
+  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 
 ## [0.1.0-beta.2] — 2026-06-17
 
