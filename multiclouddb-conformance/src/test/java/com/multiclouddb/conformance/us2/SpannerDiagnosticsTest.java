@@ -44,7 +44,14 @@ public class SpannerDiagnosticsTest extends DiagnosticsConformanceTest {
             var read = client.read(address, key);
             assertPointDiagnostics(read, OperationNames.READ);
             assertNotNull(read.result(), "The created document must be readable");
-            assertPointDiagnostics(client.update(address, key, Map.of("value", 2)), OperationNames.UPDATE);
+            var failure = assertThrows(MulticloudDbException.class,
+                    () -> client.update(address, key, Map.of("value", 2)));
+            assertEquals(MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY, failure.error().category());
+            ConformanceHarness.assertDiagnostics(failure.diagnostics(), providerId(), OperationNames.UPDATE,
+                    OperationOutcome.FAILURE);
+            assertNull(failure.diagnostics().statusCode());
+            assertNull(failure.diagnostics().statusCodeDomain());
+            assertNull(failure.diagnostics().consumption());
             assertPointDiagnostics(client.upsert(address, key, Map.of("value", 3)), OperationNames.UPSERT);
             assertPointDiagnostics(client.delete(address, key), OperationNames.DELETE);
         } finally {

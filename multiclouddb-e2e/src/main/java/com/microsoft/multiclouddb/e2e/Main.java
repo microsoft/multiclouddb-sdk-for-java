@@ -35,6 +35,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class Main {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Main.class);
     private final MulticloudDbClient client;
     private final ResourceAddress address;
 
@@ -112,18 +113,7 @@ public class Main {
         }
         System.out.println();
 
-        // ── UPDATE ────────────────────────────────────────────────────
-        System.out.println("── UPDATE (prod-005: mark in-stock, new price) ────────────────");
-        upsert("prod-005", "USB-C Hub", "electronics", 54.99, true);
-        System.out.println();
-
-        // ── READ (verify update) ──────────────────────────────────────
-        System.out.println("── READ (verify update) ───────────────────────────────────────");
-        DocumentResult updateResult = read("prod-005");
-        if (updateResult == null) {
-            throw new AssertionError("Expected document for prod-005 after update but got null");
-        }
-        System.out.println();
+        updateProductAndAwaitVisibility(Duration.ofSeconds(5));
 
         // ── LIST (full scan, paged) ───────────────────────────────────
         System.out.println("── LIST (pageSize=3) ──────────────────────────────────────────");
@@ -221,6 +211,39 @@ public class Main {
         System.out.printf("  client.delete(address, key(%s))%n", id);
         checkResponse(client.delete(address, key), "delete", OperationOutcome.SUCCESS);
         System.out.println("    → deleted");
+    }
+
+    void updateProductAndAwaitVisibility(Duration timeout) {
+        if (!client.capabilities().isSupported(Capability.PARTIAL_UPDATE)) {
+            LOG.info("Skipping partial update: provider does not support {}", Capability.PARTIAL_UPDATE);
+            return;
+        }
+        LOG.info("Partial update prod-005: mark in-stock and change price");
+        checkResponse(client.update(address, MulticloudDbKey.of("prod-005", "prod-005"),
+                Map.of("price", 54.99, "inStock", true)), "update", OperationOutcome.SUCCESS);
+        long deadline = System.nanoTime() + timeout.toNanos();
+        DocumentResult result;
+        do {
+            result = read("prod-005");
+            if (result != null
+                    && "USB-C Hub".equals(result.document().get("name"))
+                    && "electronics".equals(result.document().get("category"))
+                    && Boolean.TRUE.equals(result.document().get("inStock"))
+                    && result.document().get("price") instanceof Number price
+                    && Double.compare(price.doubleValue(), 54.99) == 0) {
+                return;
+            }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) break;
+            try {
+                TimeUnit.NANOSECONDS.sleep(Math.min(TimeUnit.MILLISECONDS.toNanos(100), remaining));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for partial update visibility", interrupted);
+            }
+        } while (deadline - System.nanoTime() > 0);
+        throw new AssertionError("Partial update must change supplied fields and preserve omitted fields; "
+                + "last read: " + result);
     }
 
     void awaitDeletion(String id, Duration timeout) {

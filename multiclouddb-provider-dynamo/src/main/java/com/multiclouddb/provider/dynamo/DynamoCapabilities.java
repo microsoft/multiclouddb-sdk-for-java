@@ -17,6 +17,7 @@ public final class DynamoCapabilities {
     }
 
     public static final CapabilitySet CAPABILITIES = new CapabilitySet(List.of(
+            Capability.PARTIAL_UPDATE_CAP.withNotes("One conditional UpdateItem with up to 10 top-level assignments"),
             Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("Uses LastEvaluatedKey serialized as opaque token"),
             Capability.CROSS_PARTITION_QUERY_UNSUPPORTED.withNotes("DynamoDB scans are not partition-targeted queries"),
             Capability.TRANSACTIONS_CAP.withNotes("TransactWriteItems / TransactGetItems (up to 100 items)"),

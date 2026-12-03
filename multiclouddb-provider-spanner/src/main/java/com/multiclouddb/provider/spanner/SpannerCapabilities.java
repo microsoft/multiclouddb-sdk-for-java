@@ -17,6 +17,8 @@ public final class SpannerCapabilities {
     }
 
     public static final CapabilitySet CAPABILITIES = new CapabilitySet(List.of(
+            Capability.PARTIAL_UPDATE_UNSUPPORTED.withNotes(
+                    "Existing SPI update is schema-dependent; portable partial-update conformance is not implemented"),
             Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("Offset-based continuation token paging"),
             Capability.CROSS_PARTITION_QUERY_CAP.withNotes("Spanner supports distributed queries natively"),
             Capability.TRANSACTIONS_CAP.withNotes("Spanner supports ACID transactions across rows"),

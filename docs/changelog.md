@@ -26,6 +26,9 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 - Temporarily disable Change Feed across built-in providers via capability gates; APIs remain available.
   ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
+- **Breaking:** `update()` now changes only the supplied fields on Cosmos DB and DynamoDB; Spanner is unsupported.
+  See [update migration](guide.md#update-migration).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - **Breaking:** Point, cursor-discovery and management calls now return
   `OperationResponse<T>`. Missing reads return a null result with `NOT_FOUND`.
   See [response migration](guide.md#response-migration).
@@ -61,8 +64,7 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   native SDK/service size enforcement; identical input may succeed on one provider
   and fail on another. Common create/update/upsert validation permits 32 nested
   Map/List levels below the root Map (depth zero), with neutral-type, key,
-  finite-number and cycle checks retained. Cosmos HTTP 413 retains the baseline
-  non-retryable `PROVIDER_ERROR` classification.
+  finite-number and cycle checks retained.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - **Breaking:** Replace Jackson payload types with Map/Object in point-read
   and change-feed results; applications own object mapping. Cursor persistence
@@ -325,9 +327,9 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 - Point SPI return types change; see [response migration](guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-- `update()` is a partial update preserving previously written fields (read-modify-write transaction). **Known cross-provider asymmetry:** Cosmos and DynamoDB `update()` are still full-document replaces.
+- The legacy Spanner SPI update preserves previously written fields.
 - Document field named `data` is rejected with `MulticloudDbException(INVALID_REQUEST)` (case-insensitive — Spanner resolves column names case-insensitively). The `data` column is reserved for the internal `FIELD_DATA` metadata.
-- `upsert()` is a full document replace; columns absent from the upserted document become NULL on read (matches the Cosmos / DynamoDB upsert contract).
+- `upsert()` replaces the SDK-visible document; fields omitted from the new document are no longer returned by `read()`.
 - Customer-managed tables require a `data STRING(MAX)` column. Tables created by `ensureContainer()` already include it; tables provisioned outside the SDK must run `ALTER TABLE <table> ADD COLUMN data STRING(MAX);`.
 - `ensureDatabase(name)` throws `MulticloudDbException(INVALID_REQUEST)` when `name` does not match the configured `databaseId`.
 - Lifecycle errors are typed: `checkOpen()` throws `MulticloudDbException(CLIENT_CLOSED)`, `ensureDatabase` name-mismatch throws `MulticloudDbException(INVALID_REQUEST)`, replacing the prior raw `IllegalStateException` / `IllegalArgumentException`.
@@ -335,13 +337,11 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Fixed:**
 
-- Treat top-level JSON `null` FIELD_DATA as malformed metadata on partial update:
-  preserve old columns without stamping a replacement list. `[]` remains valid.
+- When `FIELD_DATA` is missing or malformed (including JSON `null`), reads return all columns and legacy SPI updates leave the field list untouched. `[]` is a valid empty list.
 - Retain native JSON representations for Spanner change-feed values, including
   numeric strings. Metadata-driven INT64 normalization remains deferred.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - Default `ORDER BY` no longer fires for aggregate / `GROUP BY` queries (GoogleSQL rejects with `column not aggregated`). It also no longer duplicates primary-key columns when the caller already sorts by them, and `ORDER BY` detection ignores string literals (so `WHERE comment = ''please ORDER BY date''` is no longer a false positive).
-- Legacy / pre-`FIELD_DATA` rows preserve every column on read and `update()`. When `FIELD_DATA` is absent or malformed, the reader applies the historical "no metadata => no filtering" rule; `update()` deliberately leaves `FIELD_DATA` alone so the reader''s fallback continues to project all legacy columns. A subsequent `upsert()` or `create()` promotes the row into the metadata regime.
 - `ensureDatabase()` / `ensureContainer()` no longer leak raw `RuntimeException` on non-Spanner failures. `InterruptedException` → `TRANSIENT_FAILURE`; non-Spanner causes inside the admin `ExecutionException` → `PROVIDER_ERROR`.
 - Applications must explicitly convert unsupported Java values (for example, `java.time.Instant`) to supported Map/List/scalar values; common validation rejects them rather than invoking `toString()`.
 

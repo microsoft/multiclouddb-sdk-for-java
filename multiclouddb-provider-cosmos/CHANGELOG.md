@@ -18,6 +18,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
   ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
+- **Breaking:** `update()` now patches an existing document instead of replacing it.
+  See [update migration](../docs/guide.md#update-migration).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - Expose operation diagnostics with available RU and native metadata.
   **Breaking:** point SPI return types change; see
   [response migration](../docs/guide.md#response-migration).

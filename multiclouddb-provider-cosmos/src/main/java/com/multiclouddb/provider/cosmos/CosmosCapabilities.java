@@ -17,6 +17,7 @@ public final class CosmosCapabilities {
     }
 
     public static final CapabilitySet CAPABILITIES = new CapabilitySet(List.of(
+            Capability.PARTIAL_UPDATE_CAP.withNotes("One patchItem with up to 10 top-level set operations"),
             Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("Native Cosmos continuation tokens"),
             Capability.CROSS_PARTITION_QUERY_CAP.withNotes("Supported via SQL API with cross-partition cost"),
             Capability.TRANSACTIONS_CAP.withNotes("Transactional batch within a single partition key"),
