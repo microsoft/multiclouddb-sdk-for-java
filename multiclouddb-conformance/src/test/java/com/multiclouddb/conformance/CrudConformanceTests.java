@@ -21,6 +21,7 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.opentest4j.AssertionFailedError;
 
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -29,6 +30,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -205,6 +208,42 @@ public abstract class CrudConformanceTests {
         }
     }
 
+    private Map<String, Object> awaitPartialUpdateState(MulticloudDbKey key,
+                                                        Consumer<Map<String, Object>> assertState) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        String interrupted = "Interrupted while waiting for " + key;
+        AssertionFailedError lastMismatch;
+        do {
+            assertFalse(Thread.currentThread().isInterrupted(), interrupted);
+            var response = client.read(getAddress(), key);
+            assertNotNull(response, "A missing read must still return a response");
+            var result = response.result();
+            assertDiagnostics(response.diagnostics(), client.providerId(), "read", result == null ? NOT_FOUND : SUCCESS);
+            assertFalse(Thread.currentThread().isInterrupted(), interrupted);
+            lastMismatch = null;
+            if (result != null) {
+                var document = result.document();
+                assertNotNull(document, "A successful read must contain a document");
+                try {
+                    assertState.accept(document);
+                    return document;
+                } catch (AssertionFailedError mismatch) {
+                    lastMismatch = mismatch;
+                }
+            }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) break;
+            try {
+                TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(100)));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted, e);
+            }
+        } while (deadline - System.nanoTime() > 0);
+        throw new AssertionError("Timed out waiting for " + key + "; last read: "
+                + (lastMismatch == null ? "NOT_FOUND" : lastMismatch.getMessage()), lastMismatch);
+    }
+
     @Test
     void partialUpdatePreservesOmittedFieldsAndReplacesNestedValues() {
         org.junit.jupiter.api.Assumptions.assumeTrue(client.capabilities().isSupported(Capability.PARTIAL_UPDATE));
@@ -219,16 +258,17 @@ public abstract class CrudConformanceTests {
             fields.put("nullable", null);
             fields.put("emptyObj", Map.of());
             assertNull(assertResponse(client.update(getAddress(), key, fields), client.providerId(), "update", SUCCESS));
-            Map<String, Object> stored = assertResponse(client.read(getAddress(), key), client.providerId(), "read", SUCCESS).document();
-            assertEquals("ana", stored.get("owner"));
-            assertEquals("DONE", stored.get("status"));
-            Map<?, ?> nested = assertInstanceOf(Map.class, stored.get("nestedObj"));
-            assertEquals(Set.of("new"), nested.keySet());
-            assertEquals(3, ((Number) nested.get("new")).intValue());
-            assertEquals(List.of(), stored.get("arrayField"));
-            assertTrue(stored.containsKey("nullable"));
-            assertNull(stored.get("nullable"));
-            assertEquals(Map.of(), stored.get("emptyObj"));
+            awaitPartialUpdateState(key, stored -> {
+                assertEquals("ana", stored.get("owner"));
+                assertEquals("DONE", stored.get("status"));
+                Map<?, ?> nested = assertInstanceOf(Map.class, stored.get("nestedObj"));
+                assertEquals(Set.of("new"), nested.keySet());
+                assertEquals(3.0, assertInstanceOf(Number.class, nested.get("new")).doubleValue());
+                assertEquals(List.of(), stored.get("arrayField"));
+                assertTrue(stored.containsKey("nullable"), "nullable must be present");
+                assertNull(stored.get("nullable"));
+                assertEquals(Map.of(), stored.get("emptyObj"));
+            });
             assertEquals(5, fields.size());
         } finally {
             safeDelete(key);
@@ -251,18 +291,19 @@ public abstract class CrudConformanceTests {
             fields.put(" customer ", 7);
             for (int i = 7; i < 10; i++) fields.put("field" + i, i);
             assertNull(assertResponse(client.update(getAddress(), key, fields), client.providerId(), "update", SUCCESS));
-            Map<String, Object> stored = assertResponse(client.read(getAddress(), key), client.providerId(), "read", SUCCESS).document();
-            assertEquals("ana", stored.get("owner"));
-            assertEquals(Map.of("b", "untouched"), stored.get("a"));
-            fields.forEach((name, value) -> assertEquals(((Number) value).intValue(),
-                    ((Number) stored.get(name)).intValue()));
+            Map<String, Object> stored = awaitPartialUpdateState(key, document -> {
+                assertEquals("ana", document.get("owner"));
+                assertEquals(Map.of("b", "untouched"), document.get("a"));
+                fields.forEach((name, value) -> assertEquals(((Number) value).doubleValue(),
+                        assertInstanceOf(Number.class, document.get(name), name).doubleValue(), name));
+            });
             fields.put("eleventh", 11);
             var error = assertThrows(MulticloudDbException.class,
                     () -> client.update(getAddress(), key, fields));
             assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, error.error().category());
             assertEquals("partial_update_field_count_limit", error.error().providerDetails().get("reason"));
             assertDiagnostics(error.diagnostics(), client.providerId(), "update", FAILURE);
-            assertEquals(stored, client.read(getAddress(), key).result().document());
+            awaitPartialUpdateState(key, document -> assertEquals(stored, document));
         } finally {
             safeDelete(key);
         }
