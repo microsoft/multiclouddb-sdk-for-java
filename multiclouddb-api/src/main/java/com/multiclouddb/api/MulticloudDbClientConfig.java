@@ -28,9 +28,8 @@ public final class MulticloudDbClientConfig {
     private final OperationOptions defaultOptions;
 
     /**
-     * When true, providers log the full native diagnostics object on every
-     * operation (e.g., {@code CosmosDiagnostics} for Cosmos DB).
-     * Disabled by default to avoid the per-call string-serialisation overhead.
+     * Opt-in logging of available provider-native details on supported paths.
+     * Disabled by default; see {@link #nativeDiagnosticsEnabled()} for coverage.
      * Enable via {@link Builder#nativeDiagnosticsEnabled(boolean)}.
      */
     private final boolean nativeDiagnosticsEnabled;
@@ -91,8 +90,17 @@ public final class MulticloudDbClientConfig {
     }
 
     /**
-     * Whether the full native diagnostics object is logged on every operation.
+     * Whether available native details are logged for Cosmos point/query responses
+     * and DynamoDB point/query responses. Cosmos logs its native diagnostics object;
+     * DynamoDB logs consumed capacity for point responses, and consumed capacity
+     * plus HTTP response headers for query responses. Spanner exposes no
+     * comparable native diagnostics object. This option does not enable native
+     * logging for change-feed, cursor-discovery or management calls.
+     * <p>
      * Disabled by default; enable via {@link Builder#nativeDiagnosticsEnabled(boolean)}.
+     * Logging remains subject to the application's log levels. Existing Cosmos
+     * slow-operation and error diagnostics are independent of this option;
+     * an opted-in point response already logged at WARN is not repeated at INFO.
      */
     public boolean nativeDiagnosticsEnabled() {
         return nativeDiagnosticsEnabled;
@@ -183,12 +191,11 @@ public final class MulticloudDbClientConfig {
         }
 
         /**
-         * When set to true, providers log the full native diagnostics string on every
-         * operation (e.g., Cosmos {@code CosmosDiagnostics.toString()}).
-         * This is an opt-in due to the per-call string-serialisation cost.
-         * Portability is preserved — the portable API is unaffected; diagnostics are
-         * captured and logged internally without leaking provider types into application
-         * code.
+         * Enables logging of available native details on the paths documented by
+         * {@link MulticloudDbClientConfig#nativeDiagnosticsEnabled()}.
+         * Opt-in because native details can be expensive to render and may contain
+         * sensitive information. This option does not add native-detail access to
+         * portable responses or expose provider types to application code.
          */
         public Builder nativeDiagnosticsEnabled(boolean enabled) {
             this.nativeDiagnosticsEnabled = enabled;

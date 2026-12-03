@@ -7,7 +7,19 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- Honor `nativeDiagnosticsEnabled` for fast point operations.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+- Treat invalid native RU as unavailable without masking operation results or errors.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+
 ### Changed
+
+- Expose operation diagnostics with available RU and native metadata.
+  **Breaking:** point SPI return types change; see
+  [response migration](../docs/guide.md#response-migration).
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Replace the default provider JAR with provider-local relocated Azure SDK,
   Jackson, Reactor, Netty and other Java dependencies. Preserve the explicit JPMS

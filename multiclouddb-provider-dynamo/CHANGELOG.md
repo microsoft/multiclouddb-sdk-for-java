@@ -9,6 +9,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- Treat invalid native capacity as unavailable without failing successful operations.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+
 - Decode exponent-only native `N` tokens (for example `1E+3` and `1e-130`) as
   Double on point-read, query and change-feed paths, including nested values.
   Existing plain Integer/Long and dotted Double representations are retained.
@@ -17,6 +20,11 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   ([PR #131](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/131))
 
 ### Changed
+
+- Expose operation diagnostics with available consumed capacity and native metadata.
+  **Breaking:** point SPI return types change; see
+  [response migration](../docs/guide.md#response-migration).
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
 - Include matched-version STS, SSO and SSOOIDC modules inside the isolated runtime
   so default-chain web-identity/profile/token factories remain discoverable.

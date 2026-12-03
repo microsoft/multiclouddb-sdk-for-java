@@ -114,8 +114,17 @@ Each run exercises the full CRUD surface on a `products` collection:
 | 6 | Filter by category | `client.query(expression)` |
 | 7 | Filter in-stock + price | `client.query(expression)` |
 | 8 | Delete one item | `client.delete(...)` |
-| 9 | Confirm deletion | `client.query(...)` |
+| 9 | Confirm deletion and NOT_FOUND response | `client.read(...)` and `client.query(...)` |
 | 10 | Cleanup all items | `client.delete(...)` |
+
+The harness checks common response diagnostics, read-miss `NOT_FOUND`, and native
+status/consumption when available. After deletion it polls stale reads every
+100 ms for up to 10 seconds; SDK calls retain their own timeouts. Read errors,
+invalid diagnostics, interruption or an exhausted polling budget fail the test.
+
+Invalid native RU/capacity cannot be injected here. Provider unit tests use mocks
+to verify recovery without changing results or original errors, and captured
+logs to check native logging opt-in and WARN output.
 
 This product example uses ordinary price values; it does not verify numeric
 boundaries. The shared [CRUD conformance tests](../multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/CrudConformanceTests.java)
