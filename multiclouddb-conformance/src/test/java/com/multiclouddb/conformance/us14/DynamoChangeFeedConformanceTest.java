@@ -8,6 +8,8 @@ import com.multiclouddb.api.MulticloudDbClientConfig;
 import com.multiclouddb.api.MulticloudDbClientFactory;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceAddress;
+import com.multiclouddb.provider.dynamo.DynamoCapabilities;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -39,6 +41,8 @@ class DynamoChangeFeedConformanceTest extends ChangeFeedConformanceTest {
 
     @BeforeAll
     static void ensureTable() {
+        Assumptions.assumeTrue(DynamoCapabilities.CAPABILITIES.isSupported(
+                com.multiclouddb.api.Capability.CHANGE_FEED), "Change Feed is disabled for this release");
         try (DynamoDbClient ddb = DynamoDbClient.builder()
                 .endpointOverride(URI.create(ENDPOINT))
                 .region(Region.of(REGION))

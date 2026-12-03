@@ -9,6 +9,8 @@ import com.multiclouddb.api.MulticloudDbClientConfig;
 import com.multiclouddb.api.MulticloudDbClientFactory;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceAddress;
+import com.multiclouddb.provider.spanner.SpannerCapabilities;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 
@@ -38,6 +40,8 @@ class SpannerChangeFeedConformanceTest extends ChangeFeedConformanceTest {
 
     @BeforeAll
     static void ensureSchema() throws ExecutionException, InterruptedException {
+        Assumptions.assumeTrue(SpannerCapabilities.CAPABILITIES.isSupported(
+                com.multiclouddb.api.Capability.CHANGE_FEED), "Change Feed is disabled for this release");
         SpannerOptions options = SpannerOptions.newBuilder()
                 .setEmulatorHost(EMULATOR_HOST)
                 .setProjectId(PROJECT_ID)

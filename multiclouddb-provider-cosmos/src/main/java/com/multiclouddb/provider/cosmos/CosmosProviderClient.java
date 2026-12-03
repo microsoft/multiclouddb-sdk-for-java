@@ -71,8 +71,20 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      *                                  or if {@code connection.consistencyLevel} is present
      *                                  but not a valid consistency level value, or if a removed
      *                                  transport option is present
+     * @throws MulticloudDbException with category {@code UNSUPPORTED_CAPABILITY}
+     *         if extended Change Feed retention is requested while unsupported
      */
     public CosmosProviderClient(MulticloudDbClientConfig config) {
+        if (config.changeFeed().hasExtendedRetention()
+                && !CosmosCapabilities.CAPABILITIES.isSupported(Capability.EXTENDED_CHANGE_FEED_HISTORY)) {
+            throw new MulticloudDbException(new MulticloudDbError(
+                    MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY,
+                    "Extended Change Feed retention is temporarily disabled",
+                    ProviderId.COSMOS, "create", false,
+                    Map.of("reason", "extended_retention_unavailable",
+                            "capability", Capability.EXTENDED_CHANGE_FEED_HISTORY,
+                            "requestedRetention", config.changeFeed().extendedRetention().orElseThrow().toString())));
+        }
         this.config = config;
         String endpoint = config.connection().get(CosmosConstants.CONFIG_ENDPOINT);
         String key      = config.connection().get(CosmosConstants.CONFIG_KEY);
@@ -129,7 +141,8 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         long effectiveRetentionMillis = config.changeFeed().extendedRetention()
                 .map(java.time.Duration::toMillis)
                 .orElse(com.multiclouddb.api.changefeed.internal.CursorTokenCodec.MAX_TOKEN_AGE_MILLIS);
-        this.changeFeedReader = new CosmosChangeFeedReader(ProviderId.COSMOS, effectiveRetentionMillis);
+        this.changeFeedReader = CosmosCapabilities.CAPABILITIES.isSupported(Capability.CHANGE_FEED)
+                ? new CosmosChangeFeedReader(ProviderId.COSMOS, effectiveRetentionMillis) : null;
         LOG.info("Cosmos client created for endpoint: {}", endpoint);
         LOG.info("Cosmos read consistency: {}", readConsistencyOverride != null ? readConsistencyOverride : "account default");
     }
@@ -588,6 +601,9 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     public java.util.List<com.multiclouddb.api.changefeed.ChangeFeedCursor> listCursors(
             ResourceAddress address) {
         checkOpen(OperationNames.LIST_CURSORS);
+        if (!capabilities().isSupported(Capability.CHANGE_FEED)) {
+            return MulticloudDbProviderClient.super.listCursors(address);
+        }
         CosmosContainer container = getContainer(address);
         return changeFeedReader.listCursors(container, address);
     }
@@ -598,6 +614,9 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             com.multiclouddb.api.changefeed.ChangeFeedCursor cursor,
             OperationOptions options) {
         checkOpen(OperationNames.READ_CHANGES);
+        if (!capabilities().isSupported(Capability.CHANGE_FEED)) {
+            return MulticloudDbProviderClient.super.readChanges(address, cursor, options);
+        }
         CosmosContainer container = getContainer(address);
         return changeFeedReader.readChanges(container, address, cursor, options);
     }

@@ -21,6 +21,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- Temporarily disable Change Feed via capability gates; retain APIs and implementation.
+  ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144))
 - Expose operation diagnostics with available consumed capacity and native metadata.
   **Breaking:** point SPI return types change; see
   [response migration](../docs/guide.md#response-migration).

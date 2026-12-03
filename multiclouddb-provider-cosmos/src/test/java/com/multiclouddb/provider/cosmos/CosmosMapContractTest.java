@@ -25,6 +25,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.multiclouddb.api.*;
 import com.multiclouddb.api.changefeed.ChangeFeedConfig;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -63,6 +64,8 @@ class CosmosMapContractTest {
 
     @Test
     void managementCapabilityFailureRetainsNativeDiagnostics() throws Exception {
+        Assumptions.assumeTrue(CosmosCapabilities.CAPABILITIES.isSupported(
+                Capability.EXTENDED_CHANGE_FEED_HISTORY), "Change Feed is temporarily disabled");
         CosmosClient sdk = mock(CosmosClient.class);
         CosmosDatabase database = mock(CosmosDatabase.class);
         when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);

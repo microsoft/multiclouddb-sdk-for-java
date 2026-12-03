@@ -4,6 +4,7 @@
 package com.multiclouddb.provider.dynamo;
 
 
+import com.multiclouddb.api.Capability;
 import com.multiclouddb.api.CapabilitySet;
 import com.multiclouddb.api.DocumentMetadata;
 import com.multiclouddb.api.DocumentResult;
@@ -171,7 +172,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
         }
 
         this.dynamoClient = builder.build();
-        this.changeFeedReader = DynamoChangeFeedReader.create(ProviderId.DYNAMO, config);
+        this.changeFeedReader = DynamoCapabilities.CAPABILITIES.isSupported(Capability.CHANGE_FEED)
+                ? DynamoChangeFeedReader.create(ProviderId.DYNAMO, config) : null;
         LOG.info("DynamoDB client created for region: {}, endpoint: {}", region,
                 endpoint != null ? endpoint : "default");
     }
@@ -1003,6 +1005,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
     public java.util.List<com.multiclouddb.api.changefeed.ChangeFeedCursor> listCursors(
             ResourceAddress address) {
         checkOpen(OperationNames.LIST_CURSORS);
+        if (!capabilities().isSupported(Capability.CHANGE_FEED)) {
+            return MulticloudDbProviderClient.super.listCursors(address);
+        }
         if (changeFeedReader == null) {
             throw new com.multiclouddb.api.MulticloudDbException(new MulticloudDbError(
                     MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY,
@@ -1018,6 +1023,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             com.multiclouddb.api.changefeed.ChangeFeedCursor cursor,
             OperationOptions options) {
         checkOpen(OperationNames.READ_CHANGES);
+        if (!capabilities().isSupported(Capability.CHANGE_FEED)) {
+            return MulticloudDbProviderClient.super.readChanges(address, cursor, options);
+        }
         if (changeFeedReader == null) {
             throw new com.multiclouddb.api.MulticloudDbException(new MulticloudDbError(
                     MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY,

@@ -1834,6 +1834,18 @@ QueryRequest q = QueryRequest.builder()
 
 ## Change Feeds
 
+> **Temporarily disabled for this release.** All built-in providers report
+> `CHANGE_FEED` and `EXTENDED_CHANGE_FEED_HISTORY` unsupported pending
+> [microsoft/multiclouddb-sdk-for-java#134](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/134).
+> API types, cursor serialization, configuration and reader code are retained.
+> Public client and direct provider feed calls fail with `UNSUPPORTED_CAPABILITY`;
+> extended-retention configuration is rejected before native client construction.
+> Feed readers are not initialized and feed-specific provisioning does not run.
+> CRUD, queries and existing native resources are unaffected. The examples below
+> document the retained implementation, not currently enabled functionality.
+> Re-enablement requires a reviewed code change restoring provider capabilities
+> with the finalized cursor API and its conformance coverage; it is not automatic.
+
 Change feeds let you read the **ordered stream of modifications** (`CREATE`,
 `UPDATE`, `DELETE`) to a collection, so downstream systems can react to data
 changes without polling the full collection. The SDK exposes a single portable
@@ -2082,16 +2094,17 @@ to construct the client when the requested provider does not declare
 
 | Provider | `EXTENDED_CHANGE_FEED_HISTORY` |
 |---|---|
-| Cosmos DB | ✅ supported |
-| Spanner | ✅ supported |
+| Cosmos DB | ❌ temporarily disabled |
+| Spanner | ❌ temporarily disabled |
 | DynamoDB | ❌ not supported (server-side stream retention is fixed at 24 h) |
 
 When the capability is absent the SDK throws
 `MulticloudDbException` with category `UNSUPPORTED_CAPABILITY` and
 `providerDetails.reason="extended_retention_unavailable"` — the gate throws
-before any change-feed-substrate I/O is issued, and the underlying provider
-client (already constructed by `adapter.createClient(...)`) is `close()`-d on
-the same path so no control-plane channels leak.
+before any change-feed-substrate I/O is issued. Built-in providers currently
+reject the opt-in before opening native clients, including direct SPI construction.
+The factory also retains its post-construction gate for external providers and
+closes a rejected provider client on that path.
 
 ### How the opt-in is honoured
 

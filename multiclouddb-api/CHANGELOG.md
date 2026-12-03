@@ -14,6 +14,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- Temporarily disable Change Feed across built-in providers via capability gates; APIs remain available.
+  ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144))
 - **Breaking:** Point, cursor-discovery and management calls now return
   `OperationResponse<T>`. Missing reads return a null result with `NOT_FOUND`.
   See [response migration](../docs/guide.md#response-migration).

@@ -13,6 +13,8 @@ import com.multiclouddb.api.MulticloudDbClientConfig;
 import com.multiclouddb.api.MulticloudDbClientFactory;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceAddress;
+import com.multiclouddb.provider.cosmos.CosmosCapabilities;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 
@@ -60,6 +62,8 @@ class CosmosChangeFeedConformanceTest extends ChangeFeedConformanceTest {
      */
     @BeforeAll
     static void ensureContainer() {
+        Assumptions.assumeTrue(CosmosCapabilities.CAPABILITIES.isSupported(
+                com.multiclouddb.api.Capability.CHANGE_FEED), "Change Feed is disabled for this release");
         try (CosmosClient bootstrap = new CosmosClientBuilder()
                 .endpoint(ENDPOINT)
                 .key(KEY)

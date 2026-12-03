@@ -6,6 +6,7 @@ package com.multiclouddb.provider.spanner;
 import com.google.cloud.spanner.*;
 import com.multiclouddb.api.*;
 import com.multiclouddb.api.changefeed.ChangeFeedConfig;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
@@ -19,6 +20,8 @@ import static org.mockito.Mockito.*;
 class SpannerPointDiagnosticsTest {
     @Test
     void managementCapabilityFailureRetainsGrpcDiagnostics() throws Exception {
+        Assumptions.assumeTrue(SpannerCapabilities.CAPABILITIES.isSupported(
+                Capability.EXTENDED_CHANGE_FEED_HISTORY), "Change Feed is temporarily disabled");
         var sdk = mock(Spanner.class);
         var database = mock(DatabaseClient.class);
         var admin = mock(DatabaseAdminClient.class);
