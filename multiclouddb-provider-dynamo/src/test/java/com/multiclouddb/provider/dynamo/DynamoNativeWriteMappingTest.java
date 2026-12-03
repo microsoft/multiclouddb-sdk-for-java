@@ -42,7 +42,7 @@ class DynamoNativeWriteMappingTest {
         var nativeError = ConditionalCheckFailedException.builder().statusCode(400).requestId("UNKNOWN")
                 .message("missing item").awsErrorDetails(software.amazon.awssdk.awscore.exception.AwsErrorDetails.builder()
                         .errorCode("ConditionalCheckFailedException").sdkHttpResponse(http).build()).build();
-        when(sdk.putItem(any(PutItemRequest.class))).thenThrow(nativeError);
+        when(sdk.updateItem(any(UpdateItemRequest.class))).thenThrow(nativeError);
         var client = new DynamoProviderClient(sdk);
         var failure = assertThrows(MulticloudDbException.class,
                 () -> client.update(ADDRESS, KEYS.get(0), Map.of("name", "Ada"), OperationOptions.defaults()));
@@ -52,7 +52,7 @@ class DynamoNativeWriteMappingTest {
         assertEquals(400, failure.diagnostics().statusCode());
         assertEquals(StatusCodeDomain.HTTP, failure.diagnostics().statusCodeDomain());
         assertNull(failure.diagnostics().consumption());
-        verify(sdk).putItem(any(PutItemRequest.class));
+        verify(sdk).updateItem(any(UpdateItemRequest.class));
     }
 
     @ParameterizedTest
@@ -70,6 +70,9 @@ class DynamoNativeWriteMappingTest {
         var put = PutItemResponse.builder().consumedCapacity(capacity);
         put.responseMetadata(metadata);
         put.sdkHttpResponse(http);
+        var update = UpdateItemResponse.builder().consumedCapacity(capacity);
+        update.responseMetadata(metadata);
+        update.sdkHttpResponse(http);
         var get = GetItemResponse.builder().consumedCapacity(capacity);
         get.responseMetadata(metadata);
         get.sdkHttpResponse(http);
@@ -77,6 +80,7 @@ class DynamoNativeWriteMappingTest {
         var delete = DeleteItemResponse.builder();
         delete.sdkHttpResponse(http);
         when(sdk.putItem(any(PutItemRequest.class))).thenReturn(put.build());
+        when(sdk.updateItem(any(UpdateItemRequest.class))).thenReturn(update.build());
         when(sdk.getItem(any(GetItemRequest.class)))
                 .thenReturn(get.item(Map.of("value", AttributeValue.fromN("1"))).build())
                 .thenReturn(get.item(Map.of()).build())
@@ -89,7 +93,7 @@ class DynamoNativeWriteMappingTest {
             try (MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
                     .provider(ProviderId.DYNAMO).connection(Map.of("region", "us-east-1")).build())) {
                 for (var result : List.of(client.create(ADDRESS, KEYS.get(0), Map.of()),
-                        client.update(ADDRESS, KEYS.get(0), Map.of()), client.upsert(ADDRESS, KEYS.get(0), Map.of()))) {
+                        client.update(ADDRESS, KEYS.get(0), Map.of("value", 1)), client.upsert(ADDRESS, KEYS.get(0), Map.of()))) {
                     var diag = result.diagnostics();
                     assertEquals(200, diag.statusCode());
                     assertEquals(StatusCodeDomain.HTTP, diag.statusCodeDomain());
@@ -113,7 +117,8 @@ class DynamoNativeWriteMappingTest {
                 assertEquals(OperationOutcome.SUCCESS, deleted.diagnostics().outcome());
                 assertNull(deleted.diagnostics().consumption());
                 assertNull(deleted.diagnostics().requestId());
-                verify(sdk, times(3)).putItem(any(PutItemRequest.class));
+                verify(sdk, times(2)).putItem(any(PutItemRequest.class));
+                verify(sdk).updateItem(any(UpdateItemRequest.class));
                 verify(sdk, times(3)).getItem(any(GetItemRequest.class));
                 verify(sdk).deleteItem(any(DeleteItemRequest.class));
                 verifyNoMoreInteractions(sdk);
@@ -189,14 +194,13 @@ class DynamoNativeWriteMappingTest {
                               Map<String, Object> document, OperationOptions options) {
         switch (operation) {
             case "create" -> client.create(ADDRESS, key, document, options);
-            case "update" -> client.update(ADDRESS, key, document, options);
             case "upsert" -> client.upsert(ADDRESS, key, document, options);
             default -> throw new AssertionError(operation);
         }
     }
 
     @Test
-    void dynamoAllWriteOperationsMatchLegacyNativeRequests() throws Exception {
+    void dynamoFullWriteOperationsMatchLegacyNativeRequests() throws Exception {
         DynamoDbClient sdk = mock(DynamoDbClient.class);
         DynamoDbStreamsClient streams = mock(DynamoDbStreamsClient.class);
         DynamoDbClientBuilder builder = mock(DynamoDbClientBuilder.class, RETURNS_SELF);
@@ -215,7 +219,7 @@ class DynamoNativeWriteMappingTest {
                 for (Map<String, Object> input : fixtures()) {
                     Map<String, Object> before = new LinkedHashMap<>(input);
                     for (var key : KEYS) for (var options : OPTIONS) {
-                        for (String op : List.of("create", "update", "upsert")) {
+                        for (String op : List.of("create", "upsert")) {
                             clearInvocations(sdk);
                             long start = Instant.now().getEpochSecond();
                             write(client, op, key, input, options);
@@ -255,7 +259,6 @@ class DynamoNativeWriteMappingTest {
                                     .item(expectedItem).returnConsumedCapacity(ReturnConsumedCapacity.TOTAL)
                                     .conditionExpression(switch (op) {
                                         case "create" -> "attribute_not_exists(partitionKey)";
-                                        case "update" -> "attribute_exists(partitionKey)";
                                         default -> null;
                                     }).build(), actual);
                             assertEquals(before, new LinkedHashMap<>(input));
@@ -264,6 +267,79 @@ class DynamoNativeWriteMappingTest {
                 }
             }
         }
+    }
+
+    @Test
+    void updateUsesOneConditionalAliasedRequestAndNormalizesNativeFailures() throws Exception {
+        DynamoDbClient sdk = mock(DynamoDbClient.class);
+        DynamoDbClientBuilder builder = mock(DynamoDbClientBuilder.class, RETURNS_SELF);
+        when(builder.build()).thenReturn(sdk);
+        UpdateItemResponse response = mock(UpdateItemResponse.class);
+        when(response.responseMetadata()).thenReturn(mock(DynamoDbResponseMetadata.class));
+        when(sdk.updateItem(any(UpdateItemRequest.class))).thenReturn(response);
+        try (MockedStatic<DynamoDbClient> clients = mockStatic(DynamoDbClient.class)) {
+            clients.when(DynamoDbClient::builder).thenReturn(builder);
+            try (MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
+                    .provider(ProviderId.DYNAMO).connection(Map.of("region", "us-east-1")).build())) {
+                var fields = new LinkedHashMap<String, Object>();
+                fields.put("z", List.of(Map.of("n", 1E-130)));
+                fields.put("a/b~c", Map.of("kept", true));
+                fields.put("a.b", null);
+                fields.put("size", -9_007_199_254_740_991L);
+                var before = new LinkedHashMap<>(fields);
+                for (var key : KEYS) {
+                    clearInvocations(sdk);
+                    client.update(ADDRESS, key, fields);
+                    var captor = org.mockito.ArgumentCaptor.forClass(UpdateItemRequest.class);
+                    verify(sdk).updateItem(captor.capture());
+                    verifyNoMoreInteractions(sdk);
+                    var request = captor.getValue();
+                    assertEquals(ReturnConsumedCapacity.TOTAL, request.returnConsumedCapacity());
+                    assertEquals("SET #f0 = :v0, #f1 = :v1, #f2 = :v2, #f3 = :v3",
+                            request.updateExpression());
+                    assertEquals("attribute_exists(#pk)", request.conditionExpression());
+                    assertEquals(Map.of("#f0", "a.b", "#f1", "a/b~c", "#f2", "size",
+                            "#f3", "z", "#pk", "partitionKey"), request.expressionAttributeNames());
+                    assertEquals(Map.of(":v0", AttributeValue.fromNul(true),
+                            ":v1", AttributeValue.fromM(Map.of("kept", AttributeValue.fromBool(true))),
+                            ":v2", AttributeValue.fromN("-9007199254740991"),
+                            ":v3", AttributeValue.fromL(List.of(AttributeValue.fromM(
+                                    Map.of("n", AttributeValue.fromN("1.0E-130")))))),
+                            request.expressionAttributeValues());
+                    assertEquals(Map.of("partitionKey", AttributeValue.fromS(key.partitionKey()),
+                            "sortKey", AttributeValue.fromS(
+                                    key.sortKey() == null ? key.partitionKey() : key.sortKey())), request.key());
+                    assertEquals(before, fields);
+                }
+                for (DynamoDbException nativeError : List.of(
+                        nativeFailure(400, true), nativeFailure(400, false), nativeFailure(503, false))) {
+                    clearInvocations(sdk);
+                    doThrow(nativeError).when(sdk).updateItem(any(UpdateItemRequest.class));
+                    var failure = assertThrows(MulticloudDbException.class,
+                            () -> client.update(ADDRESS, KEYS.get(0), fields));
+                    assertEquals(nativeError instanceof ConditionalCheckFailedException
+                                    ? MulticloudDbErrorCategory.NOT_FOUND : nativeError.statusCode() == 400
+                                    ? MulticloudDbErrorCategory.INVALID_REQUEST : MulticloudDbErrorCategory.TRANSIENT_FAILURE,
+                            failure.error().category());
+                    assertEquals(nativeError.statusCode() == 503, failure.error().retryable());
+                    assertEquals("update", failure.error().operation());
+                    assertEquals(nativeError.statusCode(), failure.diagnostics().statusCode());
+                    assertEquals(StatusCodeDomain.HTTP, failure.diagnostics().statusCodeDomain());
+                    assertEquals(OperationOutcome.FAILURE, failure.diagnostics().outcome());
+                    assertSame(nativeError, failure.getCause());
+                    verify(sdk).updateItem(any(UpdateItemRequest.class));
+                    verifyNoMoreInteractions(sdk);
+                }
+            }
+        }
+    }
+
+    private static DynamoDbException nativeFailure(int status, boolean missing) {
+        DynamoDbException error = missing
+                ? mock(ConditionalCheckFailedException.class) : mock(DynamoDbException.class);
+        when(error.statusCode()).thenReturn(status);
+        when(error.getMessage()).thenReturn("native failure");
+        return error;
     }
 
     private static int nativeDepth(AttributeValue value) {

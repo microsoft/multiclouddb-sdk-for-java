@@ -132,12 +132,15 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     }
 
     @Override
-    public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
+    public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options) {
         return observe(OperationNames.UPDATE, start -> {
             checkOpen(OperationNames.UPDATE);
             try {
-                DocumentValidator.validate(document, OperationNames.UPDATE);
-                OperationResponse<Void> result = providerClient.update(address, key, document, options);
+                DocumentValidator.validate(fields, OperationNames.UPDATE);
+                PartialUpdateValidator.validate(fields, options);
+                checkCapability(Capability.PARTIAL_UPDATE, OperationNames.UPDATE,
+                        "Portable partial update is not supported by provider " + config.provider().id());
+                OperationResponse<Void> result = providerClient.update(address, key, fields, options);
                 LOG.debug("update completed: address={}, key={}, duration={}ms",
                         address, key, start.elapsed().toMillis());
                 return complete(result, OperationNames.UPDATE, OperationOutcome.SUCCESS, start);

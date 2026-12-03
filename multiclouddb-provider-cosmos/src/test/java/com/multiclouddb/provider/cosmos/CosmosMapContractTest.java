@@ -10,6 +10,8 @@ import ch.qos.logback.core.read.ListAppender;
 import com.azure.cosmos.*;
 import com.azure.cosmos.models.CosmosItemRequestOptions;
 import com.azure.cosmos.models.CosmosItemResponse;
+import com.azure.cosmos.models.CosmosPatchOperations;
+import com.azure.cosmos.models.CosmosPatchItemRequestOptions;
 import com.azure.cosmos.models.CosmosQueryRequestOptions;
 import com.azure.cosmos.models.CosmosContainerProperties;
 import com.azure.cosmos.models.FeedResponse;
@@ -56,6 +58,9 @@ class CosmosMapContractTest {
     private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {};
 
     record Customer(String displayName) {}
+
+    @JsonIgnoreProperties("keep")
+    static class AnnotatedMap extends LinkedHashMap<String, Object> {}
 
     // The application, not the adapter, chooses how provider root metadata is handled.
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -198,8 +203,8 @@ class CosmosMapContractTest {
         when(database.getContainer(ADDRESS.collection())).thenReturn(container);
         when(container.createItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
                 .thenReturn(response);
-        when(container.replaceItem(any(Map.class), anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenReturn(response);
+        when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
+                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(response);
         when(container.upsertItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
                 .thenReturn(response);
         when(response.getStatusCode()).thenReturn(201);
@@ -228,7 +233,7 @@ class CosmosMapContractTest {
                      .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
                      .build())) {
             for (var write : List.of(client.create(ADDRESS, KEY, Map.of()),
-                    client.update(ADDRESS, KEY, Map.of()), client.upsert(ADDRESS, KEY, Map.of()))) {
+                    client.update(ADDRESS, KEY, Map.of("name", "Ada")), client.upsert(ADDRESS, KEY, Map.of()))) {
                 var diag = write.diagnostics();
                 assertEquals(OperationOutcome.SUCCESS, diag.outcome());
                 assertEquals(201, diag.statusCode());
@@ -586,7 +591,122 @@ class CosmosMapContractTest {
     }
 
     @Test
-    void cosmosAllWriteOperationsMatchLegacyNativeTreesAndReadFiltersBeforeValidation() throws Exception {
+    void updateUsesOnePatchWithLiteralPathsAndNormalizesNativeFailures() throws Exception {
+        CosmosClient sdk = mock(CosmosClient.class);
+        CosmosDatabase database = mock(CosmosDatabase.class);
+        CosmosContainer container = mock(CosmosContainer.class);
+        when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
+        when(database.getContainer(ADDRESS.collection())).thenReturn(container);
+        @SuppressWarnings("unchecked")
+        CosmosItemResponse<Map> response = mock(CosmosItemResponse.class);
+        when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
+                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(response);
+        CosmosPatchOperations patch = mock(CosmosPatchOperations.class, RETURNS_SELF);
+        try (var patches = mockStatic(CosmosPatchOperations.class);
+             var builders = mockConstruction(CosmosClientBuilder.class,
+                     withSettings().defaultAnswer(RETURNS_SELF),
+                     (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+             MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
+                     .provider(ProviderId.COSMOS)
+                     .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
+                     .build())) {
+            patches.when(CosmosPatchOperations::create).thenReturn(patch);
+            var fields = new LinkedHashMap<String, Object>();
+            fields.put("z", List.of(1, "two"));
+            fields.put("a/b~c", Map.of("kept", true));
+            fields.put("a.b", null);
+            fields.put(".", Map.of());
+            fields.put("/", List.of());
+            fields.put("~", -9_007_199_254_740_991L);
+            for (int i = 6; i < 10; i++) fields.put("f" + i, i);
+            var before = new LinkedHashMap<>(fields);
+            for (var key : KEYS) {
+                clearInvocations(container, patch);
+                client.update(ADDRESS, key, fields);
+                verify(container).patchItem(
+                        eq(key.sortKey() == null ? key.partitionKey() : key.sortKey()),
+                        eq(new PartitionKey(key.partitionKey())), same(patch),
+                        argThat(options -> Boolean.FALSE.equals(options.isContentResponseOnWriteEnabled())),
+                        eq(Map.class));
+                verifyNoMoreInteractions(container);
+                var order = inOrder(patch);
+                order.verify(patch).set("/.", fields.get("."));
+                order.verify(patch).set("/~1", fields.get("/"));
+                order.verify(patch).set("/a.b", null);
+                order.verify(patch).set("/a~1b~0c", fields.get("a/b~c"));
+                for (int i = 6; i < 10; i++) order.verify(patch).set("/f" + i, i);
+                order.verify(patch).set("/z", fields.get("z"));
+                order.verify(patch).set("/~0", fields.get("~"));
+                verifyNoMoreInteractions(patch);
+                assertEquals(before, fields);
+            }
+            for (int status : new int[]{404, 413, 429}) {
+                var nativeError = mock(CosmosException.class);
+                when(nativeError.getStatusCode()).thenReturn(status);
+                when(nativeError.getMessage()).thenReturn("native failure");
+                when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
+                        any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenThrow(nativeError);
+                clearInvocations(container);
+                var failure = assertThrows(MulticloudDbException.class,
+                        () -> client.update(ADDRESS, KEY, fields));
+                assertEquals(status == 404 ? MulticloudDbErrorCategory.NOT_FOUND : status == 413
+                        ? MulticloudDbErrorCategory.INVALID_REQUEST : MulticloudDbErrorCategory.THROTTLED,
+                        failure.error().category());
+                assertEquals(status == 429, failure.error().retryable());
+                assertEquals("update", failure.error().operation());
+                assertEquals(status, failure.diagnostics().statusCode());
+                assertEquals(StatusCodeDomain.HTTP, failure.diagnostics().statusCodeDomain());
+                assertEquals(OperationOutcome.FAILURE, failure.diagnostics().outcome());
+                assertSame(nativeError, failure.getCause());
+                verify(container).patchItem(anyString(), any(PartitionKey.class), same(patch),
+                        any(CosmosPatchItemRequestOptions.class), eq(Map.class));
+                verifyNoMoreInteractions(container);
+            }
+        }
+    }
+
+    @Test
+    void updatePreservesAnnotatedMapEntriesInNativeSerializedBody() throws Exception {
+        CosmosClient sdk = mock(CosmosClient.class);
+        CosmosDatabase database = mock(CosmosDatabase.class);
+        CosmosContainer container = mock(CosmosContainer.class);
+        when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
+        when(database.getContainer(ADDRESS.collection())).thenReturn(container);
+        @SuppressWarnings("unchecked")
+        CosmosItemResponse<Map> response = mock(CosmosItemResponse.class);
+        when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
+                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenAnswer(call -> {
+                    // Tests run on the classpath; do not export native internals to the provider module.
+                    Class<?> optionsType = Class.forName("com.azure.cosmos.implementation.RequestOptions");
+                    byte[] body = (byte[]) Class.forName("com.azure.cosmos.implementation.patch.PatchUtil")
+                            .getMethod("serializeCosmosPatchToByteArray", CosmosPatchOperations.class, optionsType)
+                            .invoke(null, call.getArgument(2), optionsType.getConstructor().newInstance());
+                    JsonNode value = MAPPER.readTree(body).at("/operations/0/value");
+                    assertEquals(7, value.path("keep").intValue());
+                    assertEquals("ok", value.path("other").textValue());
+                    assertEquals(2, value.size());
+                    return response;
+                });
+        try (var builders = mockConstruction(CosmosClientBuilder.class,
+                withSettings().defaultAnswer(RETURNS_SELF),
+                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+             MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
+                     .provider(ProviderId.COSMOS)
+                     .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
+                     .build())) {
+            var payload = new AnnotatedMap();
+            payload.put("keep", 7);
+            payload.put("other", "ok");
+            client.update(ADDRESS, KEY, Map.of("payload", payload));
+            assertEquals(Map.of("keep", 7, "other", "ok"), payload);
+            verify(container).patchItem(eq(KEY.sortKey()), eq(new PartitionKey(KEY.partitionKey())),
+                    any(CosmosPatchOperations.class), any(CosmosPatchItemRequestOptions.class), eq(Map.class));
+            verifyNoMoreInteractions(container);
+        }
+    }
+
+    @Test
+    void cosmosFullWriteOperationsMatchLegacyNativeTreesAndReadFiltersBeforeValidation() throws Exception {
         CosmosClient sdk = mock(CosmosClient.class);
         CosmosDatabase database = mock(CosmosDatabase.class);
         CosmosContainer container = mock(CosmosContainer.class);
@@ -596,9 +716,6 @@ class CosmosMapContractTest {
         when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
         when(database.getContainer(ADDRESS.collection())).thenReturn(container);
         when(container.createItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenAnswer(call -> { captured.set(call.getArgument(0)); return response; });
-        when(container.replaceItem(any(Map.class), anyString(), any(PartitionKey.class),
-                any(CosmosItemRequestOptions.class)))
                 .thenAnswer(call -> { captured.set(call.getArgument(0)); return response; });
         when(container.upsertItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
                 .thenAnswer(call -> { captured.set(call.getArgument(0)); return response; });
@@ -616,7 +733,7 @@ class CosmosMapContractTest {
                     expected.put("id", key.sortKey() == null ? key.partitionKey() : key.sortKey());
                     expected.put("partitionKey", key.partitionKey());
                     if (options.ttlSeconds() != null) expected.put("ttl", options.ttlSeconds());
-                    for (String op : List.of("create", "update", "upsert")) {
+                    for (String op : List.of("create", "upsert")) {
                         clearInvocations(container);
                         write(client, op, key, input, options);
                         assertNativeTree(expected, MAPPER.valueToTree(captured.get()));
@@ -630,12 +747,10 @@ class CosmosMapContractTest {
                         var invocation = mockingDetails(container).getInvocations().iterator().next();
                         assertEquals(switch (op) {
                             case "create" -> "createItem";
-                            case "update" -> "replaceItem";
                             default -> "upsertItem";
                         }, invocation.getMethod().getName());
                         assertEquals(new PartitionKey(key.partitionKey()),
-                                invocation.getArgument(op.equals("update") ? 2 : 1));
-                        if (op.equals("update")) assertEquals(expected.get("id").textValue(), invocation.getArgument(1));
+                                invocation.getArgument(1));
                     }
                 }
             }

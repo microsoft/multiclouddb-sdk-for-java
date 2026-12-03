@@ -263,34 +263,32 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     }
 
     /**
-     * Replaces an existing document in the specified container.
-     * <p>
-     * Uses the Cosmos DB {@code replaceItem} API, which requires the item to already
-     * exist — the operation fails with {@link com.multiclouddb.api.MulticloudDbErrorCategory#NOT_FOUND}
-     * if no matching item is found. The system fields {@code id} and {@code partitionKey}
-     * are injected before the write, consistent with {@link #create}.
+     * Sets validated literal top-level fields with one native patch, without a
+     * pre-read. Omitted fields are preserved and a missing item returns NOT_FOUND.
      *
      * @param address  the logical database + container
-     * @param key      the document key identifying the item to replace
-     * @param document the new document payload; replaces the entire stored document
-     * @param options  operation options (currently unused by this provider)
+     * @param key      the document key identifying the item to update
+     * @param fields   fields validated by the shared client
+     * @param options  operation options; TTL assignment is not supported
      * @throws com.multiclouddb.api.MulticloudDbException category {@code NOT_FOUND} (404) if the item
      *         does not exist
      */
     @Override
-    public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
+    public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options) {
         checkOpen(OperationNames.UPDATE);
         try {
             CosmosContainer container = getContainer(address);
-            Map<String, Object> doc = ItemMapper.write(document);
             String cosmosId = key.sortKey() != null ? key.sortKey() : key.partitionKey();
-            doc.put(CosmosConstants.FIELD_ID, cosmosId);
-            doc.put(CosmosConstants.FIELD_PARTITION_KEY, key.partitionKey());
-            if (options != null && options.ttlSeconds() != null) {
-                doc.put(CosmosConstants.FIELD_TTL, options.ttlSeconds());
+            CosmosPatchOperations patch = CosmosPatchOperations.create();
+            for (var entry : new TreeMap<>(ItemMapper.write(fields)).entrySet()) {
+                String path = "/" + entry.getKey().replace("~", "~0").replace("/", "~1");
+                patch.set(path, entry.getValue());
             }
             PartitionKey pk = resolvePartitionKey(key);
-            CosmosItemResponse<Map<String, Object>> response = container.replaceItem(doc, cosmosId, pk, new CosmosItemRequestOptions());
+            CosmosPatchItemRequestOptions patchOptions = new CosmosPatchItemRequestOptions();
+            patchOptions.setContentResponseOnWriteEnabled(false);
+            CosmosItemResponse<?> response = container.patchItem(
+                    cosmosId, pk, patch, patchOptions, Map.class);
             logItemDiagnostics(OperationNames.UPDATE, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.UPDATE));
         } catch (CosmosException e) {

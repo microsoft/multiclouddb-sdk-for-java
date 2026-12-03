@@ -48,6 +48,8 @@ import software.amazon.awssdk.services.dynamodb.model.KeySchemaElement;
 import software.amazon.awssdk.services.dynamodb.model.KeyType;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutItemResponse;
+import software.amazon.awssdk.services.dynamodb.model.UpdateItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.UpdateItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.ReturnConsumedCapacity;
 import software.amazon.awssdk.services.dynamodb.model.DescribeTableRequest;
 import software.amazon.awssdk.services.dynamodb.model.DescribeTableResponse;
@@ -294,47 +296,53 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
     }
 
     /**
-     * Replaces an existing item in DynamoDB (conditional put).
-     * <p>
-     * Uses a {@code PutItem} with an {@code attribute_exists(partitionKey)} condition
-     * expression. If no item with the given key exists, the operation fails with
-     * {@link com.multiclouddb.api.MulticloudDbErrorCategory#CONFLICT} (mapped from
-     * DynamoDB's {@code ConditionalCheckFailedException}).
+     * Sets validated top-level attributes with one conditional UpdateItem,
+     * preserving omitted attributes and rejecting missing items without a pre-read.
      *
      * @param address  the logical database + collection
-     * @param key      the document key identifying the item to replace
-     * @param document the new document payload; replaces all attributes of the stored item
-     * @param options  operation options (currently unused by this provider)
+     * @param key      the document key identifying the item to update
+     * @param fields   fields validated by the shared client
+     * @param options  operation options; TTL assignment is not supported
      * @throws com.multiclouddb.api.MulticloudDbException category {@code NOT_FOUND} if the
      *         item does not exist
      */
     @Override
-    public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
+    public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options) {
         checkOpen(OperationNames.UPDATE);
         try {
-            Map<String, AttributeValue> item = DynamoItemMapper.mapToAttributeMap(document);
-            item.put(DynamoConstants.ATTR_PARTITION_KEY, AttributeValue.fromS(key.partitionKey()));
-            item.put(DynamoConstants.ATTR_SORT_KEY, AttributeValue.fromS(
+            Map<String, AttributeValue> itemKey = new LinkedHashMap<>();
+            itemKey.put(DynamoConstants.ATTR_PARTITION_KEY, AttributeValue.fromS(key.partitionKey()));
+            itemKey.put(DynamoConstants.ATTR_SORT_KEY, AttributeValue.fromS(
                     key.sortKey() != null ? key.sortKey() : key.partitionKey()));
-            if (options != null && options.ttlSeconds() != null) {
-                long expiryEpoch = Instant.now().getEpochSecond() + options.ttlSeconds();
-                item.put(DynamoConstants.ATTR_TTL_EXPIRY, AttributeValue.fromN(String.valueOf(expiryEpoch)));
+            Map<String, String> names = new LinkedHashMap<>();
+            Map<String, AttributeValue> values = new LinkedHashMap<>();
+            StringJoiner assignments = new StringJoiner(", ", "SET ", "");
+            int index = 0;
+            for (var entry : new TreeMap<>(fields).entrySet()) {
+                String name = "#f" + index;
+                String value = ":v" + index++;
+                names.put(name, entry.getKey());
+                values.put(value, DynamoItemMapper.documentValueToAttribute(entry.getValue()));
+                assignments.add(name + " = " + value);
             }
+            names.put("#pk", DynamoConstants.ATTR_PARTITION_KEY);
 
-            PutItemRequest request = PutItemRequest.builder()
+            UpdateItemRequest request = UpdateItemRequest.builder()
                     .tableName(resolveTableName(address))
-                    .item(item)
-                    .conditionExpression("attribute_exists(" + DynamoConstants.ATTR_PARTITION_KEY + ")")
+                    .key(itemKey)
+                    .updateExpression(assignments.toString())
+                    .expressionAttributeNames(names)
+                    .expressionAttributeValues(values)
+                    .conditionExpression("attribute_exists(#pk)")
                     .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL)
                     .build();
 
-            PutItemResponse response = dynamoClient.putItem(request);
+            UpdateItemResponse response = dynamoClient.updateItem(request);
             logItemDiagnostics(OperationNames.UPDATE, address, pointRequestId(response),
                     response.consumedCapacity());
             return new OperationResponse<>(null, pointDiagnostics(OperationNames.UPDATE, response, response.consumedCapacity()));
         } catch (ConditionalCheckFailedException e) {
-            // attribute_exists() guard failed — item does not exist; map to NOT_FOUND
-            // to match the contract and the behaviour of Cosmos (HTTP 404) and Spanner (NOT_FOUND).
+            // The existence guard distinguishes a missing update target from a create conflict.
             Map<String, String> details = new java.util.LinkedHashMap<>();
             if (e.awsErrorDetails() != null) {
                 details.put("errorCode", e.awsErrorDetails().errorCode());

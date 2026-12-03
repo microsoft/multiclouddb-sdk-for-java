@@ -34,6 +34,7 @@ class DocumentValidationConformanceTest {
                 Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY);
         for (ProviderId provider : List.of(ProviderId.COSMOS, ProviderId.DYNAMO, ProviderId.SPANNER)) {
             var boundary = mock(MulticloudDbProviderClient.class);
+            when(boundary.capabilities()).thenReturn(new CapabilitySet(List.of(Capability.PARTIAL_UPDATE_CAP)));
             when(boundary.create(any(), any(), anyMap(), any())).thenReturn(
                     new OperationResponse<>(null, OperationDiagnostics.builder(provider, "create").build()));
             when(boundary.update(any(), any(), anyMap(), any())).thenReturn(
@@ -98,6 +99,7 @@ class DocumentValidationConformanceTest {
     void depthAndNativeSizeDelegationAreConsistentAcrossProvidersAndWrites() throws Exception {
         for (ProviderId provider : List.of(ProviderId.COSMOS, ProviderId.DYNAMO, ProviderId.SPANNER)) {
             var boundary = mock(MulticloudDbProviderClient.class);
+            when(boundary.capabilities()).thenReturn(new CapabilitySet(List.of(Capability.PARTIAL_UPDATE_CAP)));
             when(boundary.create(any(), any(), anyMap(), any())).thenReturn(
                     new OperationResponse<>(null, OperationDiagnostics.builder(provider, "create").build()));
             when(boundary.update(any(), any(), anyMap(), any())).thenReturn(
@@ -162,7 +164,10 @@ class DocumentValidationConformanceTest {
     private static void verifyWrite(MulticloudDbProviderClient boundary, String operation, Map<String, Object> input) {
         switch (operation) {
             case "create" -> verify(boundary).create(eq(ADDRESS), eq(KEY), same(input), same(OPTIONS));
-            case "update" -> verify(boundary).update(eq(ADDRESS), eq(KEY), same(input), same(OPTIONS));
+            case "update" -> {
+                verify(boundary).capabilities();
+                verify(boundary).update(eq(ADDRESS), eq(KEY), same(input), same(OPTIONS));
+            }
             case "upsert" -> verify(boundary).upsert(eq(ADDRESS), eq(KEY), same(input), same(OPTIONS));
             default -> throw new AssertionError(operation);
         }

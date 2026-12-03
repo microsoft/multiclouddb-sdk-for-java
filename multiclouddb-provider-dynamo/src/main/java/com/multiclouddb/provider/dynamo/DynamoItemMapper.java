@@ -29,7 +29,7 @@ final class DynamoItemMapper {
         return result;
     }
 
-    private static AttributeValue documentValueToAttribute(Object value) {
+    static AttributeValue documentValueToAttribute(Object value) {
         if (value == null) return AttributeValue.fromNul(true);
         if (value instanceof String text) return AttributeValue.fromS(text);
         if (value instanceof Boolean bool) return AttributeValue.fromBool(bool);

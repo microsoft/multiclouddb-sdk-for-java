@@ -206,13 +206,13 @@ As an application developer, I receive consistent validation of measurable input
 
 **Why this priority**: Native representations and partial-update state prevent a common input byte count from predicting storage success. Identical data can succeed on one provider and fail on another; this limitation must be explicit. Exact neutral-value and nesting checks still fail consistently before native I/O.
 
-**Independent Test**: Explicit provider mocks accept delegation of valid large inputs and depth 31/32; depth 33 fails before delegation for all three write operations. Root Map is depth zero. No live service is required for these checks.
+**Independent Test**: With the required capabilities enabled, provider mocks receive valid large inputs and inputs at depths 31 and 32. Depth 33 fails before delegation for all three write operations. The root Map is depth zero.
 
 **Acceptance Scenarios**:
 
 1. **Given** supported input at or above the former size boundary, **When** it is written, **Then** the common validator does not measure/reject it by bytes; native size constraints still apply.
 2. **Given** 33 nested Map/List levels below the root, **When** create/update/upsert is called, **Then** non-retryable `INVALID_REQUEST` occurs before provider delegation.
-3. **Given** at most 32 nested levels, **When** other input checks pass, **Then** the request reaches the provider; empty containers count, scalars do not, and native success is not guaranteed.
+3. **Given** at most 32 nested levels, **When** other input and capability checks pass, **Then** the request reaches the provider; empty containers count, scalars do not, and native success is not guaranteed.
 4. **Given** a native size/quota failure, **Then** existing provider-neutral normalization applies, potentially after network I/O/cost; unchanged oversized inputs must not be blindly retried.
 
 ---
@@ -681,6 +681,14 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
 - **FR-019**: The SDK MUST define the “portable contract” as the default behavior for all provider-neutral APIs, and it MUST NOT require provider-specific code for the portable contract.
 - **FR-020**: Provider-specific features/behaviors MUST be available only via explicit opt-in through SDK configuration and MUST NOT change default portable behavior unless the user explicitly enables them. Code-level escape hatches (hooks, interceptors, direct native client access) are not part of the public API.
 - **FR-021**: When a provider-specific feature/behavior is enabled, the SDK MUST make it obvious to the user that portability may be reduced (e.g., via metadata, documentation, and/or structured warnings).
+
+#### Partial Update Contract
+
+- `update()` MUST atomically set 1 to 10 literal top-level fields on an existing item and preserve omitted fields. Nested Maps/Lists replace the whole value; null is stored, not deleted. Success returns `OperationResponse<Void>`; a missing item on a supported provider fails with `NOT_FOUND`.
+- Names MUST be non-blank and at most 50,000 UTF-8 bytes; do not trim them. Reject `_`-prefixed names, case-insensitive `id`, `partitionKey`, `sortKey`, `ttl`, `ttlExpiry`, `data`, and the `ttlSeconds` option.
+- Validate neutral values and update inputs before checking `PARTIAL_UPDATE`. Invalid input fails with non-retryable `INVALID_REQUEST`; an absent or unsupported capability fails with non-retryable `UNSUPPORTED_CAPABILITY` without provider I/O. Cosmos DB and DynamoDB use one native write without a pre-read; Spanner is unsupported.
+- **TTL exception:** Cosmos DB can restart a relative TTL; DynamoDB preserves absolute expiry. Callers requiring fixed expiry MUST NOT update TTL-bearing items ([issue #113](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113)).
+- Atomic writes do not guarantee immediate read visibility. Native size limits apply to the resulting item (FR-060). [Replace-if-present](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115) is out of scope.
 
 #### Portable Resource Provisioning Requirements
 
@@ -1174,7 +1182,7 @@ The following operators and functions form the portable query subset, available 
 - **Row-level TTL scope**: The SDK supports row-level (document-level) TTL only. Cell-level TTL (per-field expiration) as found in Cassandra is not supported because the native TTL engines in Cosmos DB and DynamoDB operate at the row/item level. Applications migrating from Cassandra cell-level TTL should evaluate whether row-level TTL is sufficient for their use case.
 - **TTL precision**: TTL expiration is approximate. Providers may enforce TTL with varying granularity (e.g., Cosmos DB checks TTL in the background periodically, DynamoDB typically deletes within 48 hours of expiration). The SDK does not guarantee exact-second expiration precision.
 - **Write timestamp source**: Write timestamps are sourced from the provider's system metadata (e.g., Cosmos DB `_ts`, DynamoDB stream record timestamps). The SDK does not maintain its own write timestamps. Precision and availability may vary by provider.
-- **Native size enforcement**: The former 399 KiB logical JSON estimate is removed. Native SDK/service constraints govern size, including final state after Spanner partial updates. Exact input depth is limited to 32 nested Map/List levels below the root; numeric input bounds are enforced separately under FR-061. No native-fit guarantee, bypass or automatic offload is added.
+- **Native size enforcement**: The former 399 KiB logical JSON estimate is removed. Native SDK/service constraints govern the final stored size. Exact input depth is limited to 32 nested Map/List levels below the root; numeric input bounds are enforced separately under FR-061. No native-fit guarantee, bypass or automatic offload is added.
 - **Uniform quota limits**: The SDK documents and surfaces provider quota constraints (e.g., logical partition size limits, throughput caps) in a uniform way. While exact quota values may differ by provider, the SDK ensures that quota-related failures are reported through the standard error model with consistent categorization.
 - **Multi-tenancy patterns**: The SDK does not enforce tenant isolation. Multi-tenant applications can use partition key schemes to scope data by tenant (e.g., including an organization code in the partition key value) and use the existing `partitionKey` query scope (FR-039) to restrict queries to a single tenant's data. For stronger isolation (per-tenant encryption, noisy-neighbor protection), applications should use collection-per-tenant or account-per-tenant patterns with provider fleet management features. This is a deployment architecture decision, not an SDK-level concern.
 - Every Java source file in all modules (main and test) carries the standard Microsoft MIT copyright header as its first two lines. This applies to all 117 Java files across `multiclouddb-api`, `multiclouddb-conformance`, `multiclouddb-provider-cosmos`, `multiclouddb-provider-dynamo`, `multiclouddb-provider-spanner`, and `multiclouddb-samples`. A `LICENSE` file at the repository root contains the full MIT license text. The per-file header is:
@@ -1287,7 +1295,7 @@ This checklist is used to accept the feature as “done” at the spec level.
 
 ### Exact Write Validation and Native Size/Quota Limits
 
-- [ ] Supported large inputs pass common validation without byte measurement; depth 31/32 delegates and depth 33 fails before native I/O for all providers/write operations. Native schema/item limits remain applicable, without a native-fit or identical-persistence guarantee.
+- [ ] Valid large inputs pass common validation without byte measurement. Depth 31/32 reaches providers with the required capability; depth 33 fails before native I/O. Native schema and item limits still apply.
 - [ ] Common write validation enforces the neutral input contract and root-zero nesting limit of 32, not a byte estimate. Native size rejection is normalized, but acceptance can differ across providers and passing input validation does not guarantee native fit.
 - [ ] The guide documents exact input validation, native size/quota constraints, partial-update limitations and the possibility of provider-dependent success/failure.
 - [ ] When a provider-specific quota limit is reached, the SDK surfaces a provider-neutral error with clear categorization and actionable guidance.

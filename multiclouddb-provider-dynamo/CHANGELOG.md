@@ -21,6 +21,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** `update()` now changes only the supplied attributes instead of replacing the item.
+  See [update migration](../docs/guide.md#update-migration).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - Expose operation diagnostics with available consumed capacity and native metadata.
   **Breaking:** point SPI return types change; see
   [response migration](../docs/guide.md#response-migration).
