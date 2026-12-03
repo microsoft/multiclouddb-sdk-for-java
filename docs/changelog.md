@@ -24,18 +24,8 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Changed:**
 
-- **Breaking partial updates:** `update()` now sets/replaces 1 to 10 literal
-  top-level fields on Cosmos/Dynamo in one native write, preserving omitted
-  fields and rejecting missing items. `partial_update` gates Spanner and legacy
-  providers as unsupported. Reserved-name and TTL-option checks run before I/O;
-  neutral-value/numeric/depth validation is retained without serialized-size
-  estimation or new read/query filtering. Existing expiry timing is an explicitly
-  accepted scope exception pending [#113](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113):
-  Cosmos can restart relative TTL while Dynamo preserves absolute expiry.
-  Do not use update when a fixed expiry must survive. Native resulting-size
-  acceptance also remains provider-dependent. `replace()` is deferred
-  to [#115](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115);
-  upsert is not replace-if-present. See [migration](guide.md#update---partial-update).
+- **Breaking:** `update()` now changes only the supplied fields on Cosmos DB and DynamoDB; Spanner is unsupported.
+  See [update migration](guide.md#update-migration).
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - **Breaking:** Point, cursor-discovery and management calls now return
   `OperationResponse<T>`. Missing reads return a null result with `NOT_FOUND`.
@@ -72,8 +62,7 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   native SDK/service size enforcement; identical input may succeed on one provider
   and fail on another. Common create/update/upsert validation permits 32 nested
   Map/List levels below the root Map (depth zero), with neutral-type, key,
-  finite-number and cycle checks retained. Cosmos HTTP 413 is normalized to
-  non-retryable `INVALID_REQUEST`; see the Cosmos entry below.
+  finite-number and cycle checks retained.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - **Breaking:** Replace Jackson payload types with Map/Object in point-read
   and change-feed results; applications own object mapping. Cursor persistence
@@ -336,11 +325,9 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 - Point SPI return types change; see [response migration](guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-- The legacy Spanner SPI update transaction preserves previously written fields.
-  Portable `update()` now declares unsupported on Spanner; Cosmos and Dynamo
-  implement the capability-gated shallow partial-update contract.
+- The legacy Spanner SPI update preserves previously written fields.
 - Document field named `data` is rejected with `MulticloudDbException(INVALID_REQUEST)` (case-insensitive — Spanner resolves column names case-insensitively). The `data` column is reserved for the internal `FIELD_DATA` metadata.
-- `upsert()` is a full document replace; columns absent from the upserted document become NULL on read (matches the Cosmos / DynamoDB upsert contract).
+- `upsert()` replaces the SDK-visible document; fields omitted from the new document are no longer returned by `read()`.
 - Customer-managed tables require a `data STRING(MAX)` column. Tables created by `ensureContainer()` already include it; tables provisioned outside the SDK must run `ALTER TABLE <table> ADD COLUMN data STRING(MAX);`.
 - `ensureDatabase(name)` throws `MulticloudDbException(INVALID_REQUEST)` when `name` does not match the configured `databaseId`.
 - Lifecycle errors are typed: `checkOpen()` throws `MulticloudDbException(CLIENT_CLOSED)`, `ensureDatabase` name-mismatch throws `MulticloudDbException(INVALID_REQUEST)`, replacing the prior raw `IllegalStateException` / `IllegalArgumentException`.
@@ -348,13 +335,11 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Fixed:**
 
-- Treat top-level JSON `null` FIELD_DATA as malformed metadata on legacy SPI update:
-  preserve old columns without stamping a replacement list. `[]` remains valid.
+- When `FIELD_DATA` is missing or malformed (including JSON `null`), reads return all columns and legacy SPI updates leave the field list untouched. `[]` is a valid empty list.
 - Retain native JSON representations for Spanner change-feed values, including
   numeric strings. Metadata-driven INT64 normalization remains deferred.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - Default `ORDER BY` no longer fires for aggregate / `GROUP BY` queries (GoogleSQL rejects with `column not aggregated`). It also no longer duplicates primary-key columns when the caller already sorts by them, and `ORDER BY` detection ignores string literals (so `WHERE comment = ''please ORDER BY date''` is no longer a false positive).
-- Legacy / pre-`FIELD_DATA` rows preserve every column on read and legacy SPI update. When `FIELD_DATA` is absent or malformed, the reader applies the historical "no metadata => no filtering" rule; the legacy SPI update deliberately leaves `FIELD_DATA` alone so the reader''s fallback continues to project all legacy columns. A subsequent `upsert()` or `create()` promotes the row into the metadata regime.
 - `ensureDatabase()` / `ensureContainer()` no longer leak raw `RuntimeException` on non-Spanner failures. `InterruptedException` → `TRANSIENT_FAILURE`; non-Spanner causes inside the admin `ExecutionException` → `PROVIDER_ERROR`.
 - Applications must explicitly convert unsupported Java values (for example, `java.time.Instant`) to supported Map/List/scalar values; common validation rejects them rather than invoking `toString()`.
 

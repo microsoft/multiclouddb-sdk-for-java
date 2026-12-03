@@ -16,10 +16,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- **Breaking:** Implement `update()` with one native `patchItem` instead of full
-  replacement. Encode each name as one JSON Pointer segment and preserve omitted
-  fields; missing items remain NOT_FOUND. Advertise `partial_update`. Native size
-  errors keep existing normalization; patch can restart an existing relative TTL.
+- **Breaking:** `update()` now patches an existing document instead of replacing it.
+  See [update migration](../docs/guide.md#update-migration).
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - Expose operation diagnostics with available RU and native metadata.
   **Breaking:** point SPI return types change; see

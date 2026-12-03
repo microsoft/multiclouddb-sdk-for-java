@@ -35,7 +35,7 @@ for the existing per-provider schema and numeric limitations.
   - [Application-owned mapping](#application-owned-mapping)
   - [create - Insert Only](#create---insert-only)
   - [read - Point Read](#read---point-read)
-  - [update - Partial Update](#update---partial-update)
+  - [Partial update](#partial-update)
   - [upsert - Create or Replace](#upsert---create-or-replace)
   - [delete - Idempotent Delete](#delete---idempotent-delete-silent-on-missing-key)
   - [Document Field Injection](#document-field-injection)
@@ -518,9 +518,7 @@ but the default SPI implementation works correctly for all providers.
 These examples describe the coordinated development Map API and use
 `import java.util.Map;`. Released beta callers must migrate point-read/feed
 payload access and recompile; see [application-owned mapping](#application-owned-mapping).
-Query Map/Object contracts are unchanged. The breaking
-[partial-update contract](#update---partial-update) replaces the old
-provider-specific update semantics.
+Query Map/Object contracts are unchanged.
 
 ### Application-owned mapping
 
@@ -575,8 +573,7 @@ PlainCustomerMapping.Customer restored = mapping.fromMap(result.document());
 #### Supported values and numeric precision
 
 The document root must be a non-null Map; create, update and upsert reject a null
-root with `INVALID_REQUEST` before native I/O. Empty root Maps remain supported
-for create/upsert, but update requires fields. Nested null values remain supported.
+root with `INVALID_REQUEST` before native I/O. Only create and upsert accept an empty root Map.
 Values allow non-null string-keyed Maps, ordered Lists, Strings, Booleans, null,
 and exactly **Integer, Long and Double** for numeric document inputs.
 Cycles, arrays, sets, arbitrary POJOs, invalid keys
@@ -712,9 +709,7 @@ without a payload still retain their key/type/timestamp/provider event ID.
 provider mapper (sets, arrays, POJOs, enums, UUIDs, dates and custom Number
 implementations) and non-finite floating-point values are now rejected with
 `INVALID_REQUEST`. Explicitly map them to the supported Map/List/scalar vocabulary
-in the application; there is no implicit `toString()` fallback. A null document
-root is also invalid for create/update/upsert; create/upsert permit empty root
-Maps, update requires fields, and all writes permit nested empty Maps and nulls.
+in the application; there is no implicit `toString()` fallback.
 Numeric writes now accept only Integer, Long and Double within the
 [supported numeric bounds](#supported-values-and-numeric-precision), including
 nested values. Previously accepted numeric types or out-of-range values must be
@@ -1109,75 +1104,38 @@ if (result != null) {
 Point reads are always efficient because the full key is provided. The provider
 can go directly to the partition/item without scanning.
 
-### update - Partial Update
+<a id="update---partial-update"></a>
 
-`update()` atomically sets or replaces supplied **literal top-level fields** on
-an existing document. Omitted fields survive. A nested Map or List replaces its
-entire field value, not just nested members; null stores an explicit null and
-does not delete a field. Names containing `.`, `/`, or `~` are literal names,
-not paths. The caller must not mutate inputs during the synchronous call.
+### Partial update
 
-Check `Capability.PARTIAL_UPDATE` before use. Cosmos DB and DynamoDB support it;
-Spanner declares it unsupported and the shared client rejects valid updates
-with non-retryable `UNSUPPORTED_CAPABILITY` before provider I/O. Spanner's
-schema-dependent legacy SPI implementation is not the portable contract.
+On Cosmos DB and DynamoDB, `update()` changes 1 to 10 fields on an existing
+document in one atomic write without a pre-read. Omitted fields stay unchanged.
+Success returns an `OperationResponse<Void>` with write diagnostics; a missing
+document throws `MulticloudDbException` with category `NOT_FOUND`.
 
 ```java
 MulticloudDbKey key = MulticloudDbKey.of("customer-456", "order-123");
-client.upsert(addr, key, Map.of("total", 99.95, "status", "pending", "owner", "ana"));
 if (client.capabilities().isSupported(Capability.PARTIAL_UPDATE)) {
     client.update(addr, key, Map.of("status", "shipped"));
-    // total and owner remain unchanged; a missing item fails with NOT_FOUND.
 }
 ```
 
-Atomic writes do not guarantee immediate read visibility. In particular,
-DynamoDB point reads are eventual by default: a read immediately after update
-may return an older document or no document. Verification should poll reads
-with a bounded deadline and check the full expected state; do not repeat the
-write just because a read is stale. The E2E sample demonstrates this distinction.
+Field names like `a.b`, `a/b`, and `a~b` are literal top-level keys. A Map or List
+replaces the whole field; `null` stores a null rather than deleting the field.
+Names are not trimmed and must be non-blank and at most 50,000 UTF-8 bytes.
+Names starting with `_` are reserved, as are `id`, `partitionKey`, `sortKey`,
+`ttl`, `ttlExpiry`, and `data` (case-insensitive). Invalid fields or a `ttlSeconds`
+option fail with `INVALID_REQUEST` before the capability check.
 
-**Key behavior across providers:**
+[Native size limits](#document-size-enforcement) apply to the resulting item.
+If a DynamoDB read is stale or missing after an update, retry the read up to
+a deadline, not the write.
 
-| Behavior | Cosmos DB | DynamoDB | Spanner |
-|----------|-----------|----------|---------|
-| Operation | One `patchItem()` | One conditional `UpdateItem` | Rejected before I/O |
-| If exists | Set supplied fields | Set supplied fields | UNSUPPORTED_CAPABILITY |
-| If not exists | NOT_FOUND | NOT_FOUND | UNSUPPORTED_CAPABILITY |
-| Pre-read / read-merge | None | None | None |
-| Successful response | `OperationResponse<Void>` | `OperationResponse<Void>` | Not supported |
+#### Update migration
 
-Updates require **1 to 10 fields** (the common single-patch limit). Names must
-be non-blank and at most 50,000 UTF-8 bytes. `id`, `partitionKey`, `sortKey`,
-`ttl`, `ttlExpiry`, and `data` are reserved case-insensitively, as are all names
-starting with `_`. Names are not trimmed. These rules restrict update assignments
-only; reads, queries, create and upsert retain their existing field behavior.
-Invalid input fails with non-retryable `INVALID_REQUEST` before capability lookup
-or provider I/O. Over-field-count errors carry `reason=partial_update_field_count_limit`,
-`actualFields` and `maximumFields`.
-
-The existing neutral-value, numeric and 32-level nesting checks apply without
-serializing/reparsing inputs. There is no common input-byte or resulting-document
-size check. Native resulting-item ceilings still differ, so successful input
-validation does not guarantee identical size acceptance across providers.
-See [document size enforcement](#document-size-enforcement).
-
-`ttlSeconds` is rejected on update. As an explicitly accepted scope exception for
-this partial-update increment, existing expiry timing is **not portable**:
-Cosmos patch advances `_ts` and can restart a relative TTL, while Dynamo preserves
-its stored absolute expiry. Do not update TTL-bearing items when a fixed absolute
-expiry must be preserved. Normalization is tracked in
-[issue #113](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113);
-resulting-size semantics are tracked in
-[issue #114](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/114).
-
-**Breaking migration:** Cosmos/Dynamo `update()` no longer removes omitted
-fields; portable Spanner `update()` is now unsupported. Empty updates and
-update-time TTL assignments are rejected. There is no atomic replace-if-present
-API in this increment; `replace()` is deferred to
-[issue #115](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115).
-Use `upsert()` with a complete document only when creating a missing item is
-acceptable. It is not equivalent to replace, and read-then-upsert is not atomic.
+- For full replacement, use `upsert()` only if creating a missing item is acceptable. There is no [replace-if-present API](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115) yet.
+- Do not update a [TTL-bearing item](#document-ttl-time-to-live) if its expiry must stay fixed.
+- On Spanner, valid `update()` calls now fail with `UNSUPPORTED_CAPABILITY`. [Spanner support is tracked separately](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/139).
 
 ### upsert - Create or Replace
 
@@ -1216,13 +1174,8 @@ client.delete(addr, MulticloudDbKey.of("customer-456", "order-123"));
 client.delete(addr, MulticloudDbKey.of("customer-456", "order-123"));
 ```
 
-If you need to detect whether a key exists, use `read()` — it returns a
-non-null response with `result() == null` and `diagnostics().outcome() == NOT_FOUND` when
-the key does not exist, and does not mutate state. Check
-`client.read(addr, key).result() != null`, not whether the response is non-null.
-On supporting providers, `update()` also throws `NOT_FOUND` on a missing key,
-but **modifies the supplied fields on a hit**,
-so it is not a safe pure existence probe.
+To check whether a key exists without changing it, use `client.read(addr, key).result() != null`.
+On a miss, the response is non-null, its result is null, and its diagnostics report `NOT_FOUND`.
 
 **Key behavior across providers:**
 
@@ -2188,8 +2141,7 @@ The portable 24-hour baseline incurs no extra cost on any provider.
 ---
 ## Document TTL (Time-to-Live)
 
-Set a per-document expiry at write time using `OperationOptions.ttlSeconds()`.
-Supported on `create()` and `upsert()`; rejected on partial `update()`.
+Set `OperationOptions.ttlSeconds()` on `create()` or `upsert()`, not on `update()`.
 
 ### Prerequisite: Enable Container-Level TTL
 
@@ -2213,8 +2165,6 @@ client.create(address, key, doc, opts);
 
 // TTL on upsert (create-or-replace)
 client.upsert(address, key, doc, opts);
-
-// update() rejects ttlSeconds; TTL assignment is create/upsert only.
 ```
 
 ### Checking TTL Support
@@ -2230,10 +2180,9 @@ if (client.capabilities().isSupported(Capability.ROW_LEVEL_TTL)) {
 }
 ```
 
-> **Important:** Partial update does not assign or remove TTL attributes.
-> Cosmos patch can nevertheless restart its relative TTL countdown; Dynamo
-> preserves the absolute stored expiry. Fixed-expiry preservation is not portable.
-> Full-document upsert must supply TTL options again when TTL is required.
+Cosmos DB can restart an existing TTL on update; DynamoDB keeps the original
+expiry ([issue #113](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113)).
+Pass `ttlSeconds` again on `upsert()` if the replacement needs a TTL.
 
 ---
 
@@ -2309,9 +2258,8 @@ Cosmos DB has a [2 MB item limit](https://learn.microsoft.com/en-us/azure/cosmos
 and Spanner applies [column, row and mutation/commit limits](https://cloud.google.com/spanner/quotas).
 These measure different representations, not a common input-Map byte count.
 The same input can therefore succeed on one provider and fail on another.
-Cosmos and DynamoDB `update()` preserve omitted fields, so the resulting item
-size cannot be determined from supplied fields alone. Portable Spanner updates
-are capability-gated until the same partial-update contract is implemented.
+For [partial updates](#partial-update), the limit applies to the whole item,
+including unchanged fields ([issue #114](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/114)).
 
 Native failures continue through the existing provider error normalization.
 For example, Cosmos HTTP 413 maps to non-retryable `INVALID_REQUEST`

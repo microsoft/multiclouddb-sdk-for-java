@@ -14,13 +14,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- **Breaking:** `update()` now performs capability-gated shallow top-level partial
-  updates, preserving omitted fields. Cosmos/Dynamo support `partial_update`;
-  Spanner and legacy providers without the capability fail before delegation.
-  Require 1 to 10 fields, reject reserved names and update-time TTL assignments,
-  and reuse neutral-value validation without a JSON size gate. No replace API is
-  added; upsert can create missing items. Native size acceptance and existing
-  TTL expiry timing remain provider-dependent. See [migration](../docs/guide.md#update---partial-update).
+- **Breaking:** `update()` requires `Capability.PARTIAL_UPDATE` and preserves omitted fields.
+  See [update migration](../docs/guide.md#update-migration).
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - **Breaking:** Point, cursor-discovery and management calls now return
   `OperationResponse<T>`. Missing reads return a null result with `NOT_FOUND`.

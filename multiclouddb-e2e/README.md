@@ -93,12 +93,10 @@ the app starts.
    gcloud auth application-default login
    ```
 
-3. Before running, provision the configured `products` table with the SDK's
-   standard `partitionKey`, `sortKey` and `data` columns, plus nullable product
-   columns: `id STRING(MAX)`, `name STRING(MAX)`, `category STRING(MAX)`,
-   `price FLOAT64`, and `inStock BOOL`. `ensureContainer()` creates the standard
-   columns only; it does not add these application columns. Both warm-up and
-   product creation use them before the partial-update capability check.
+3. The `products` table needs `partitionKey`, `sortKey`, and `data`. Provide
+   these nullable columns too: `id STRING(MAX)`, `name STRING(MAX)`,
+   `category STRING(MAX)`, `price FLOAT64`, and `inStock BOOL`.
+   `ensureContainer()` does not add product columns.
 
 4. Run:
    ```bash
@@ -115,8 +113,7 @@ Each run exercises the full CRUD surface on a `products` collection:
 |------|-----------|------------|
 | 1 | Create 5 products | `client.upsert(...)` |
 | 2 | Read one by ID | `client.read(...)` |
-| 3 | Partially update a product when `partial_update` is supported | `client.update(...)` |
-| 4 | Verify changed price/stock and preserved name/category | `client.read(...)` |
+| 3-4 | On Cosmos DB and DynamoDB, update price and stock, then poll until the changes are visible and name and category are unchanged. | `client.update(...)`, `client.read(...)` |
 | 5 | List all (paged) | `client.query(...)` |
 | 6 | Filter by category | `client.query(expression)` |
 | 7 | Filter in-stock + price | `client.query(expression)` |
@@ -137,13 +134,6 @@ This product example uses ordinary price values; it does not verify numeric
 boundaries. The shared [CRUD conformance tests](../multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/CrudConformanceTests.java)
 cover numeric limits, nested values, and read/query/rewrite behavior across
 providers using schema-compatible fixtures.
-
-The partial-update step runs on Cosmos DB and DynamoDB and is explicitly skipped
-on Spanner. Atomic update does not guarantee immediate read visibility:
-the sample polls reads for the full expected state with a five-second deadline
-and 100 ms pauses, without repeating the write. Native read calls retain their
-own timeout behavior. A non-converging result fails with the last observed state.
-The sample does not claim TTL-expiry or native resulting-size parity.
 
 ---
 

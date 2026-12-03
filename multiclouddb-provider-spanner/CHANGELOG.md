@@ -16,10 +16,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- **Breaking:** Explicitly declare `partial_update` unsupported. The shared client
-  rejects portable `update()` before provider I/O. The existing schema-dependent
-  SPI transaction and stored field metadata are unchanged; they do not establish
-  conformance to the new portable update contract.
+- **Breaking:** Portable `update()` now fails with `UNSUPPORTED_CAPABILITY` on Spanner.
+  See [update migration](../docs/guide.md#update-migration).
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
 - Expose operation diagnostics with timing, outcome and available gRPC error status.
   **Breaking:** point SPI return types change; see
@@ -61,9 +59,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Breaking changes
 
-- **The legacy Spanner SPI update transaction preserves previously written fields.** Its read-modify-write transaction merges the field set rather than hiding omitted columns through `FIELD_DATA`. Portable `update()` is unsupported on Spanner; Cosmos and DynamoDB implement the capability-gated shallow partial-update contract. Use a full-document `upsert()` only when creating a missing item is acceptable, not as an atomic replace-if-present.
+- The legacy Spanner SPI update preserves previously written fields.
 - **Document field named `data` is rejected** with `MulticloudDbException(category = INVALID_REQUEST)`. The provider reserves the `data` column for the internal `FIELD_DATA` metadata. The reserved-field check is case-insensitive (Spanner resolves column names case-insensitively); `Data` / `DATA` / `dAtA` are all rejected with the offending field name echoed back so callers can pinpoint which key to rename.
-- **`upsert()` is a full document replace.** Columns absent from the upserted document become NULL on read; this matches the Cosmos / DynamoDB upsert contract. Portable partial modification requires `PARTIAL_UPDATE`, currently supported by Cosmos DB and DynamoDB, not Spanner.
+- `upsert()` replaces the SDK-visible document; fields omitted from the new document are no longer returned by `read()`.
 - **Customer-managed tables require a `data STRING(MAX)` column.** Tables created by `ensureContainer()` already include it; tables provisioned outside the SDK must run `ALTER TABLE <table> ADD COLUMN data STRING(MAX);`.
 - **`ensureDatabase(name)` throws `MulticloudDbException(INVALID_REQUEST)` when `name` does not match the configured `databaseId`.** Operations always route to the client''s configured database; accepting a different name silently provisioned the wrong database previously. To target a different database, construct a new client.
 - **Lifecycle errors are typed.** `checkOpen()` and the `ensureDatabase` name-mismatch validation throw `MulticloudDbException` with categories `CLIENT_CLOSED` and `INVALID_REQUEST` respectively, replacing the prior raw `IllegalStateException` / `IllegalArgumentException`. Consumers that caught the raw JDK exceptions must catch `MulticloudDbException` and branch on `error().category()`.
@@ -71,11 +69,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
-- Treat top-level JSON `null` in `FIELD_DATA` as malformed metadata during
-  legacy SPI updates, preserving old columns without stamping a replacement field
-  list. A valid empty array remains distinct.
+- When `FIELD_DATA` is missing or malformed (including JSON `null`), reads return all columns and legacy SPI updates leave the field list untouched. `[]` is a valid empty list.
 - **Default `ORDER BY` no longer fires for aggregate / `GROUP BY` queries.** The provider previously appended `ORDER BY partitionKey, sortKey` to every SELECT, which GoogleSQL rejects on aggregates with `column not aggregated`. The default is now suppressed when the SQL contains an aggregate function or `GROUP BY`; caller-supplied `ORDER BY` is honoured verbatim. The default also no longer duplicates primary-key columns when the caller already sorts by them — only the missing key is appended as a tiebreaker — and `ORDER BY` detection ignores string literals so `WHERE comment = ''please ORDER BY date''` is no longer a false positive.
-- **Legacy / pre-`FIELD_DATA` rows preserve every column on read and legacy SPI update.** When `FIELD_DATA` is absent or malformed, `SpannerRowMapper` applies the historical "no metadata => no filtering" rule including nulls; the legacy SPI update deliberately leaves `FIELD_DATA` alone so the reader''s fallback continues to project all legacy columns. A subsequent `upsert()` or `create()` promotes the row into the metadata regime by writing a complete `FIELD_DATA` stamp.
 - `ensureDatabase()` / `ensureContainer()` no longer leak raw `RuntimeException` on non-Spanner failures. `InterruptedException` surfaces as `MulticloudDbException(TRANSIENT_FAILURE, retryable=true)` (with the interrupt flag restored); non-Spanner causes inside the admin `ExecutionException` surface as `MulticloudDbException(PROVIDER_ERROR)` preserving the original cause.
 - Applications must explicitly convert unsupported Java values (for example, `java.time.Instant`) to supported Map/List/scalar values; common validation rejects them rather than invoking `toString()`.
 

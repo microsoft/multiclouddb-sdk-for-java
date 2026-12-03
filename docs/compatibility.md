@@ -25,22 +25,9 @@ structural validation is not a storage-success guarantee.
 |-----------|-------------|
 | **Create** | Insert a new document (fails if the key already exists) |
 | **Read** | Point-read by partition key + sort key |
-| **Update** | Capability-gated top-level partial update; Cosmos/Dynamo only, NOT_FOUND if missing |
+| **[Update](guide.md#partial-update)** | Changes only the supplied fields (`PARTIAL_UPDATE`). A missing item fails with `NOT_FOUND` on Cosmos DB and DynamoDB; Spanner fails with `UNSUPPORTED_CAPABILITY`. |
 | **Upsert** | Create or replace - always succeeds |
 | **Delete** | Remove by key (idempotent on missing); `read()` returns a non-null response with null result and `NOT_FOUND` to detect absence |
-
-`partial_update` is supported by Cosmos DB and DynamoDB and explicitly unsupported
-by Spanner. An absent declaration also means unsupported, preventing delegation
-to legacy replacement implementations. Accepted updates use one native write,
-preserve omitted fields and replace supplied nested objects/arrays as whole
-values. Empty updates, more than 10 fields, reserved identity/TTL/data/system
-names and update-time `ttlSeconds` fail before provider I/O.
-
-**Breaking:** update no longer means full replacement on Cosmos/Dynamo, and
-Spanner updates through the portable client now fail with `UNSUPPORTED_CAPABILITY`.
-There is no replace-if-present API yet; upsert can create missing items and is
-not equivalent. Native resulting-size acceptance and existing TTL expiry timing
-are not normalized. See the [complete update contract and migration](guide.md#update---partial-update).
 
 ### Query - Portable Expression DSL
 
@@ -124,9 +111,7 @@ affect application switches, metrics and custom retry policies. The native
 status, message, cause, provider details and diagnostics are preserved, and
 `retryable` remains false. Other status mappings are unchanged.
 
-> ¹ DynamoDB create's existence guard maps to CONFLICT; update's existence guard
-> maps to NOT_FOUND. Other native conditional failures map to CONFLICT. The
-> portable API does not expose ETag-based conditional writes yet (issue #29).
+> ¹ The portable API does not expose ETag-based conditional writes.
 
 ## Payload and numeric limitations
 
