@@ -340,8 +340,9 @@ non-finite numbers, cycles and excessive depth produce `INVALID_REQUEST`.
 
 The existing 399 KiB logical JSON estimate has been removed. Native SDKs/services
 enforce their own size limits, so identical data can succeed on one provider and
-fail on another. Added keys/metadata, encoding and Spanner's retained columns
-during partial updates affect final size. A rejection may involve network calls
+fail on another. Added keys, metadata and encoding affect final size. On Cosmos DB
+and DynamoDB, the item size after a partial update includes unchanged fields.
+Spanner does not support portable `update()`. A rejection may involve network calls
 and cost; do not blindly retry an unchanged oversized write. Passing input
 validation does not guarantee native success. See the
 [guide](../../docs/guide.md#document-size-enforcement).

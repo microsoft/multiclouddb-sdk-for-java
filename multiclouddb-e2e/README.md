@@ -86,6 +86,7 @@ the app starts.
    multiclouddb.connection.projectId=<your-gcp-project-id>
    multiclouddb.connection.instanceId=<your-spanner-instance-id>
    multiclouddb.connection.databaseId=<your-spanner-database-id>
+   multiclouddb.database=<your-spanner-database-id>
    ```
 
 2. Authenticate:

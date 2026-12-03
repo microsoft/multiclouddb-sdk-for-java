@@ -1128,8 +1128,9 @@ Names starting with `_` are reserved, as are `id`, `partitionKey`, `sortKey`,
 option fail with `INVALID_REQUEST` before the capability check.
 
 [Native size limits](#document-size-enforcement) apply to the resulting item.
-If a DynamoDB read is stale or missing after an update, retry the read up to
-a deadline, not the write.
+If a read returns stale data or no document after a successful update, retry only
+the read until it shows the expected state or the deadline expires. Do not repeat
+the write.
 
 #### Update migration
 
