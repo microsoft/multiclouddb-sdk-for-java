@@ -48,7 +48,9 @@ touch but may not have:
   `CHANGELOG.md` (e.g.,
   `multiclouddb-provider-cosmos/CHANGELOG.md`).
 - For config knob changes, read `docs/configuration.md`.
-- For any user-visible change, read `docs/changelog.md`.
+- For any user-visible change, read the affected modules' `CHANGELOG.md`
+  files. `docs/changelog.md` is a link index, not a duplicate release history;
+  update it only when the module list or changelog links change.
 - For specs work, read `spec.md`, `plan.md`, `tasks.md` in full.
 
 If a doc file is **not** in the diff but should have been, that's a
