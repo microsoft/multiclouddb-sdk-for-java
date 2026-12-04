@@ -70,7 +70,7 @@ QueryPage page = client.query(address, query);
 | **Transactions** | Multi-document transactional operations |
 | **Batch operations** | Batch read/write for throughput efficiency |
 | **Strong consistency** | Strongly-consistent reads |
-| **Change feed** | Change feed / change streams — see [guide.md - Change Feeds](guide.md#change-feeds) |
+| **Change feed** | Temporarily disabled on all built-in providers; API retained — see [Change Feeds](guide.md#change-feeds) |
 
 ### Diagnostics & Error Handling
 
@@ -161,26 +161,22 @@ numeric/null mappings. See also
 
 ## Change-Feed History Retention
 
-The portable change-feed read path guarantees a **24-hour** history floor on
-every provider out of the box — a cursor token minted by `ChangeFeedCursor#toToken(serialize)`
-can be replayed for 24 hours regardless of which provider produced it.
+Change Feed is temporarily disabled pending
+[microsoft/multiclouddb-sdk-for-java#134](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/134).
+All built-in providers report both `CHANGE_FEED` and
+`EXTENDED_CHANGE_FEED_HISTORY` unsupported. Public client and direct provider
+feed calls fail with `UNSUPPORTED_CAPABILITY` before feed I/O.
 
-To request a longer server-side retention window, opt in via
-`ChangeFeedConfig.builder().extendedRetention(Duration)` on
-`MulticloudDbClientConfig`. The SDK fails fast at client-build time with
-`UNSUPPORTED_CAPABILITY` (`reason=extended_retention_unavailable`) if the
-target provider does not declare the `EXTENDED_CHANGE_FEED_HISTORY` capability.
+The API types, cursor codecs, configuration and reader implementations remain
+available; no source/binary API is removed by this gate. Existing feed consumers
+must stop calling the disabled operations or remain on the earlier release.
+An extended-retention opt-in fails at client construction with
+`reason=extended_retention_unavailable`, including direct provider construction.
+No feed reader/Streams client is initialized, and ordinary provisioning does not
+enable AVAD policies or create change streams. Existing native resources are
+untouched. The [guide](guide.md#change-feeds) retains the implementation details
+for future re-enablement; its retention examples are not currently executable.
 
-| Provider | Declares `EXTENDED_CHANGE_FEED_HISTORY` | How it is honoured | Practical ceiling |
-|---|---|---|---|
-| Cosmos DB | ✅ | `ensureContainer()` provisions an AVAD `ChangeFeedPolicy` carrying the requested retention. The account must have Continuous Backup enabled; the SDK normalises the "continuous backup required" failure to `UNSUPPORTED_CAPABILITY` (`reason=continuous_backup_required`). | Up to **30 days** on a Continuous Backup 30-day tier; 7 days is the most common ceiling. |
-| Spanner | ✅ | `ensureContainer()` emits `CREATE CHANGE STREAM <table>_changes FOR <table> OPTIONS (value_capture_type = 'NEW_ROW', retention_period = '<value>')` after the table-create (`NEW_ROW` requests new non-key column values; the reader still applies FIELD_DATA filtering). Requests beyond the database's native maximum are normalised to `UNSUPPORTED_CAPABILITY` (`reason=retention_exceeds_native_max`). If a stream of the same name already exists with a different retention, `ensureContainer()` reads back the active retention via `INFORMATION_SCHEMA.CHANGE_STREAM_OPTIONS` and surfaces the mismatch as `UNSUPPORTED_CAPABILITY` (`reason=extended_retention_not_enacted`) so the divergence cannot be silently swallowed. | **7 days** natively; up to **1 year** only on a database explicitly configured for extended retention. |
-| DynamoDB | ❌ | DynamoDB Streams is fixed at 24 h server-side. Calling `client(...).provisionSchema(...)` (or any container-create call) with an `extendedRetention` opt-in fails fast at client-build time. | Drain Streams into a customer-provisioned Kafka cluster (outside the SDK) for >24 h today. SDK-managed archive-on-read via Kafka (customer-provisioned brokers) is on the v1.x roadmap. |
-
-**Cost is provider-shaped** — extending the change-feed history window changes
-your bill differently on each provider; the windows are not interchangeable.
-See `docs/guide.md` → *"Extending change-feed history beyond 24 hours"* for the
-per-provider price-driver detail before opting in.
 ## Default Sort-Key Ordering
 
 All Cosmos DB and DynamoDB query paths return results sorted by the document's

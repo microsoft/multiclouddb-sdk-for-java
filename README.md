@@ -500,11 +500,17 @@ for (Capability cap : caps.all()) {
 | Batch operations | ✓ | ✓ | ✓ |
 | [Partial update](docs/guide.md#partial-update) | ✓ | ✓ | ✗ |
 | Strong consistency | ✓ | ✓ | ✓ |
-| Change feed | ✓ | ✓ | ✓ |
+| Change feed (temporarily disabled) | ✗ | ✗ | ✗ |
 | **Result limit** (`Top N`) | ✓ | ✓ (per-page) | ✓ |
 | **ORDER BY** | ✓ | ✗ | ✓ |
 | **Row-level TTL** | ✓ | ✓ | ✗ |
 | **Write timestamp / metadata** | ✓ | ✗ | ✗ |
+
+Change Feed APIs and implementations remain in the SDK, but all built-in providers
+report `CHANGE_FEED` and `EXTENDED_CHANGE_FEED_HISTORY` unsupported until
+[microsoft/multiclouddb-sdk-for-java#134](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/134)
+finalizes the cursor contract. Feed calls fail with `UNSUPPORTED_CAPABILITY`;
+CRUD and query pagination are unchanged.
 
 ---
 

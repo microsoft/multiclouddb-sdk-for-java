@@ -14,6 +14,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- Temporarily disable Change Feed across built-in providers via capability gates; APIs remain available.
+  ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
 - **Breaking:** `update()` requires `Capability.PARTIAL_UPDATE` and preserves omitted fields.
   See [update migration](../docs/guide.md#update-migration).
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))

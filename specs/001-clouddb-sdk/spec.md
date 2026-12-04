@@ -6,6 +6,18 @@
 
 ## Current document contract
 
+**Current release override (FR-068):** Change Feed is temporarily disabled through
+`CapabilitySet` pending the finalized cursor contract in
+[microsoft/multiclouddb-sdk-for-java#134](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/134).
+All built-in providers declare `CHANGE_FEED` and `EXTENDED_CHANGE_FEED_HISTORY`
+unsupported. API types, methods, cursor serialization, configuration and reader
+implementations are retained. Public and direct SPI feed operations fail with
+`UNSUPPORTED_CAPABILITY` before feed I/O; extended-retention opt-ins fail before
+native client construction. Disabled providers do not initialize feed readers
+or perform feed-specific provisioning. Existing native resources, CRUD and query
+pagination are unchanged. Feed behavior and retention details below describe the
+retained implementation for future re-enablement, not current availability.
+
 Writes and point-read payloads use `Map<String, Object>`; change-feed data uses
 Object: null means no available payload, while a non-null empty Map is a payload
 with no included fields. Applications check `data() != null`; top-level explicit

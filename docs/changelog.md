@@ -29,6 +29,8 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 **Changed:**
 
+- Temporarily disable Change Feed across built-in providers via capability gates; APIs remain available.
+  ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
 - **Breaking:** `update()` now changes only the supplied fields on Cosmos DB and DynamoDB; Spanner is unsupported.
   See [update migration](guide.md#update-migration).
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))

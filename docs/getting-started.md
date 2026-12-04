@@ -101,7 +101,6 @@ fragment with the shown imports; declare or handle `java.io.IOException`.
 
 ```java
 import com.multiclouddb.api.*;
-import com.multiclouddb.api.changefeed.*;
 import java.util.Map;
 import java.util.Properties;
 
@@ -144,9 +143,8 @@ client.delete(todos, key);                       // Delete
 
 Write a WHERE-clause filter once - the SDK translates it for each provider:
 
-Run this fragment inside the open-client `try` block above. Later feed fragments
-also require an open client; the snippets are method-body examples, not separate
-top-level Java statements.
+Run this fragment inside the open-client `try` block above. The snippets are
+method-body examples, not separate top-level Java statements.
 
 ```java
 QueryRequest query = QueryRequest.builder()
@@ -247,46 +245,20 @@ Change **only** the properties file - no code changes required:
 
 ---
 
-## 7. Read Change Events
+## 7. Change Feed Availability
 
-Subscribe to inserts, updates and deletes with three primitives —
-`ChangeFeedCursor` (opaque, persistable position), `listCursors` (one cursor
-per provider partition), and `readChanges` (one page at a time).
+Change Feed is **temporarily disabled for this release** on Cosmos DB, DynamoDB
+and Spanner. All built-in providers report `CHANGE_FEED` and
+`EXTENDED_CHANGE_FEED_HISTORY` unsupported. The API remains available, but
+`listCursors` and `readChanges` fail with `UNSUPPORTED_CAPABILITY`;
+extended-retention configuration is rejected before native client construction.
+Provisioning native feeds does not bypass the capability gate.
 
-For persistence, use `serialize` from the
-[JSON callback example](guide.md#application-owned-json-processing);
-in-memory cursors do not require JSON configuration.
-`persist(String)` below is your application's durable checkpoint function, not
-an SDK method. Supply its implementation and the JSON callback before compiling
-this method-body fragment; handle interruption or declare `InterruptedException`.
-
-```java
-ResourceAddress orders = new ResourceAddress("appdb", "orders");
-
-// Start from the live tip — historical events are skipped.
-ChangeFeedCursor cursor = ChangeFeedCursor.now();
-
-while (true) {
-    ChangeFeedPage page = client.readChanges(orders, cursor);
-
-    for (ChangeEvent ev : page.events()) {
-        System.out.printf("%s %s @ %s%n",
-                ev.type(), ev.key(), ev.commitTimestamp());
-    }
-
-    cursor = page.nextCursor();
-    persist(cursor.toToken(serialize)); // resume from this point on restart
-
-    if (!page.hasMore()) Thread.sleep(500);
-}
-```
-
-> **Provisioning required.** Cosmos containers must enable AVAD mode for the
-> SDK to surface `DELETE`; DynamoDB tables need `StreamSpecification(NEW_AND_OLD_IMAGES)`;
-> Spanner needs `CREATE CHANGE STREAM <collection>_changes FOR <collection>
-> OPTIONS (value_capture_type = 'NEW_ROW')`. See [guide.md - Change Feeds](guide.md#change-feeds)
-> for full setup, multi-thread patterns, expired-cursor recovery, and
-> per-provider semantics.
+Re-enablement is tracked in
+[microsoft/multiclouddb-sdk-for-java#145](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145)
+after the cursor contract update is merged and validated. See
+[Change Feeds](guide.md#change-feeds) for the retained API and future setup
+examples; those examples are not currently enabled functionality.
 
 ---
 
