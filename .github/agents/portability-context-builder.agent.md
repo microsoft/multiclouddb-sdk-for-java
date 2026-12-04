@@ -76,7 +76,7 @@ Bucket every changed file path into one of:
 | `e2e` | `multiclouddb-e2e/` |
 | `docs` | `docs/`, `README.md`, per-module `README.md` |
 | `specs` | `specs/<NNN-feature>/` |
-| `changelogs` | `*/CHANGELOG.md`, `docs/changelog.md` |
+| `changelogs` | `*/CHANGELOG.md` |
 | `meta` | `.github/`, `pom.xml`, `.specify/`, build scripts |
 
 Note any **asymmetric provider touch** (e.g., changes only in
