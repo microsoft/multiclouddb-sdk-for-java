@@ -27,7 +27,8 @@ The conformance module's `live-cosmos` Maven profile selects
 Default, unit, and emulator builds exclude this class. The live profile
 replaces the emulator Surefire configuration entirely: it injects neither an
 emulator endpoint nor a key. Maven validation requires an explicit
-`-Dcosmos.endpoint` HTTPS Cosmos account URI.
+`-Dcosmos.endpoint` HTTPS Cosmos account URI. Preflight, Maven, and the
+sentinel all accept mixed-case DNS hostnames.
 
 The test checks `AZURE_TOKEN_CREDENTIALS=AzureCliCredential`, the live endpoint,
 and absence of the emulator key before constructing the endpoint-only client.

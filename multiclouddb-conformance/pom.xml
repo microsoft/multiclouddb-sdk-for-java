@@ -295,7 +295,7 @@
                                         <requireProperty>
                                             <property>cosmos.endpoint</property>
                                             <message>Pass the approved live account URI using -Dcosmos.endpoint.</message>
-                                            <regex>https://[a-z0-9][a-z0-9-]*\.documents\.azure\.(com|us|cn)(:443)?/?</regex>
+                                            <regex>(?i)https://[a-z0-9][a-z0-9-]*\.documents\.azure\.(com|us|cn)(:443)?/?</regex>
                                             <regexMessage>cosmos.endpoint must be an HTTPS live Cosmos account URI, not an emulator.</regexMessage>
                                         </requireProperty>
                                     </rules>

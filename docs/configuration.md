@@ -88,8 +88,9 @@ and incur rendering overhead; control its access, retention and redaction.
 The conformance module's `live-cosmos` Maven profile selects a real
 `LiveCosmosEntraAuthenticationTest`, excluded from default, unit, and emulator
 builds. It replaces the emulator test configuration and requires an explicit
-`-Dcosmos.endpoint` live HTTPS account URI. Before client construction, the test
-requires `AZURE_TOKEN_CREDENTIALS=AzureCliCredential` and rejects an inherited
+`-Dcosmos.endpoint` live HTTPS account URI. The hostname is case-insensitive.
+Before client construction, the test requires
+`AZURE_TOKEN_CREDENTIALS=AzureCliCredential` and rejects an inherited
 `cosmos.key`; it supplies only the endpoint to the SDK.
 
 The test creates, reads back, and deletes a UUID-keyed document in the dedicated

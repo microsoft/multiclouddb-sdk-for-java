@@ -927,8 +927,8 @@ wait "$child"
   $realRepositoryTemp = Join-Path $script:TestRoot 'real repository temp'
   New-Item -ItemType Directory -Path $realRepositoryTemp -Force | Out-Null
   $realEnvironment = New-TestEnvironment
-  $realEnvironment['COSMOS_ENDPOINT'] =
-    'https://fixture.documents.azure.com:443/'
+  $mixedCaseEndpoint = 'https://FiXtUrE.Documents.Azure.COM:443/'
+  $realEnvironment['COSMOS_ENDPOINT'] = $mixedCaseEndpoint
   $realEnvironment['AZURE_TOKEN_CREDENTIALS'] = ''
   $realEnvironment['AZURE_CONFIG_DIR'] = Join-Path $realRepositoryTemp 'empty-azure-config'
   Invoke-LiveScript -ScriptPath $preflightPath `
@@ -1078,8 +1078,7 @@ wait "$child"
   $environment = New-TestEnvironment
   $environment['PATH'] =
     "$fixtureBin$([IO.Path]::PathSeparator)$($environment['PATH'])"
-  $environment['COSMOS_ENDPOINT'] =
-    'https://fixture.documents.azure.com:443/'
+  $environment['COSMOS_ENDPOINT'] = $mixedCaseEndpoint
   $environment['AZURE_TOKEN_CREDENTIALS'] = 'AzureCliCredential'
   $environment['AZURE_CONFIG_DIR'] = Join-Path $script:TestRoot 'azure config'
   $environment['LIVE_COSMOS_REAL_MAVEN'] = $realMaven

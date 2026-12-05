@@ -21,7 +21,7 @@ public final class LiveCosmosEntraAuthenticationTest {
         assertEquals("AzureCliCredential", java.lang.System.getenv("AZURE_TOKEN_CREDENTIALS"),
                 "The live test requires the pipeline's Azure CLI credential.");
         assertTrue(java.lang.System.getProperty("cosmos.endpoint", "").matches(
-                "https://[a-z0-9][a-z0-9-]*\\.documents\\.azure\\.(com|us|cn)(:443)?/?"),
+                "(?i)https://[a-z0-9][a-z0-9-]*\\.documents\\.azure\\.(com|us|cn)(:443)?/?"),
                 "An HTTPS live Cosmos account endpoint is required.");
         assertNull(java.lang.System.getProperty("cosmos.key"),
                 "The live profile must not inherit the emulator key.");
