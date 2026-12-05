@@ -185,6 +185,10 @@ mvn test -pl multiclouddb-conformance -Dtest=SpannerConformanceTest
 
 ## Documentation
 
+- Record user-visible changes under `[Unreleased]` in each affected module's
+  `CHANGELOG.md`, the single source of truth for that module's history.
+  The Changelog navigation in `mkdocs.yml` links directly to the module
+  changelogs; update those links only when modules or changelog locations change.
 - Update `docs/compatibility.md` for capability changes.
 - Update `specs/001-clouddb-sdk/research.md` for design decisions.
 - Update `README.md` for user-facing usage changes.
