@@ -12,16 +12,14 @@ public final class LiveCosmosEntraAuthenticationTest {
                 /* approved property name */ "endpoint",
                 java.lang.System.getProperty(/* pipeline-owned property */ "cosmos.endpoint"))
             .build();
-    var key = com.multiclouddb.conformance.ConformanceHarness.uniqueKey("entra-live");
+    var key = com.multiclouddb.api.MulticloudDbKey.of("entra-live-" + java.util.UUID.randomUUID());
     var address = new com.multiclouddb.api.ResourceAddress("fixture-db", "fixture-container");
     try (com.multiclouddb.api.MulticloudDbClient client =
         com.multiclouddb.api.MulticloudDbClientFactory.create(config)) {
-      try {
+      try (java.lang.AutoCloseable cleanup = () -> client.delete(address, key)) {
         client.create(address, key, Map.of("id", key.partitionKey()));
         var result = client.read(address, key);
         assertNotNull(result.result());
-      } finally {
-        client.delete(address, key);
       }
     }
   }

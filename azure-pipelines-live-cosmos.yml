@@ -5,8 +5,8 @@
 #   service connection and the multiclouddb-cosmos-live environment;
 # - configure resource-owned branch-control checks on both protected resources
 #   to require refs/heads/main and fail closed for unknown or unprotected refs;
-# - add an exclusive-lock check to that environment. The starter uses
-#   administrator-selected shared fixture database/container resources and
+# - add an exclusive-lock check to that environment. The sentinel uses the
+#   preprovisioned multiclouddb-live-ci/sentinel fixture with /partitionKey and
 #   provides per-run item-key isolation only; serialized execution reduces
 #   collisions but does not provide resource-level isolation or crash-proof
 #   cleanup;
@@ -18,7 +18,7 @@
 # - scope the WIF service connection identity's Cosmos data-plane RBAC role to
 #   that expected account (and the narrowest practical database/container scope);
 # - keep fork builds unable to request this pipeline or its protected resources;
-# - review the future Java sentinel/profile implementation. The checked-in
+# - review the Java sentinel/profile implementation. The checked-in
 #   preflight catches known onboarding mistakes; it does not prove arbitrary
 #   trusted Java code safe or prove live WIF/RBAC behavior without execution.
 #

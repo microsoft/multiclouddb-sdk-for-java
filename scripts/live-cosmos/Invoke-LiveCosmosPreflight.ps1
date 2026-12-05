@@ -193,13 +193,12 @@ lifecycle hooks, fields, helper members, or extra method annotations. The test
 must use fully qualified com.multiclouddb.api config, provider, client, and
 factory types to construct a live-specific MulticloudDbClientConfig whose only
 connection setting is java.lang.System.getProperty("cosmos.endpoint"), with no
-key/auth entries; obtain the run-scoped key from the fully qualified
-com.multiclouddb.conformance.ConformanceHarness.uniqueKey helper. It must not
+key/auth entries; construct the run-scoped key with a full random UUID. It must not
 call ConformanceConfig.forProvider(COSMOS), which defaults to the emulator key.
 Create the client in try-with-resources, use the administrator-selected shared
-fixture database/container, delete the exact run-scoped item in finally, and
-fail rather than skip when endpoint, Azure CLI authentication, RBAC, or
-fixtures are unavailable. This contract provides per-run item isolation only;
+fixture database/container, register deletion of the exact run-scoped item in
+a nested try-with-resources, and fail rather than skip when endpoint, Azure CLI
+authentication, RBAC, or fixtures are unavailable. This contract provides per-run item isolation only;
 it does not provide per-run resource provisioning or crash-proof cleanup. The
 profile must retain Maven's default test source and output directories, omit
 compiler/source/classpath substitutions, omit credential and endpoint
@@ -306,8 +305,7 @@ live Entra create/read/delete contract.
           } else {
             $literal = $Source.Substring(
               $index, $literalEnd - $index + 1)
-            if ($literal -eq '"endpoint"' `
-                -or $literal -eq '"cosmos.endpoint"') {
+            if ($literal -cin @('"endpoint"', '"cosmos.endpoint"', '"entra-live-"')) {
               for ($literalIndex = $index;
                   $literalIndex -le $literalEnd;
                   $literalIndex++) {
@@ -463,9 +461,12 @@ expansion rather than relying on this source gate.
 
     $missingContract = [System.Collections.Generic.List[string]]::new()
     if ($sentinelMethodStructure -match
-        '(?:\b(?:catch|if|else|for|while|do|switch|synchronized)\b|\bassertDoesNotThrow\s*\(|->)') {
+        '(?:\b(?:catch|if|else|for|while|do|switch|synchronized)\b|\bassertDoesNotThrow\s*\()') {
       $missingContract.Add(
-        'no conditional, loop, catch, synchronized, assertDoesNotThrow, or lambda wrappers')
+        'no conditional, loop, catch, synchronized, or assertDoesNotThrow wrappers')
+    }
+    if ([regex]::Matches($sentinelMethodStructure, '->').Count -ne 1) {
+      $missingContract.Add('exactly one lambda for the direct cleanup call')
     }
     $forbiddenSystemPropertyAccessPattern =
       '(?x)(?:java\s*\.\s*lang\s*\.\s*)?System\s*(?:\.|::)\s*(?:setProperty|clearProperty|setProperties|getProperties)\b|(?<![\w.])(?:setProperty|clearProperty|setProperties|getProperties)\s*\('
@@ -501,6 +502,7 @@ expansion rather than relying on this source gate.
       "${apiPrefix}MulticloudDbClientFactory"
     $resourceAddressTypePattern =
       "${apiPrefix}ResourceAddress"
+    $keyTypePattern = "${apiPrefix}MulticloudDbKey"
     $configMatch = [regex]::Match(
       $sentinelMethodStructure,
       "(?s)\b$configTypePattern\s+(?<config>\w+)\s*=\s*$configTypePattern\s*\.\s*builder\s*\(\s*\)(?<chain>[^;]*)\.\s*build\s*\(\s*\)\s*;")
@@ -573,12 +575,12 @@ expansion rather than relying on this source gate.
         }
         $keyMatch = [regex]::Match(
             $sentinelMethodStructure,
-            '(?s)\b(?:var|MulticloudDbKey)\s+(?<key>\w+)\s*=\s*com\s*\.\s*multiclouddb\s*\.\s*conformance\s*\.\s*ConformanceHarness\s*\.\s*uniqueKey\s*\(')
+            ('\b(?:var|{0})\s+(?<key>\w+)\s*=\s*{0}\s*\.\s*of\s*\(\s*"entra-live-"\s*\+\s*java\s*\.\s*util\s*\.\s*UUID\s*\.\s*randomUUID\s*\(\s*\)\s*\)\s*;' -f $keyTypePattern))
         if (-not $keyMatch.Success `
             -or (Get-JavaBraceDepth `
               $sentinelMethodStructure $keyMatch.Index) -ne 1) {
           $missingContract.Add(
-            'a method-level fully qualified com.multiclouddb.conformance.ConformanceHarness.uniqueKey run-scoped key')
+            'a method-level MulticloudDbKey.of call with a full random UUID')
         } else {
           $keyName = [regex]::Escape($keyMatch.Groups['key'].Value)
           if (@([regex]::Matches(
@@ -610,66 +612,35 @@ expansion rather than relying on this source gate.
             }
 
             $protectedFlow = $false
-            foreach ($tryMatch in [regex]::Matches(
-                $clientScope, '\btry\s*\{')) {
-              $tryStart = $clientScope.IndexOf(
-                '{', $tryMatch.Index)
-              $tryBody = Get-BalancedJavaBlock `
-                $clientScope $tryStart
-              if ([string]::IsNullOrWhiteSpace($tryBody)) { continue }
-
-              $afterTry = $tryStart + $tryBody.Length
-              $afterTryText = $clientScope.Substring($afterTry)
-              $finallyMatch = [regex]::Match(
-                $afterTryText, '^\s*finally\s*\{')
-              if (-not $finallyMatch.Success) { continue }
-              $finallyStart = $afterTry + $afterTryText.IndexOf(
-                '{', $finallyMatch.Index)
-              $finallyBody = Get-BalancedJavaBlock `
-                $clientScope $finallyStart
-
-              $tryStatements = $tryBody.Substring(
-                1, $tryBody.Length - 2)
-              $finallyStatements = $finallyBody.Substring(
-                1, $finallyBody.Length - 2)
-              $wrappedFlowPattern =
-                '(?:[{}]|->|\b(?:if|else|for|while|do|switch|try|catch|synchronized)\b)'
-              if ($tryStatements -match $wrappedFlowPattern `
-                  -or $finallyStatements -match $wrappedFlowPattern) {
-                continue
-              }
-
-              $createPattern =
-                "(?s)\b$clientName\s*\.\s*create\s*\(\s*$addressName\s*,\s*$keyName\s*,"
-              $readPattern =
-                "(?s)\b(?:var|(?:com\.multiclouddb\.api\.)?OperationResponse\s*<\s*(?:com\.multiclouddb\.api\.)?DocumentResult\s*>)\s+(?<result>\w+)\s*=\s*$clientName\s*\.\s*read\s*\(\s*$addressName\s*,\s*$keyName\s*\)\s*;"
-              $createMatch = [regex]::Match(
-                $tryBody, $createPattern)
-              $readMatch = [regex]::Match(
-                $tryBody, $readPattern)
-              $deletePattern =
-                "(?s)\b$clientName\s*\.\s*delete\s*\(\s*$addressName\s*,\s*$keyName\s*(?:,|\))"
-              $deleteMatch = [regex]::Match(
-                $finallyBody, $deletePattern)
-              if ($createMatch.Success `
-                  -and $readMatch.Success `
-                  -and $deleteMatch.Success `
-                  -and $createMatch.Index -lt $readMatch.Index) {
-                $readResultName = [regex]::Escape(
-                  $readMatch.Groups['result'].Value)
-                $assertMatch = [regex]::Match(
-                  $tryBody,
-                  "(?s)\bassertNotNull\s*\(\s*$readResultName\s*\.\s*result\s*\(\s*\)\s*\)")
-                if ($assertMatch.Success `
-                    -and $readMatch.Index -lt $assertMatch.Index) {
-                  $protectedFlow = $true
-                  break
+            $cleanupTry = [regex]::Match(
+              $clientScope,
+              "^\{\s*try\s*\(\s*java\s*\.\s*lang\s*\.\s*AutoCloseable\s+\w+\s*=\s*\(\s*\)\s*->\s*$clientName\s*\.\s*delete\s*\(\s*$addressName\s*,\s*$keyName\s*\)\s*;?\s*\)\s*\{")
+            if ($cleanupTry.Success) {
+              $tryStart = $cleanupTry.Length - 1
+              $tryBody = Get-BalancedJavaBlock $clientScope $tryStart
+              if (-not [string]::IsNullOrWhiteSpace($tryBody) `
+                  -and $clientScope.Substring($tryStart + $tryBody.Length) -match '^\s*\}$' `
+                  -and $tryBody.Substring(1, $tryBody.Length - 2) -notmatch
+                    '(?:[{}]|->|\b(?:if|else|for|while|do|switch|try|catch|synchronized)\b)') {
+                $createPattern =
+                  "(?s)\b$clientName\s*\.\s*create\s*\(\s*$addressName\s*,\s*$keyName\s*,"
+                $readPattern =
+                  "(?s)\b(?:var|(?:com\.multiclouddb\.api\.)?OperationResponse\s*<\s*(?:com\.multiclouddb\.api\.)?DocumentResult\s*>)\s+(?<result>\w+)\s*=\s*$clientName\s*\.\s*read\s*\(\s*$addressName\s*,\s*$keyName\s*\)\s*;"
+                $createMatch = [regex]::Match($tryBody, $createPattern)
+                $readMatch = [regex]::Match($tryBody, $readPattern)
+                if ($createMatch.Success -and $readMatch.Success `
+                    -and $createMatch.Index -lt $readMatch.Index) {
+                  $readResultName = [regex]::Escape($readMatch.Groups['result'].Value)
+                  $assertMatch = [regex]::Match(
+                    $tryBody,
+                    "(?s)\bassertNotNull\s*\(\s*$readResultName\s*\.\s*result\s*\(\s*\)\s*\)")
+                  $protectedFlow = $assertMatch.Success -and $readMatch.Index -lt $assertMatch.Index
                 }
               }
             }
             if (-not $protectedFlow) {
               $missingContract.Add(
-                'ordered create/read/assertNotNull(response.result()) protected by the finally that deletes the same client/address/key')
+                'ordered create/read/assertNotNull(response.result()) protected by a cleanup resource that deletes the same client/address/key')
             }
           }
         }
@@ -682,15 +653,14 @@ contract elements: $(($missingContract -join ', ')). The exact method must
 directly bind its sole endpoint to
 java.lang.System.getProperty("cosmos.endpoint"), invoke provider exactly once
 with fully qualified com.multiclouddb.api.ProviderId.COSMOS, configure no key/auth entries,
-obtain its run-scoped key from the fully qualified
-com.multiclouddb.conformance.ConformanceHarness.uniqueKey helper, and use one
+construct its run-scoped key from a full random UUID, and use one
 unchanged fully qualified com.multiclouddb.api.ResourceAddress variable for its
 ordered create/read/verify/delete flow against the administrator-selected
-shared fixture database/container. It must delete the exact run-scoped item in
-finally and guarantee client close with try-with-resources even when delete
-fails. This is per-item isolation, not per-run resource provisioning or
-crash-proof cleanup. The final class must contain no class/extension
-annotations, inheritance, lifecycle hooks, fields, helper members, or extra
+shared fixture database/container. It must register deletion of the exact
+run-scoped item in a nested try-with-resources so delete failures do not mask
+the original failure and the client still closes. This is per-item isolation,
+not per-run resource provisioning or crash-proof cleanup. The final class must
+contain no class/extension annotations, inheritance, lifecycle hooks, fields, helper members, or extra
 method annotations, and its config/provider/client/factory references must use
 the fully qualified com.multiclouddb.api types. It must not mutate System
 properties or Java security policy/provider state. These checks and the
