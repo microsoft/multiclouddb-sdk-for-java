@@ -7,6 +7,39 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- Operation diagnostics with available RU and native metadata.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+
+### Changed
+
+- Temporarily disable Change Feed via capability gates; retain APIs and implementation.
+  ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
+- **Breaking:** `update()` now patches an existing document instead of replacing it.
+  See [update migration](../docs/guide.md#update-migration).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
+- **Breaking:** Point SPI return types change; see
+  [response migration](../docs/guide.md#response-migration).
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+- **Breaking:** Embed relocated Azure SDK/Java dependencies in the default JAR;
+  native cause class identities change. API/SLF4J and JNA/JNA-platform remain
+  external; coordinates and JPMS module name are unchanged. Embedded updates
+  require a provider release. See [migration guidance](../docs/guide.md#migrating-from-beta2).
+  ([PR #130](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/130))
+- Map HTTP 413 to non-retryable `INVALID_REQUEST` instead of `PROVIDER_ERROR`;
+  update category-based error handling. Native details and diagnostics are retained.
+  ([PR #132](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/132))
+- **Breaking:** Use detached Map/Object payloads with native Cosmos serialization.
+  Missing feed images become null; supplied empty images remain distinct.
+  Applications own mapping and Jackson dependencies; null write roots are rejected.
+  See [migration guidance](../docs/guide.md#migrating-from-beta2).
+  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
+- Always use Gateway mode with HTTP/2; account configuration and the Azure SDK
+  select the Gateway version. Upgrade `azure-cosmos` to 4.82.0 and align
+  `azure-core` 1.59.0 / `azure-json` 1.5.1; construction logs policy, not negotiated routing.
+  ([PR #101](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/101))
+
 ### Fixed
 
 - Honor `nativeDiagnosticsEnabled` for fast point operations.
@@ -14,53 +47,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Treat invalid native RU as unavailable without masking operation results or errors.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 
-### Changed
-
-- Expose operation diagnostics with available RU and native metadata.
-  **Breaking:** point SPI return types change; see
-  [response migration](../docs/guide.md#response-migration).
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-
-- Replace the default provider JAR with provider-local relocated Azure SDK,
-  Jackson, Reactor, Netty and other Java dependencies. Preserve the explicit JPMS
-  module name, services, multi-release classes and prefixed Netty native resources.
-  API/SLF4J and JNA/JNA-platform remain external; the latter are shared JNI
-  exceptions, not fully isolated dependencies. Native exception cause class
-  identities change. Storage and portable API semantics are unchanged.
-  See the [dependency boundary and migration guidance](../docs/guide.md).
-- Cosmos HTTP 413 now maps to non-retryable `INVALID_REQUEST` instead of
-  `PROVIDER_ERROR` wherever it reaches the common Cosmos error mapper. Native
-  status, message, cause, provider/operation, provider details and existing
-  diagnostics are preserved. This follow-up to the Map migration changes
-  category-based application switches, metrics and custom retry policies;
-  `retryable` remains false. No payload-size check or other status mapping is
-  changed.
-- Use detached Maps for Cosmos writes and point reads, and Object change-feed
-  payloads with null meaning no available image; native Cosmos serialization remains.
-  Preserve supplied empty AVAD bodies and envelope/metadata identity fallback,
-  but do not expose the transport envelope as a missing image.
-  The API no longer supplies/pins application Jackson, but the native Cosmos
-  SDK still depends on Jackson, now isolated by the separate packaging change above.
-  Common write validation now rejects null document roots before native I/O.
-  **Breaking result-type migration:** see the [migration guide](../docs/guide.md#migrating-from-beta2).
-  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
-- Cosmos clients now always use Gateway mode with HTTP/2 enabled. Upgraded
-  `azure-cosmos` from 4.78.0 to 4.82.0 so account-advertised Gateway V2
-  endpoints and the SDK connectivity probe can select routing automatically.
-- Aligned managed `azure-core` to 1.59.0 and `azure-json` to 1.5.1 with the
-  Cosmos SDK dependency requirements, avoiding older transitive overrides.
-- Gateway version selection is now left entirely to Cosmos account
-  configuration and the Azure SDK. Successful construction logs the fixed
-  Gateway/HTTP2 policy and automatic selection without claiming a negotiated
-  request route.
-
 ### Removed
 
-- Removed `connectionMode` and its public constants. Direct mode is no longer
-  selectable. Stale `connectionMode`, `gatewayHttp2Enabled`, and pre-release
-  `gatewayV2Enable`/`thinClientEnabled` settings now fail fast instead of being
-  silently ignored. Multicloud DB exposes no HTTP-version or Gateway-version
-  selector.
+- Direct-mode selection and transport selectors (`connectionMode` and its public
+  constants, `gatewayHttp2Enabled`, `gatewayV2Enable`, `thinClientEnabled`).
+  Stale settings fail fast; see [migration guidance](../docs/configuration.md#removed-transport-settings).
+  ([PR #101](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/101))
 
 ## [0.1.0-beta.2] — 2026-06-17
 

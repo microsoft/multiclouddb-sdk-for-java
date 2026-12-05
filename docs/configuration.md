@@ -283,6 +283,13 @@ multiclouddb.connection.consistencyLevel=EVENTUAL
 
 ## Change-Feed Configuration (opt-in)
 
+**Temporarily disabled:** all built-in providers report `CHANGE_FEED` and
+`EXTENDED_CHANGE_FEED_HISTORY` unsupported pending the finalized cursor API.
+The configuration types are retained, but the extended-retention example below
+is rejected at client construction with `UNSUPPORTED_CAPABILITY`
+(`reason=extended_retention_unavailable`), before native clients are opened.
+There is no configuration override that bypasses this release's capability gate.
+
 Beyond the per-collection `changeStream.<collection>` *connection* override
 above, change-feed–specific behavioural knobs live on
 `MulticloudDbClientConfig.changeFeed(ChangeFeedConfig)`:
@@ -298,12 +305,11 @@ MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
 
 | Setter | Default | Purpose |
 |---|---|---|
-| `ChangeFeedConfig.Builder.extendedRetention(Duration)` | unset (24 h portable baseline) | Requests server-side change-feed history beyond 24 h. Must be strictly > 24 h. Fails fast at client-build time with `UNSUPPORTED_CAPABILITY(reason="extended_retention_unavailable")` on providers that do not declare `Capability.EXTENDED_CHANGE_FEED_HISTORY` (Dynamo). See `docs/guide.md` → *"Extending change-feed history beyond 24 hours"* for the per-provider price drivers, ceilings, and substrate-provisioning semantics. |
+| `ChangeFeedConfig.Builder.extendedRetention(Duration)` | unset | Requests server-side change-feed history beyond 24 h. Must be strictly > 24 h. Currently fails fast at client-build time with `UNSUPPORTED_CAPABILITY(reason="extended_retention_unavailable")` on all built-in providers. |
 
-Callers that never invoke `changeFeed(...)` get the portable 24-hour baseline
-on every provider — the default `ChangeFeedConfig.defaults()` is the cached
-no-op singleton, so the on-the-wire behaviour is bit-for-bit identical to a
-client built without this knob.
+Callers that never invoke `changeFeed(...)` can continue CRUD, queries and
+ordinary provisioning without initializing feed readers. The default does not
+enable Change Feed or its 24-hour read path while the capability is disabled.
 
 ---
 ## Programmatic Configuration

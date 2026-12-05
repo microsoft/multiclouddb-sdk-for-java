@@ -498,12 +498,19 @@ for (Capability cap : caps.all()) {
 | Cross-partition query | ✓ | ✗ | ✓ |
 | Transactions | ✓ | ✓ | ✓ |
 | Batch operations | ✓ | ✓ | ✓ |
+| [Partial update](docs/guide.md#partial-update) | ✓ | ✓ | ✗ |
 | Strong consistency | ✓ | ✓ | ✓ |
-| Change feed | ✓ | ✓ | ✓ |
+| Change feed (temporarily disabled) | ✗ | ✗ | ✗ |
 | **Result limit** (`Top N`) | ✓ | ✓ (per-page) | ✓ |
 | **ORDER BY** | ✓ | ✗ | ✓ |
 | **Row-level TTL** | ✓ | ✓ | ✗ |
 | **Write timestamp / metadata** | ✓ | ✗ | ✗ |
+
+Change Feed APIs and implementations remain in the SDK, but all built-in providers
+report `CHANGE_FEED` and `EXTENDED_CHANGE_FEED_HISTORY` unsupported until
+[microsoft/multiclouddb-sdk-for-java#134](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/134)
+finalizes the cursor contract. Feed calls fail with `UNSUPPORTED_CAPABILITY`;
+CRUD and query pagination are unchanged.
 
 ---
 
@@ -534,7 +541,7 @@ if (client.capabilities().supports(Capability.ORDER_BY)) {
 
 ## Document TTL
 
-Set a per-document TTL at write time using `OperationOptions`:
+Set a per-document TTL on `create()` or `upsert()`:
 
 ```java
 OperationOptions opts = OperationOptions.builder()
@@ -543,7 +550,6 @@ OperationOptions opts = OperationOptions.builder()
 
 client.create(address, key, doc, opts);
 client.upsert(address, key, doc, opts);
-client.update(address, key, updatedDoc, opts);
 ```
 
 TTL requires collection-level configuration first (enable "Default TTL" on the

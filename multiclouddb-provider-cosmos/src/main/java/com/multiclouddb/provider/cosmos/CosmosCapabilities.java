@@ -17,15 +17,15 @@ public final class CosmosCapabilities {
     }
 
     public static final CapabilitySet CAPABILITIES = new CapabilitySet(List.of(
+            Capability.PARTIAL_UPDATE_CAP.withNotes("One patchItem with up to 10 top-level set operations"),
             Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("Native Cosmos continuation tokens"),
             Capability.CROSS_PARTITION_QUERY_CAP.withNotes("Supported via SQL API with cross-partition cost"),
             Capability.TRANSACTIONS_CAP.withNotes("Transactional batch within a single partition key"),
             Capability.BATCH_OPERATIONS_CAP.withNotes("Bulk and transactional batch"),
             Capability.STRONG_CONSISTENCY_CAP.withNotes("Configurable consistency levels including Strong"),
             Capability.NATIVE_SQL_QUERY_CAP.withNotes("SQL-like query language"),
-            Capability.CHANGE_FEED_CAP.withNotes("Change feed processor for real-time changes"),
-            Capability.EXTENDED_CHANGE_FEED_HISTORY_CAP.withNotes(
-                    "Up to 30 days via Continuous Backup 30d tier; 7d minimum (AVAD requires Continuous Backup)"),
+            Capability.CHANGE_FEED_UNSUPPORTED.withNotes("Temporarily disabled pending the finalized cursor API (#134)"),
+            Capability.EXTENDED_CHANGE_FEED_HISTORY_UNSUPPORTED.withNotes("Change Feed is temporarily disabled"),
             // Query DSL capabilities
             Capability.PORTABLE_QUERY_EXPRESSION_CAP.withNotes("Portable expression translation to Cosmos SQL"),
             Capability.LIKE_OPERATOR_CAP.withNotes("LIKE operator supported via Cosmos SQL"),

@@ -31,7 +31,7 @@ public abstract class CapabilitiesConformanceTest {
     void allKnownCapabilityNamesPresent() throws Exception {
         try (MulticloudDbClient client = ConformanceHarness.createClient(provider())) {
             CapabilitySet caps = client.capabilities();
-            // All 17 well-known capability names must be declared
+            // Every built-in provider declares supported and unsupported capabilities.
             String[] knownNames = {
                     Capability.CONTINUATION_TOKEN_PAGING,
                     Capability.CROSS_PARTITION_QUERY,
@@ -49,7 +49,8 @@ public abstract class CapabilitiesConformanceTest {
                     Capability.CASE_FUNCTIONS,
                     Capability.RESULT_LIMIT,
                     Capability.ROW_LEVEL_TTL,
-                    Capability.WRITE_TIMESTAMP
+                    Capability.WRITE_TIMESTAMP,
+                    Capability.PARTIAL_UPDATE
             };
             for (String name : knownNames) {
                 assertNotNull(caps.get(name),
@@ -59,11 +60,26 @@ public abstract class CapabilitiesConformanceTest {
     }
 
     @Test
-    void capabilityCountIs17() throws Exception {
+    void capabilityCountIs18() throws Exception {
         try (MulticloudDbClient client = ConformanceHarness.createClient(provider())) {
             CapabilitySet caps = client.capabilities();
-            assertEquals(17, caps.all().size(),
-                    "Provider " + provider().id() + " should declare exactly 17 capabilities");
+            assertEquals(18, caps.all().size(),
+                    "Provider " + provider().id() + " should declare exactly 18 capabilities");
+        }
+    }
+
+    @Test
+    void unsupportedPartialUpdateIsRejectedByThePortableClient() throws Exception {
+        try (MulticloudDbClient client = ConformanceHarness.createClient(provider())) {
+            org.junit.jupiter.api.Assumptions.assumeFalse(
+                    client.capabilities().isSupported(Capability.PARTIAL_UPDATE));
+            var failure = assertThrows(MulticloudDbException.class,
+                    () -> client.update(new ResourceAddress("unused", "unused"),
+                            MulticloudDbKey.of("unsupported-partial"), java.util.Map.of("title", "new")));
+            assertEquals(MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY, failure.error().category());
+            assertEquals(Capability.PARTIAL_UPDATE, failure.error().providerDetails().get("capability"));
+            assertEquals("update", failure.error().operation());
+            assertFalse(failure.error().retryable());
         }
     }
 

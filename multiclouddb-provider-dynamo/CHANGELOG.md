@@ -7,48 +7,44 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- Operation diagnostics with available consumed capacity and native metadata.
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+
+### Changed
+
+- Temporarily disable Change Feed via capability gates; retain APIs and implementation.
+  ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
+- **Breaking:** `update()` now changes only the supplied attributes instead of replacing the item.
+  See [update migration](../docs/guide.md#update-migration).
+  ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
+- **Breaking:** Point SPI return types change; see
+  [response migration](../docs/guide.md#response-migration).
+  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
+- Include isolated STS, SSO and SSOOIDC modules for default credential discovery.
+  ([PR #130](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/130))
+- **Breaking:** Embed relocated AWS SDK/Java dependencies in the default JAR;
+  native cause class identities change. API/SLF4J remain external; coordinates and
+  JPMS module name are unchanged. Applications using AWS types need their own SDK;
+  embedded updates require a provider release.
+  See [migration guidance](../docs/guide.md#migrating-from-beta2).
+  ([PR #130](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/130))
+- **Breaking:** Make `DynamoItemMapper` package-private; use the portable client API.
+  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
+- **Breaking:** Replace Jackson mapping with direct Map/AttributeValue conversion.
+  Missing feed images become null; empty images and null-valued fields are preserved.
+  Null write roots are rejected; binary and plain integer-overflow limitations remain.
+  See [migration guidance](../docs/guide.md#migrating-from-beta2).
+  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
+
 ### Fixed
 
 - Treat invalid native capacity as unavailable without failing successful operations.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-
-- Decode exponent-only native `N` tokens (for example `1E+3` and `1e-130`) as
-  Double on point-read, query and change-feed paths, including nested values.
-  Existing plain Integer/Long and dotted Double representations are retained.
-  This does not add arbitrary-precision reads, plain integer overflow support
-  or a new native number-set policy.
+- Decode exponent-only numbers (for example `1E+3`) as Double in reads, queries
+  and feed images, including nested values; precision/overflow limitations remain.
   ([PR #131](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/131))
-
-### Changed
-
-- Expose operation diagnostics with available consumed capacity and native metadata.
-  **Breaking:** point SPI return types change; see
-  [response migration](../docs/guide.md#response-migration).
-  ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
-
-- Include matched-version STS, SSO and SSOOIDC modules inside the isolated runtime
-  so default-chain web-identity/profile/token factories remain discoverable.
-  Application-side AWS modules cannot satisfy relocated factory names.
-  ([PR #130](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/130))
-- Replace the default provider JAR with provider-local relocated AWS SDK and
-  its JSON, HTTP, Netty and other Java dependencies. API/SLF4J remain external.
-  Preserve the explicit JPMS module name and service discovery. Native exception
-  cause class identities change; portable errors, storage and API semantics do not.
-  Applications using AWS SDK types directly must declare their own SDK dependency.
-  See the [dependency boundary and migration guidance](../docs/guide.md).
-- Make `DynamoItemMapper` and its conversion methods package-private provider
-  implementation details. Applications should use the portable client API rather
-  than calling the native mapper directly.
-- Map supported values directly to/from DynamoDB AttributeValue without Jackson
-  trees, preserving existing numeric conversions and selected change-feed images.
-  Use native image-presence flags: absent images become null, supplied empty
-  images remain empty Maps, and native NULL attributes remain null-valued fields.
-  Common write validation now rejects null document roots before native I/O.
-  This is not support for the full native type system: binary values are outside
-  the portable vocabulary. Exponent-only decoding is repaired separately above;
-  plain integer-overflow limitations remain. See the [numeric guidance](../docs/guide.md#supported-values-and-numeric-precision).
-  **Breaking result-type migration:** see the [migration guide](../docs/guide.md#migrating-from-beta2).
-  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 
 ## [0.1.0-beta.2] — 2026-06-22
 

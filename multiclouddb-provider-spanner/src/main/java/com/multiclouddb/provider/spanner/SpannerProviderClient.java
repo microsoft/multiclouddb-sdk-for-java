@@ -4,6 +4,7 @@
 package com.multiclouddb.provider.spanner;
 
 
+import com.multiclouddb.api.Capability;
 import com.multiclouddb.api.CapabilitySet;
 import com.multiclouddb.api.DocumentMetadata;
 import com.multiclouddb.api.DocumentResult;
@@ -179,8 +180,20 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param config client configuration carrying connection, auth, and options
      * @throws IllegalArgumentException if {@code connection.instanceId} or
      *         {@code connection.databaseId} is missing or blank
+     * @throws MulticloudDbException with category {@code UNSUPPORTED_CAPABILITY}
+     *         if extended Change Feed retention is requested while unsupported
      */
     public SpannerProviderClient(MulticloudDbClientConfig config) {
+        if (config.changeFeed().hasExtendedRetention()
+                && !SpannerCapabilities.CAPABILITIES.isSupported(Capability.EXTENDED_CHANGE_FEED_HISTORY)) {
+            throw new MulticloudDbException(new MulticloudDbError(
+                    MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY,
+                    "Extended Change Feed retention is temporarily disabled",
+                    ProviderId.SPANNER, "create", false,
+                    Map.of("reason", "extended_retention_unavailable",
+                            "capability", Capability.EXTENDED_CHANGE_FEED_HISTORY,
+                            "requestedRetention", config.changeFeed().extendedRetention().orElseThrow().toString())));
+        }
         this.config = config;
         this.projectId = config.connection().getOrDefault(SpannerConstants.CONFIG_PROJECT_ID, SpannerConstants.CONFIG_PROJECT_ID_DEFAULT);
         this.instanceId = config.connection().get(SpannerConstants.CONFIG_INSTANCE_ID);
@@ -207,8 +220,8 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         this.spanner = builder.build().getService();
         this.databaseClient = spanner.getDatabaseClient(
                 DatabaseId.of(projectId, instanceId, databaseId));
-        this.changeFeedReader = SpannerChangeFeedReader.create(
-                ProviderId.SPANNER, this.databaseClient, config);
+        this.changeFeedReader = SpannerCapabilities.CAPABILITIES.isSupported(Capability.CHANGE_FEED)
+                ? SpannerChangeFeedReader.create(ProviderId.SPANNER, this.databaseClient, config) : null;
         LOG.info("Spanner client created for project={}, instance={}, database={}, emulator={}",
                 projectId, instanceId, databaseId, emulatorHost != null ? emulatorHost : "none");
     }
@@ -277,14 +290,11 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * merged metadata together with the partial column updates in a single
      * atomic commit.
      * <p>
-     * <strong>Cross-provider asymmetry.</strong> This makes Spanner
-     * {@code update()} a partial update that preserves unrelated fields. The
-     * sibling providers do not: Cosmos {@code update()} calls
-     * {@code replaceItem} (full-document replace) and DynamoDB
-     * {@code update()} calls {@code PutItem} with an {@code attribute_exists}
-     * guard (full-item replace). The portable SPI contract for {@code update()}
-     * partial-vs-full semantics is currently undefined; aligning the three
-     * providers is tracked as follow-up work.
+     * This schema-dependent method is the legacy Spanner SPI update path.
+     * Portable {@code update()} requires {@code PARTIAL_UPDATE} and rejects
+     * Spanner before this method is invoked. Cosmos DB and DynamoDB implement
+     * the supported atomic shallow partial-update contract using native
+     * {@code patchItem} and {@code UpdateItem} operations, respectively.
      *
      * @param address  the logical database + collection
      * @param key      the document key identifying the row to update
@@ -858,6 +868,9 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     public java.util.List<com.multiclouddb.api.changefeed.ChangeFeedCursor> listCursors(
             ResourceAddress address) {
         checkOpen(OperationNames.LIST_CURSORS);
+        if (!capabilities().isSupported(Capability.CHANGE_FEED)) {
+            return MulticloudDbProviderClient.super.listCursors(address);
+        }
         return changeFeedReader.listCursors(address);
     }
 
@@ -867,6 +880,9 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
             com.multiclouddb.api.changefeed.ChangeFeedCursor cursor,
             OperationOptions options) {
         checkOpen(OperationNames.READ_CHANGES);
+        if (!capabilities().isSupported(Capability.CHANGE_FEED)) {
+            return MulticloudDbProviderClient.super.readChanges(address, cursor, options);
+        }
         return changeFeedReader.readChanges(address, cursor, options);
     }
 

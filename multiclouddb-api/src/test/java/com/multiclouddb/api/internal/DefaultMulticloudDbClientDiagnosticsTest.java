@@ -71,19 +71,21 @@ class DefaultMulticloudDbClientDiagnosticsTest {
     @Test
     void emptyDocumentIsPresentAndAllWritesReturnSuccessfulNoBodyResponses() {
         var provider = mock(MulticloudDbProviderClient.class);
-        var diag = OperationDiagnostics.builder(ProviderId.SPANNER, "point").build();
+        var diag = OperationDiagnostics.builder(ProviderId.DYNAMO, "point").build();
+        var fields = Map.<String, Object>of("value", 1);
+        when(provider.capabilities()).thenReturn(new CapabilitySet(List.of(Capability.PARTIAL_UPDATE_CAP)));
         var empty = new DocumentResult(Map.of(), null);
         when(provider.read(ADDRESS, KEY, OPTIONS)).thenReturn(new OperationResponse<>(empty, diag));
         when(provider.create(ADDRESS, KEY, Map.of(), OPTIONS)).thenReturn(new OperationResponse<>(null, diag));
-        when(provider.update(ADDRESS, KEY, Map.of(), OPTIONS)).thenReturn(new OperationResponse<>(null, diag));
+        when(provider.update(ADDRESS, KEY, fields, OPTIONS)).thenReturn(new OperationResponse<>(null, diag));
         when(provider.upsert(ADDRESS, KEY, Map.of(), OPTIONS)).thenReturn(new OperationResponse<>(null, diag));
         when(provider.delete(ADDRESS, KEY, OPTIONS)).thenReturn(new OperationResponse<>(null, diag));
-        var client = client(provider, ProviderId.SPANNER);
+        var client = client(provider, ProviderId.DYNAMO);
         var read = client.read(ADDRESS, KEY, OPTIONS);
         assertSame(empty, read.result());
         assertEquals(OperationOutcome.SUCCESS, read.diagnostics().outcome());
         for (var response : List.of(client.create(ADDRESS, KEY, Map.of(), OPTIONS),
-                client.update(ADDRESS, KEY, Map.of(), OPTIONS), client.upsert(ADDRESS, KEY, Map.of(), OPTIONS),
+                client.update(ADDRESS, KEY, fields, OPTIONS), client.upsert(ADDRESS, KEY, Map.of(), OPTIONS),
                 client.delete(ADDRESS, KEY, OPTIONS))) {
             assertNull(response.result());
             assertEquals(OperationOutcome.SUCCESS, response.diagnostics().outcome());

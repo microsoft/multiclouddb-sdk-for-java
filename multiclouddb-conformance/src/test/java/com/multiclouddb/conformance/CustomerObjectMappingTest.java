@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.google.cloud.spanner.*;
 import com.multiclouddb.api.*;
+import com.multiclouddb.provider.dynamo.DynamoCapabilities;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
@@ -141,7 +142,9 @@ class CustomerObjectMappingTest {
             }
         }
         verify(nativeClient).close();
-        verify(streams).close();
+        if (DynamoCapabilities.CAPABILITIES.isSupported(Capability.CHANGE_FEED)) {
+            verify(streams).close();
+        }
     }
 
     @Test

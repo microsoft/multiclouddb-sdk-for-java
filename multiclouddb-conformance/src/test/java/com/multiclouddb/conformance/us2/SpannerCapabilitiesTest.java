@@ -5,6 +5,8 @@ package com.multiclouddb.conformance.us2;
 
 import com.multiclouddb.api.Capability;
 import com.multiclouddb.api.ProviderId;
+import com.multiclouddb.provider.spanner.SpannerCapabilities;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -35,6 +37,8 @@ public class SpannerCapabilitiesTest extends CapabilitiesConformanceTest {
     }
     @Test
     void spannerExtendedChangeFeedHistorySupported() throws Exception {
+        Assumptions.assumeTrue(SpannerCapabilities.CAPABILITIES.isSupported(
+                Capability.EXTENDED_CHANGE_FEED_HISTORY), "Change Feed is temporarily disabled");
         try (var client = com.multiclouddb.conformance.ConformanceHarness.createClient(ProviderId.SPANNER)) {
             assertTrue(client.capabilities().isSupported(Capability.EXTENDED_CHANGE_FEED_HISTORY),
                     "Spanner must support EXTENDED_CHANGE_FEED_HISTORY — declared via CREATE CHANGE STREAM ... OPTIONS(retention_period)");

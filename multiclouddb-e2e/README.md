@@ -86,6 +86,7 @@ the app starts.
    multiclouddb.connection.projectId=<your-gcp-project-id>
    multiclouddb.connection.instanceId=<your-spanner-instance-id>
    multiclouddb.connection.databaseId=<your-spanner-database-id>
+   multiclouddb.database=<your-spanner-database-id>
    ```
 
 2. Authenticate:
@@ -93,7 +94,12 @@ the app starts.
    gcloud auth application-default login
    ```
 
-3. Run:
+3. The `products` table needs `partitionKey`, `sortKey`, and `data`. Provide
+   these nullable columns too: `id STRING(MAX)`, `name STRING(MAX)`,
+   `category STRING(MAX)`, `price FLOAT64`, and `inStock BOOL`.
+   `ensureContainer()` does not add product columns.
+
+4. Run:
    ```bash
    mvn -pl multiclouddb-e2e process-resources exec:java -Dmulticlouddb.config=spanner.properties
    ```
@@ -108,8 +114,7 @@ Each run exercises the full CRUD surface on a `products` collection:
 |------|-----------|------------|
 | 1 | Create 5 products | `client.upsert(...)` |
 | 2 | Read one by ID | `client.read(...)` |
-| 3 | Update a product | `client.upsert(...)` |
-| 4 | Verify update | `client.read(...)` |
+| 3-4 | On Cosmos DB and DynamoDB, update price and stock, then poll until the changes are visible and name and category are unchanged. | `client.update(...)`, `client.read(...)` |
 | 5 | List all (paged) | `client.query(...)` |
 | 6 | Filter by category | `client.query(expression)` |
 | 7 | Filter in-stock + price | `client.query(expression)` |

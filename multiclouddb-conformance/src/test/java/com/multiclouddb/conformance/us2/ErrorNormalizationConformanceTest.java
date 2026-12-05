@@ -100,11 +100,10 @@ public abstract class ErrorNormalizationConformanceTest {
     @Order(1)
     @DisplayName("update-missing carries NOT_FOUND, OperationDiagnostics, and isRetryable=false")
     void notFoundIsFullyNormalized() {
-        // Update is the LCD probe for NOT_FOUND across providers: Cosmos replaceItem
-        // returns 404, Dynamo update with attribute_exists fails the condition, and
-        // Spanner Mutation.newUpdateBuilder rejects with NOT_FOUND. Delete is silent
-        // on missing across all three providers (idempotent), so it cannot be used
-        // to assert NOT_FOUND normalization.
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                client.capabilities().isSupported(Capability.PARTIAL_UPDATE));
+        // A missing item fails Cosmos patchItem or Dynamo's existence condition.
+        // Delete is idempotent and cannot probe NOT_FOUND.
         MulticloudDbKey key = MulticloudDbKey.of(
                 "norm-missing-" + System.nanoTime(),
                 "norm-missing-" + System.nanoTime());
