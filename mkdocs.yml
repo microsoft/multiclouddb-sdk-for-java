@@ -63,6 +63,7 @@ nav:
     - Azure Cosmos DB: https://github.com/microsoft/multiclouddb-sdk-for-java/blob/main/multiclouddb-provider-cosmos/CHANGELOG.md
     - Amazon DynamoDB: https://github.com/microsoft/multiclouddb-sdk-for-java/blob/main/multiclouddb-provider-dynamo/CHANGELOG.md
     - Google Cloud Spanner: https://github.com/microsoft/multiclouddb-sdk-for-java/blob/main/multiclouddb-provider-spanner/CHANGELOG.md
+    - Conformance Tests: https://github.com/microsoft/multiclouddb-sdk-for-java/blob/main/multiclouddb-conformance/CHANGELOG.md
 
 markdown_extensions:
   - admonition
