@@ -670,12 +670,12 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
      * @param options operation options (currently unused by this provider)
-     * @return a page of results; {@link QueryPage#continuationToken()} is non-null when
+     * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
-    public QueryPage query(ResourceAddress address, QueryRequest query, OperationOptions options) {
+    public OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY);
         try {
             String table = address.collection();
@@ -748,11 +748,11 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
      * @param options    operation options (currently unused by this provider)
-     * @return a page of results with an optional continuation token
+     * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
-    public QueryPage queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
+    public OperationResponse<QueryPage> queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
             QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY_WITH_TRANSLATION);
         try {
@@ -810,7 +810,8 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
                     ? SpannerContinuationToken.encode(offset + pageSize)
                     : null;
             logQueryDiagnostics(OperationNames.QUERY_WITH_TRANSLATION, address, items.size(), hasMore);
-            return new QueryPage(items, continuationToken);
+            return new OperationResponse<>(new QueryPage(items, continuationToken),
+                    OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.QUERY_WITH_TRANSLATION).build());
         } catch (SpannerException e) {
             throw SpannerErrorMapper.map(e, OperationNames.QUERY_WITH_TRANSLATION);
         }
@@ -1390,14 +1391,14 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param parameters named query parameters, or {@code null}
      * @param pageSize   maximum items per page; defaults to 100 if {@code null}
      * @param offset     the number of rows to skip (0 for the first page)
-     * @return a page of results with an encoded continuation token if more rows exist
+     * @return a response with diagnostics and a page with an encoded continuation token if more rows exist
      */
-    private QueryPage executeStatement(String sql, Map<String, Object> parameters,
+    private OperationResponse<QueryPage> executeStatement(String sql, Map<String, Object> parameters,
             Integer pageSize, long offset) {
         return executeStatement(sql, parameters, pageSize, offset, null);
     }
 
-    private QueryPage executeStatement(String sql, Map<String, Object> parameters,
+    private OperationResponse<QueryPage> executeStatement(String sql, Map<String, Object> parameters,
             Integer pageSize, long offset, QueryRequest query) {
         int limit = pageSize != null ? pageSize : SpannerConstants.PAGE_SIZE_DEFAULT;
         // Respect Top N limit: cap the page size
@@ -1438,7 +1439,8 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
                 ? SpannerContinuationToken.encode(offset + limit)
                 : null;
         logQueryDiagnostics(OperationNames.QUERY, null, items.size(), hasMore);
-        return new QueryPage(items, continuationToken);
+        return new OperationResponse<>(new QueryPage(items, continuationToken),
+                OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.QUERY).build());
     }
 
     /**

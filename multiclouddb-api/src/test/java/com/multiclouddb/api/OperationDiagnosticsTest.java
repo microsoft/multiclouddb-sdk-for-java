@@ -144,24 +144,25 @@ class OperationDiagnosticsTest {
     }
 
     @Test
-    void queryPage_withDiagnostics_isReturned() {
+    void queryResponse_carriesDiagnosticsOutsidePage() {
         OperationDiagnostics diag = OperationDiagnostics
                 .builder(ProviderId.COSMOS, OperationNames.QUERY, Duration.ofMillis(30))
                 .requestCharge(2.0)
                 .itemCount(3)
                 .build();
 
-        QueryPage page = new QueryPage(null, null, diag);
-
-        assertNotNull(page.diagnostics());
-        assertEquals(2.0, page.diagnostics().requestCharge(), 1e-9);
-        assertEquals(3, page.diagnostics().itemCount());
+        QueryPage page = new QueryPage(null, null);
+        OperationResponse<QueryPage> response = new OperationResponse<>(page, diag);
+        assertSame(page, response.result());
+        assertSame(diag, response.diagnostics());
+        assertEquals(2.0, response.diagnostics().requestCharge(), 1e-9);
+        assertEquals(3, response.diagnostics().itemCount());
     }
 
     @Test
-    void queryPage_withoutDiagnostics_returnsNull() {
+    void queryPage_withoutItems_isEmpty() {
         QueryPage page = new QueryPage(null, null);
-        assertNull(page.diagnostics());
+        assertTrue(page.items().isEmpty());
         assertFalse(page.hasMore());
     }
 

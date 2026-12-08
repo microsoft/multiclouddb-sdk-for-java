@@ -14,6 +14,13 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Both public query overloads and provider SPI `query` /
+  `queryWithTranslation` now return `OperationResponse<QueryPage>`. Unwrap data
+  with `result()` and read diagnostics only from the response. Remove QueryPage's
+  `diagnostics()`, three-argument constructor and `withDiagnostics()` helper.
+  Pagination, token formats and item ownership are unchanged.
+  See [response migration](../docs/guide.md#response-migration).
+
 - Temporarily disable Change Feed across built-in providers via capability gates; APIs remain available.
   ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
 - **Breaking:** `update()` requires `Capability.PARTIAL_UPDATE` and preserves omitted fields.

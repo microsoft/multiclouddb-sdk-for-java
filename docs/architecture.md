@@ -74,9 +74,9 @@ All application code depends on `multiclouddb-api`. The core types are:
 | `ResourceAddress` | `(database, collection)` pair targeting a container/table |
 | `MulticloudDbKey` | `(partitionKey, sortKey)` pair - every document needs at least a partition key |
 | `QueryRequest` | Portable expression, native expression, parameters, page size, continuation token, partition key scoping, `limit`, `orderBy` |
-| `QueryPage` | Result page: items + optional continuation token + optional diagnostics |
+| `QueryPage` | Data-only query page: items + optional continuation token + `hasMore()` |
 | `SortOrder` / `SortDirection` | Sort specification for `orderBy` - validates field names against injection |
-| `OperationResponse<T>` | Portable non-page response with a result and `OperationDiagnostics` |
+| `OperationResponse<T>` | Portable response with a result (including `QueryPage`) and `OperationDiagnostics` |
 | `DocumentResult` | Payload inside the read response: document + optional `DocumentMetadata` |
 | `DocumentMetadata` | Write-metadata: `lastModified`, `ttlExpiry`, `version` |
 | `CapabilitySet` / `Capability` | Runtime introspection of provider capabilities |

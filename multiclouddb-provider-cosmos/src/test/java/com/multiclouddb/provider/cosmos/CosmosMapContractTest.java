@@ -132,8 +132,8 @@ class CosmosMapContractTest {
                     QueryRequest.builder().nativeExpression("SELECT * FROM c").build(),
                     QueryRequest.builder().expression("name = @name").parameters(Map.of("name", "Ada")).build())) {
                 var result = client.query(ADDRESS, query);
-                assertEquals(List.of(Map.of("name", "Ada")), result.items());
-                assertEquals("next-page", result.continuationToken());
+                assertEquals(List.of(Map.of("name", "Ada")), result.result().items());
+                assertEquals("next-page", result.result().continuationToken());
                 var diag = result.diagnostics();
                 assertEquals("query-activity", diag.requestId());
                 assertEquals("session", diag.sessionToken());
@@ -166,8 +166,8 @@ class CosmosMapContractTest {
                 when(page.getRequestCharge()).thenReturn(invalid);
                 when(page.getResponseHeaders()).thenReturn(Map.of("x-ms-request-charge", Double.toString(invalid)));
                 var result = client.query(ADDRESS, QueryRequest.builder().build());
-                assertEquals(List.of(), result.items());
-                assertEquals("next-page", result.continuationToken());
+                assertEquals(List.of(), result.result().items());
+                assertEquals("next-page", result.result().continuationToken());
                 var diagnostics = result.diagnostics();
                 assertEquals(OperationOutcome.SUCCESS, diagnostics.outcome());
                 assertEquals(correlation.toString(), diagnostics.requestId());

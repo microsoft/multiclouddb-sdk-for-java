@@ -139,12 +139,16 @@ Fields:
 - `fullStatement`: optional complete SQL statement (e.g., `SELECT * FROM c WHERE ...` for Cosmos)
 
 ### QueryPage
-Single page of results.
+Single data-only page of results, returned inside `OperationResponse<QueryPage>`.
 
 Fields:
 - `items`: list of `Map<String, Object>` rows; nested scalar/array values are valid
 - `continuation_token`: optional string
-- `warnings`: optional list of portability warnings
+
+`hasMore()` derives from the optional continuation token. The page has no
+diagnostics field, accessor, three-argument constructor, or `withDiagnostics()`.
+Use `response.diagnostics()` for timing, outcome, item count and available
+provider metadata. Empty results still return a non-null page and may have a token.
 
 ### Capability
 Named feature/behavior that may be supported or not.
@@ -185,7 +189,8 @@ Fields:
 ## Relationships
 - ClientConfig selects Provider and influences capabilities.
 - Client operations use ResourceAddress + Key/Document/Query.
-- Query returns QueryPage and may emit PortabilityWarnings.
+- Query returns `OperationResponse<QueryPage>`; the page contains data and
+  continuation state, while the response contains diagnostics.
 - Errors are raised/returned as MulticloudDbError.
 
 ---
@@ -258,7 +263,9 @@ null with NOT_FOUND outcome on absence. `.result().document()` returns a Map.
 
 Point writes and public management methods return `OperationResponse<Void>`;
 cursor discovery returns `OperationResponse<List<ChangeFeedCursor>>`.
-QueryPage/ChangeFeedPage remain separate carriers. All expose the same immutable
+Queries return `OperationResponse<QueryPage>` in both the public API and provider
+SPI (`query` and `queryWithTranslation`). QueryPage is data-only; ChangeFeedPage
+retains its own diagnostics. All diagnostic carriers expose the same immutable
 OperationDiagnostics. The public wrapper finalizes start/end Instant,
 monotonic Duration and SUCCESS/NOT_FOUND/FAILURE outcome; SDK errors attach that
 summary while preserving their types. Ordinary validation exceptions are not

@@ -28,6 +28,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Query SPI methods return `OperationResponse<QueryPage>` with
+  diagnostics on the response, not the data-only page. Public timing/outcome and
+  item count are preserved; native success metadata and consumption remain
+  unavailable. SQL execution and OFFSET pagination are unchanged.
+  See [response migration](../docs/guide.md#response-migration).
+
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
   ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
 - **Breaking:** Portable `update()` now fails with `UNSUPPORTED_CAPABILITY` on Spanner.

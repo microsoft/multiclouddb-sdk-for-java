@@ -477,12 +477,12 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
      * @param options operation options (currently unused by this provider)
-     * @return a page of results; {@link QueryPage#continuationToken()} is non-null when
+     * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
     @Override
-    public QueryPage query(ResourceAddress address, QueryRequest query, OperationOptions options) {
+    public OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY);
         try {
             validateResultSetControl(query, OperationNames.QUERY);
@@ -562,11 +562,11 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
      * @param options    operation options (currently unused by this provider)
-     * @return a page of results with an optional continuation token
+     * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
     @Override
-    public QueryPage queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
+    public OperationResponse<QueryPage> queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
             QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY_WITH_TRANSLATION);
         try {
@@ -626,7 +626,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     response.consumedCapacity(), items.size(), response.nextToken(),
                     java.time.Duration.between(queryStart, java.time.Instant.now()));
 
-            return new QueryPage(items, response.nextToken(), diag);
+            return new OperationResponse<>(new QueryPage(items, response.nextToken()), diag);
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.QUERY);
         }
@@ -645,9 +645,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *                   insertion order)
      * @param pageSize   maximum number of items to return
      * @param nextToken  DynamoDB pagination token from a previous call, or {@code null}
-     * @return a page of results
+     * @return a response with a page of results and available provider diagnostics
      */
-    private QueryPage executePartiQL(String statement, Map<String, Object> parameters,
+    private OperationResponse<QueryPage> executePartiQL(String statement, Map<String, Object> parameters,
             int pageSize, String nextToken) {
         List<AttributeValue> params = new ArrayList<>();
         if (parameters != null) {
@@ -677,7 +677,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                 response.consumedCapacity(), items.size(), response.nextToken(),
                 java.time.Duration.between(partiqlStart, java.time.Instant.now()));
 
-        return new QueryPage(items, response.nextToken(), partiqlDiag);
+        return new OperationResponse<>(new QueryPage(items, response.nextToken()), partiqlDiag);
     }
 
     /**
@@ -698,9 +698,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *                           {@code null} if no filter expression is provided
      * @param pageSize           maximum number of items per page
      * @param exclusiveStartKey  decoded continuation token for pagination; {@code null} for first page
-     * @return a {@link QueryPage} containing matching items and an optional continuation token
+     * @return a response with diagnostics and a {@link QueryPage} containing matching items and an optional continuation token
      */
-    private QueryPage executeQueryByPartitionKey(ResourceAddress address, String tableName, String partitionKeyValue,
+    private OperationResponse<QueryPage> executeQueryByPartitionKey(ResourceAddress address, String tableName, String partitionKeyValue,
             String filterExpression, Map<String, Object> filterParameters,
             int pageSize, Map<String, AttributeValue> exclusiveStartKey) {
         Map<String, AttributeValue> expressionValues = new LinkedHashMap<>();
@@ -752,7 +752,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                 response.consumedCapacity(), items.size(), continuationToken,
                 java.time.Duration.between(keyQueryStart, java.time.Instant.now()));
 
-        return new QueryPage(items, continuationToken, keyCondDiag);
+        return new OperationResponse<>(new QueryPage(items, continuationToken), keyCondDiag);
     }
 
     /**
@@ -767,9 +767,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param pageSize         maximum number of items to return
      * @param exclusiveStartKey the DynamoDB exclusive start key for pagination, or
      *                         {@code null} for the first page
-     * @return a page of results
+     * @return a response with a page of results and available provider diagnostics
      */
-    private QueryPage executeScan(String tableName, int pageSize,
+    private OperationResponse<QueryPage> executeScan(String tableName, int pageSize,
             Map<String, AttributeValue> exclusiveStartKey) {
         ScanRequest.Builder scanBuilder = ScanRequest.builder()
                 .tableName(tableName)
@@ -802,7 +802,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                 response.consumedCapacity(), items.size(), continuationToken,
                 java.time.Duration.between(scanStart, java.time.Instant.now()));
 
-        return new QueryPage(items, continuationToken, scanDiag);
+        return new OperationResponse<>(new QueryPage(items, continuationToken), scanDiag);
     }
 
     /**
@@ -820,9 +820,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param pageSize         maximum number of items to return
      * @param exclusiveStartKey DynamoDB exclusive start key for pagination, or
      *                         {@code null} for the first page
-     * @return a page of results
+     * @return a response with a page of results and available provider diagnostics
      */
-    private QueryPage executeScanWithFilter(String tableName, String filterExpression,
+    private OperationResponse<QueryPage> executeScanWithFilter(String tableName, String filterExpression,
             Map<String, Object> parameters, int pageSize,
             Map<String, AttributeValue> exclusiveStartKey) {
         Map<String, AttributeValue> expressionValues = new LinkedHashMap<>();
@@ -868,7 +868,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                 response.consumedCapacity(), items.size(), continuationToken,
                 java.time.Duration.between(filterScanStart, java.time.Instant.now()));
 
-        return new QueryPage(items, continuationToken, filterDiag);
+        return new OperationResponse<>(new QueryPage(items, continuationToken), filterDiag);
     }
 
     /**

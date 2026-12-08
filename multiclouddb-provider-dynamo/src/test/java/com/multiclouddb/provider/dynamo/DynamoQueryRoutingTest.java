@@ -4,6 +4,7 @@
 package com.multiclouddb.provider.dynamo;
 
 import com.multiclouddb.api.QueryPage;
+import com.multiclouddb.api.OperationResponse;
 import com.multiclouddb.api.QueryRequest;
 import com.multiclouddb.api.ResourceAddress;
 import com.multiclouddb.api.ResourceConsumption;
@@ -94,7 +95,7 @@ class DynamoQueryRoutingTest {
                 .partitionKey("pk-001")
                 .build();
 
-        QueryPage page = client.query(address, request, null);
+        QueryPage page = client.query(address, request, null).result();
 
         assertNotNull(page);
         ArgumentCaptor<software.amazon.awssdk.services.dynamodb.model.QueryRequest> captor =
@@ -138,7 +139,7 @@ class DynamoQueryRoutingTest {
         ResourceAddress address = new ResourceAddress("testdb", "users");
         QueryRequest request = QueryRequest.builder().build();
 
-        QueryPage page = client.query(address, request, null);
+        QueryPage page = client.query(address, request, null).result();
 
         assertNotNull(page);
         verify(mockDynamoClient).scan(any(ScanRequest.class));
@@ -202,7 +203,7 @@ class DynamoQueryRoutingTest {
                     "SELECT * FROM \"users\" WHERE age > ?", "age > ?", List.of(1));
             var page = client.queryWithTranslation(address, translated, QueryRequest.builder().build(), null);
             assertQueryDiagnostics(page, capacity);
-            assertEquals("next-page", page.continuationToken());
+            assertEquals("next-page", page.result().continuationToken());
         }
         ArgumentCaptor<ExecuteStatementRequest> captor = ArgumentCaptor.forClass(ExecuteStatementRequest.class);
         verify(mockDynamoClient, times(16)).executeStatement(captor.capture());
@@ -229,12 +230,12 @@ class DynamoQueryRoutingTest {
         assertNull(absent.consumption());
     }
 
-    private static void assertQueryDiagnostics(QueryPage page, ConsumedCapacity capacity) {
-        var diag = page.diagnostics();
+    private static void assertQueryDiagnostics(OperationResponse<QueryPage> response, ConsumedCapacity capacity) {
+        var diag = response.diagnostics();
         assertEquals("metadata-id", diag.requestId());
         assertEquals(200, diag.statusCode());
         assertEquals(StatusCodeDomain.HTTP, diag.statusCodeDomain());
-        assertEquals(page.items().size(), diag.itemCount());
+        assertEquals(response.result().items().size(), diag.itemCount());
         if (capacity == null || capacity.capacityUnits() == null
                 || !Double.isFinite(capacity.capacityUnits()) || capacity.capacityUnits() < 0) {
             assertNull(diag.consumption());
@@ -288,11 +289,11 @@ class DynamoQueryRoutingTest {
                 QueryRequest.builder().partitionKey("tenant").expression("n = :n")
                         .parameters(Map.of(":n", 1000)).build(),
                 QueryRequest.builder().nativeExpression("SELECT * FROM users").build())) {
-            assertEquals(List.of(expected), client.query(address, request, null).items());
+            assertEquals(List.of(expected), client.query(address, request, null).result().items());
         }
         var translated = TranslatedQuery.withPositionalParameters(
                 "SELECT * FROM users WHERE n = ?", "n = ?", List.of(1000));
         assertEquals(List.of(expected), client.queryWithTranslation(
-                address, translated, QueryRequest.builder().build(), null).items());
+                address, translated, QueryRequest.builder().build(), null).result().items());
     }
 }

@@ -21,7 +21,7 @@ import java.util.Map;
  * There are no code-level escape hatches. Diagnostics and provider-specific
  * opt-ins are controlled via {@link MulticloudDbClientConfig} only.
  * Completed operations expose common diagnostics through {@link OperationResponse},
- * {@link QueryPage}, {@link ChangeFeedPage}, or a typed {@link MulticloudDbException}.
+ * {@link ChangeFeedPage}, or a typed {@link MulticloudDbException}.
  * Existing ordinary Java validation exceptions retain their behavior.
  *
  * <h2>Document values and ownership</h2>
@@ -183,14 +183,16 @@ public interface MulticloudDbClient extends AutoCloseable {
      * @param query   query request (expression, parameters, page size, continuation
      *                token)
      * @param options operation options
-     * @return a page of results with optional continuation token
+     * @return a non-null response containing a non-null page (also when empty)
+     *         with optional continuation token, and non-null operation diagnostics
      */
-    QueryPage query(ResourceAddress address, QueryRequest query, OperationOptions options);
+    OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options);
 
     /**
      * Execute a query using default options.
+     * @return a non-null response containing a non-null page and operation diagnostics
      */
-    default QueryPage query(ResourceAddress address, QueryRequest query) {
+    default OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query) {
         return query(address, query, OperationOptions.defaults());
     }
 

@@ -67,7 +67,7 @@ public abstract class QueryPagingConformanceTest {
                 .maxPageSize(PAGE_SIZE)
                 .build();
 
-        QueryPage page = client.query(getAddress(), query);
+        QueryPage page = client.query(getAddress(), query).result();
         assertNotNull(page);
         assertTrue(page.items().size() <= PAGE_SIZE,
                 "First page should contain at most " + PAGE_SIZE + " items, got " + page.items().size());
@@ -90,7 +90,7 @@ public abstract class QueryPagingConformanceTest {
                 qb.continuationToken(continuationToken);
             }
 
-            QueryPage page = client.query(getAddress(), qb.build());
+            QueryPage page = client.query(getAddress(), qb.build()).result();
             assertNotNull(page, "Page should not be null");
 
             for (var item : page.items()) {
@@ -128,7 +128,7 @@ public abstract class QueryPagingConformanceTest {
                 .maxPageSize(1000)
                 .build();
 
-        QueryPage page = client.query(getAddress(), query);
+        QueryPage page = client.query(getAddress(), query).result();
         assertNotNull(page);
         assertNull(page.continuationToken(),
                 "Continuation token should be null when all results fit in one page");
@@ -143,7 +143,7 @@ public abstract class QueryPagingConformanceTest {
                 .maxPageSize(1)
                 .build();
 
-        QueryPage page = client.query(getAddress(), query);
+        QueryPage page = client.query(getAddress(), query).result();
         assertNotNull(page);
         assertTrue(page.items().size() <= 1,
                 "Page with pageSize=1 should return at most 1 item");

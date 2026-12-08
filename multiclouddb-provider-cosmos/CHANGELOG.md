@@ -14,6 +14,11 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Query SPI methods return `OperationResponse<QueryPage>` with
+  existing RU and page metadata on the response, not the data-only page.
+  Pagination, buffering and continuation tokens are unchanged.
+  See [response migration](../docs/guide.md#response-migration).
+
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
   ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
 - **Breaking:** `update()` now patches an existing document instead of replacing it.

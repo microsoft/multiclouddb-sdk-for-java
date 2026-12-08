@@ -282,9 +282,10 @@ public class Main {
         int totalItems = 0;
 
         while (true) {
-            QueryPage page = client.query(address, currentRequest);
-            checkDiagnostics(page.diagnostics(), "query", OperationOutcome.SUCCESS);
-            if (page.diagnostics().itemCount() != page.items().size()) {
+            var pageResponse = client.query(address, currentRequest);
+            QueryPage page = pageResponse.result();
+            checkDiagnostics(pageResponse.diagnostics(), "query", OperationOutcome.SUCCESS);
+            if (pageResponse.diagnostics().itemCount() != page.items().size()) {
                 throw new AssertionError("query diagnostics must describe this page's item count");
             }
             totalItems += page.items().size();

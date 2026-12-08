@@ -188,16 +188,16 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     }
 
     @Override
-    public QueryPage query(ResourceAddress address, QueryRequest query, OperationOptions options) {
+    public OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         return observe(OperationNames.QUERY, start -> {
             checkOpen(OperationNames.QUERY);
             try {
-                QueryPage page;
+                OperationResponse<QueryPage> response;
 
                 // Native expression passthrough (T069)
                 if (query.nativeExpression() != null && !query.nativeExpression().isBlank()) {
                     LOG.debug("query using native expression passthrough: address={}", address);
-                    page = providerClient.query(address, query, options);
+                    response = providerClient.query(address, query, options);
                 }
                 // Portable expression pipeline: parse → validate → translate → execute
                 else if (query.expression() != null && !query.expression().isBlank()
@@ -217,18 +217,19 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
                     TranslatedQuery translated = expressionTranslator.translate(
                             ast, query.parameters(), address.collection());
                     LOG.debug("query translated: address={}, native={}", address, translated.queryString());
-                    page = providerClient.queryWithTranslation(address, translated, query, options);
+                    response = providerClient.queryWithTranslation(address, translated, query, options);
                 }
                 // Legacy/opaque expression or no translator — pass through directly
                 else {
-                    page = providerClient.query(address, query, options);
+                    response = providerClient.query(address, query, options);
                 }
 
+                QueryPage page = response.result();
                 LOG.debug("query completed: address={}, items={}, hasMore={}, duration={}ms",
                         address, page.items().size(), page.continuationToken() != null,
                         start.elapsed().toMillis());
-                return page.withDiagnostics(
-                        completeDiagnostics(page.diagnostics(), OperationNames.QUERY, OperationOutcome.SUCCESS, start)
+                return new OperationResponse<>(page,
+                        completeDiagnostics(response.diagnostics(), OperationNames.QUERY, OperationOutcome.SUCCESS, start)
                                 .itemCount(page.items().size()).build());
             } catch (ExpressionParseException | ExpressionValidationException e) {
                 throw new MulticloudDbException(

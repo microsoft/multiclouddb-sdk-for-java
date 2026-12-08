@@ -404,12 +404,13 @@ public abstract class CrudConformanceTests {
         for (int i = 1; i <= 3; i++) {
             client.upsert(getAddress(), MulticloudDbKey.of("conf-query-" + i, "conf-query-" + i), Map.of("title", "Query Item " + i, "batch", "conformance"));
         }
-        QueryPage page = client.query(getAddress(),
+        var pageResponse = client.query(getAddress(),
                 QueryRequest.builder().expression("SELECT * FROM c").maxPageSize(50).build());
+        QueryPage page = pageResponse.result();
         assertNotNull(page);
         assertFalse(page.items().isEmpty(), "Query should return at least our inserted items");
-        assertDiagnostics(page.diagnostics(), client.providerId(), "query", SUCCESS);
-        assertEquals(page.items().size(), page.diagnostics().itemCount());
+        assertDiagnostics(pageResponse.diagnostics(), client.providerId(), "query", SUCCESS);
+        assertEquals(page.items().size(), pageResponse.diagnostics().itemCount());
         for (int i = 1; i <= 3; i++) safeDelete(MulticloudDbKey.of("conf-query-" + i, "conf-query-" + i));
     }
 
@@ -420,7 +421,7 @@ public abstract class CrudConformanceTests {
             client.upsert(getAddress(), MulticloudDbKey.of("conf-page-" + i, "conf-page-" + i), Map.of("title", "Page Item " + i));
         }
         QueryPage page1 = client.query(getAddress(),
-                QueryRequest.builder().expression("SELECT * FROM c").maxPageSize(2).build());
+                QueryRequest.builder().expression("SELECT * FROM c").maxPageSize(2).build()).result();
         assertNotNull(page1);
         assertTrue(page1.items().size() <= 2, "Page should respect pageSize limit");
         for (int i = 1; i <= 5; i++) safeDelete(MulticloudDbKey.of("conf-page-" + i, "conf-page-" + i));
@@ -457,14 +458,14 @@ public abstract class CrudConformanceTests {
             client.upsert(getAddress(), MulticloudDbKey.of("beta", "pk-beta-" + i), Map.of("title", "Beta Item " + i, "group", "beta"));
 
         QueryPage alphaPage = client.query(getAddress(),
-                QueryRequest.builder().partitionKey("alpha").maxPageSize(100).build());
+                QueryRequest.builder().partitionKey("alpha").maxPageSize(100).build()).result();
         assertNotNull(alphaPage);
         assertEquals(3, alphaPage.items().size(), "Partition 'alpha' should contain exactly 3 items");
         for (Map<String, Object> item : alphaPage.items())
             assertEquals("alpha", str(item, "group"), "All items should belong to the alpha group");
 
         QueryPage betaPage = client.query(getAddress(),
-                QueryRequest.builder().partitionKey("beta").maxPageSize(100).build());
+                QueryRequest.builder().partitionKey("beta").maxPageSize(100).build()).result();
         assertNotNull(betaPage);
         assertEquals(2, betaPage.items().size(), "Partition 'beta' should contain exactly 2 items");
 
@@ -494,7 +495,7 @@ public abstract class CrudConformanceTests {
                     .parameter("m", marker)
                     .maxPageSize(200);
             if (continuation != null) qb.continuationToken(continuation);
-            QueryPage page = client.query(getAddress(), qb.build());
+            QueryPage page = client.query(getAddress(), qb.build()).result();
             assertNotNull(page);
             for (Map<String, Object> item : page.items()) {
                 String t = str(item, "title");
@@ -517,7 +518,7 @@ public abstract class CrudConformanceTests {
     @DisplayName("partitionKey for nonexistent partition returns empty result")
     void queryNonexistentPartition() {
         QueryPage page = client.query(getAddress(),
-                QueryRequest.builder().partitionKey("nonexistent-partition-xyz").maxPageSize(100).build());
+                QueryRequest.builder().partitionKey("nonexistent-partition-xyz").maxPageSize(100).build()).result();
         assertNotNull(page);
         assertTrue(page.items().isEmpty(),
                 "Query on nonexistent partition should return no items");
@@ -597,7 +598,7 @@ public abstract class CrudConformanceTests {
                         "nestedObj", Map.of("n", value), "arrayField", List.of(value));
                 client.upsert(getAddress(), key, input);
                 Map<String, Object> read = client.read(getAddress(), key).result().document();
-                QueryPage page = client.query(getAddress(), QueryRequest.builder().partitionKey(id).build());
+                QueryPage page = client.query(getAddress(), QueryRequest.builder().partitionKey(id).build()).result();
                 assertEquals(1, page.items().size());
                 for (Map<String, Object> result : List.of(read, page.items().get(0))) {
                     assertNumericBoundary(result, field, value);
@@ -663,17 +664,18 @@ public abstract class CrudConformanceTests {
         // Per-run unique sentinel — guarantees no document in long-lived emulator
         // state or shared test environments accidentally satisfies the predicate.
         String unmatchableTitle = "no-document-has-this-title-" + java.util.UUID.randomUUID();
-        QueryPage page = client.query(getAddress(),
+        var pageResponse = client.query(getAddress(),
                 QueryRequest.builder()
                         .expression("title = @t")
                         .parameter("t", unmatchableTitle)
                         .maxPageSize(50)
                         .build());
+        QueryPage page = pageResponse.result();
         assertNotNull(page, "Query must return a non-null page even when no items match");
         assertNotNull(page.items(), "Page items() must never be null");
         assertTrue(page.items().isEmpty(), "Items list must be empty when no documents match");
-        assertDiagnostics(page.diagnostics(), client.providerId(), "query", SUCCESS);
-        assertEquals(0, page.diagnostics().itemCount());
+        assertDiagnostics(pageResponse.diagnostics(), client.providerId(), "query", SUCCESS);
+        assertEquals(0, pageResponse.diagnostics().itemCount());
     }
 
     @Test @Order(17)
@@ -720,10 +722,11 @@ public abstract class CrudConformanceTests {
                     .parameter("m", marker)
                     .maxPageSize(pageSize);
             if (token != null) b.continuationToken(token);
-            QueryPage p = client.query(getAddress(), b.build());
+            var pResponse = client.query(getAddress(), b.build());
+            QueryPage p = pResponse.result();
             assertNotNull(p);
-            assertDiagnostics(p.diagnostics(), client.providerId(), "query", SUCCESS);
-            assertEquals(p.items().size(), p.diagnostics().itemCount());
+            assertDiagnostics(pResponse.diagnostics(), client.providerId(), "query", SUCCESS);
+            assertEquals(p.items().size(), pResponse.diagnostics().itemCount());
             for (Map<String, Object> item : p.items()) {
                 // The seed loop assigns the field "n" the values 1..seedCount, one
                 // value per inserted document, so "n" is guaranteed unique within
@@ -924,7 +927,7 @@ public abstract class CrudConformanceTests {
         for (Map.Entry<String, Object> e : params.entrySet()) {
             b.parameter(e.getKey(), e.getValue());
         }
-        QueryPage page = client.query(getAddress(), b.build());
+        QueryPage page = client.query(getAddress(), b.build()).result();
         assertNotNull(page, "page must not be null for " + label);
         assertEquals(expected, page.items().size(),
                 "Operator '" + label + "' should match exactly " + expected + " items; expr=" + expr);

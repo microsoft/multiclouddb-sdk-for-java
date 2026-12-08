@@ -104,7 +104,7 @@ public abstract class SortKeyOrderingConformanceTest {
 
         try {
             QueryPage page = client.query(getAddress(),
-                    QueryRequest.builder().partitionKey("sort-part").maxPageSize(100).build());
+                    QueryRequest.builder().partitionKey("sort-part").maxPageSize(100).build()).result();
 
             assertNotNull(page, "Query page must not be null");
             List<Map<String, Object>> items = page.items();
@@ -149,7 +149,7 @@ public abstract class SortKeyOrderingConformanceTest {
                             .expression("batch = @batch")
                             .parameters(Map.of("batch", "xp-sort-test"))
                             .maxPageSize(100)
-                            .build());
+                            .build()).result();
 
             assertNotNull(page, "Query page must not be null");
             List<Map<String, Object>> items = page.items();
@@ -189,7 +189,7 @@ public abstract class SortKeyOrderingConformanceTest {
         try {
             // Completely unfiltered query — no expression, no partitionKey.
             QueryPage page = client.query(getAddress(),
-                    QueryRequest.builder().maxPageSize(200).build());
+                    QueryRequest.builder().maxPageSize(200).build()).result();
 
             assertNotNull(page, "Query page must not be null");
             List<Map<String, Object>> items = page.items();
@@ -243,7 +243,7 @@ public abstract class SortKeyOrderingConformanceTest {
                             .expression(legacyExpr)
                             .parameters(legacyFilterParameters())
                             .maxPageSize(100)
-                            .build());
+                            .build()).result();
 
             assertNotNull(page, "Query page must not be null");
             List<Map<String, Object>> items = page.items();
