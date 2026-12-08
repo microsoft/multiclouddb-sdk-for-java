@@ -98,6 +98,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   columns and legacy SPI updates leave the field list untouched; `[]` remains valid.
   Create/upsert writes a complete metadata stamp.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
+- Retain native JSON feed values, including numeric strings; INT64 normalization remains deferred.
+  ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - Reject unsupported Java values instead of invoking `toString()`; explicitly map
   them to supported Map/List/scalar values.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))

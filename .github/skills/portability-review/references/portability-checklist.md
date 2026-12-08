@@ -118,10 +118,15 @@ with data size or request volume, not capped).
 | New / changed public API in `multiclouddb-api` | `docs/guide.md` + `multiclouddb-api/CHANGELOG.md` (`[Unreleased]`) |
 | New behaviour in a provider adapter | per-provider `CHANGELOG.md` (`[Unreleased]`) |
 | New / changed config knob | `docs/configuration.md` |
-| Any user-visible behaviour change | `docs/changelog.md` |
+| Any user-visible behaviour change | affected modules' `CHANGELOG.md` (`[Unreleased]`) |
+| Module list or canonical changelog location changes | Changelog navigation links in `mkdocs.yml` |
 | New / changed `Capability` constant | `docs/compatibility.md` (per `.github/PULL_REQUEST_TEMPLATE.md` checklist) |
 | Feature work under `specs/<NNN-feature>/` | `spec.md` / `plan.md` / `tasks.md` reflect *shipped* behaviour |
 | New example or runtime entry point | `multiclouddb-e2e/README.md` + module README |
+
+Each module's `CHANGELOG.md` is the single source of truth for its history.
+The Changelog navigation in `mkdocs.yml` links directly to these files;
+do not maintain a duplicate history under `docs/`.
 
 CHANGELOG entries follow Keep a Changelog format and land under
 `[Unreleased]`. A PR that bumps a release-version header is out of

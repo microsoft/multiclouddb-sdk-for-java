@@ -121,7 +121,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   contract)
 - `QueryRequest` — immutable query input with portable expression or native
   expression passthrough, named parameters, page-size hint, continuation token,
-  and optional partition-key scoping
+  optional partition-key scoping, result limit, and `orderBy`
 - `QueryPage` — immutable query result page carrying items
   (`List<Map<String, Object>>`), opaque continuation token, and optional
   diagnostics
@@ -196,6 +196,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   status code, request charge (RU), ETag, session token, and item count
 - `OperationNames` — canonical operation name constants shared across
   diagnostics, errors, and provider implementations
+- `DocumentMetadata` — last modified, TTL expiry, and version/ETag
+
+#### Document validation
+
+- Document size enforcement (399 KiB limit; replaced by provider-native limits
+  in the Unreleased section above)
 
 #### SPI (Service Provider Interface)
 
