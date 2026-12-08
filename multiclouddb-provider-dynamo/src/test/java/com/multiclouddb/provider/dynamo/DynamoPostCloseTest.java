@@ -131,22 +131,6 @@ class DynamoPostCloseTest {
     }
 
     @Test
-    @DisplayName("ensureDatabase() after close() throws CLIENT_CLOSED")
-    void ensureDatabaseAfterClose() {
-        assertClientClosed(assertThrows(MulticloudDbException.class,
-                () -> client.ensureDatabase("test-db")),
-                OperationNames.ENSURE_DATABASE);
-    }
-
-    @Test
-    @DisplayName("ensureContainer() after close() throws CLIENT_CLOSED")
-    void ensureContainerAfterClose() {
-        assertClientClosed(assertThrows(MulticloudDbException.class,
-                () -> client.ensureContainer(ADDR)),
-                OperationNames.ENSURE_CONTAINER);
-    }
-
-    @Test
     @DisplayName("close() is idempotent — dynamoClient.close() invoked exactly once")
     void closeIsIdempotent() {
         DynamoDbClient localMock = mock(DynamoDbClient.class);

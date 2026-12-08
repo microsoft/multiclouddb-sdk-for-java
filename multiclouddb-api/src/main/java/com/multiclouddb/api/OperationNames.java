@@ -39,15 +39,6 @@ public final class OperationNames {
     /** Execute a query via portable expression translation. */
     public static final String QUERY_WITH_TRANSLATION = "queryWithTranslation";
 
-    /** Ensure a logical database exists, creating it if absent. */
-    public static final String ENSURE_DATABASE = "ensureDatabase";
-
-    /** Ensure a container or table exists, creating it if absent. */
-    public static final String ENSURE_CONTAINER = "ensureContainer";
-
-    /** Provision a schema (one or more databases each with one or more containers). */
-    public static final String PROVISION_SCHEMA = "provisionSchema";
-
     /** Discover one change-feed cursor per provider partition at the live tip. */
     public static final String LIST_CURSORS = "listCursors";
 

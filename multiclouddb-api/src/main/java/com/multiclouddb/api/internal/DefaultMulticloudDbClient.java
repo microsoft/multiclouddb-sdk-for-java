@@ -45,7 +45,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CompletionException;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 
@@ -264,70 +263,6 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     @Override
     public CapabilitySet capabilities() {
         return providerClient.capabilities();
-    }
-
-    @Override
-    public OperationResponse<Void> ensureDatabase(String database) {
-        return observe(OperationNames.ENSURE_DATABASE, start -> {
-            checkOpen(OperationNames.ENSURE_DATABASE);
-            try {
-                providerClient.ensureDatabase(database);
-                LOG.debug("ensureDatabase completed: database={}, duration={}ms",
-                        database, start.elapsed().toMillis());
-                return new OperationResponse<>(null,
-                        completeDiagnostics(null, OperationNames.ENSURE_DATABASE, OperationOutcome.SUCCESS, start).build());
-            } catch (MulticloudDbException e) {
-                throw e;
-            } catch (Exception e) {
-                throw wrapUnexpected(e, "ensureDatabase");
-            }
-        });
-    }
-
-    @Override
-    public OperationResponse<Void> ensureContainer(ResourceAddress address) {
-        return observe(OperationNames.ENSURE_CONTAINER, start -> {
-            checkOpen(OperationNames.ENSURE_CONTAINER);
-            try {
-                providerClient.ensureContainer(address);
-                LOG.debug("ensureContainer completed: address={}, duration={}ms",
-                        address, start.elapsed().toMillis());
-                return new OperationResponse<>(null,
-                        completeDiagnostics(null, OperationNames.ENSURE_CONTAINER, OperationOutcome.SUCCESS, start).build());
-            } catch (MulticloudDbException e) {
-                throw e;
-            } catch (Exception e) {
-                throw wrapUnexpected(e, "ensureContainer");
-            }
-        });
-    }
-
-    @Override
-    public OperationResponse<Void> provisionSchema(Map<String, java.util.List<String>> schema) {
-        return observe(OperationNames.PROVISION_SCHEMA, start -> {
-            checkOpen(OperationNames.PROVISION_SCHEMA);
-            try {
-                providerClient.provisionSchema(schema);
-                LOG.debug("provisionSchema completed: databases={}, duration={}ms",
-                        schema.size(), start.elapsed().toMillis());
-                return new OperationResponse<>(null,
-                        completeDiagnostics(null, OperationNames.PROVISION_SCHEMA, OperationOutcome.SUCCESS, start).build());
-            } catch (MulticloudDbException e) {
-                throw e;
-            } catch (Exception e) {
-                // A provider's provisionSchema may run tasks via CompletableFuture internally.
-                // Peel all CompletionException layers so a MulticloudDbException thrown
-                // inside an async task is not misclassified as PROVIDER_ERROR.
-                Throwable cause = e;
-                while (cause instanceof CompletionException && cause.getCause() != null) {
-                    cause = cause.getCause();
-                }
-                if (cause instanceof MulticloudDbException) {
-                    throw (MulticloudDbException) cause;
-                }
-                throw wrapUnexpected(cause instanceof Exception ? (Exception) cause : e, "provisionSchema");
-            }
-        });
     }
 
     @Override

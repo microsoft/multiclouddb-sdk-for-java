@@ -7,6 +7,13 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Remove `ensureDatabase`, `ensureContainer`, and `provisionSchema`
+  from the public client and provider SPI, plus their `OperationNames` constants.
+  Provision resources outside the SDK and recompile callers/custom providers.
+  See [migration and required schemas](../docs/guide.md#provisioning-resources-outside-the-sdk).
+
 ### Added
 
 - Operation diagnostics with timing, outcomes and available provider metadata/consumption.

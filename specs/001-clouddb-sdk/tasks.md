@@ -11,6 +11,18 @@ description: "Tasks for implementing Multicloud DB SDK (Java)"
 neutral Map/List/Object payloads, JUnit 5 + Mockito. JSON dependencies belong to
 applications/providers/tests, not the common API runtime.
 
+## Current resource-management amendment
+
+The provisioning work recorded below is historical and superseded.
+`ensureDatabase`, `ensureContainer`, and `provisionSchema` are removed from the
+public API, SPI, wrapper, and built-in providers. Do not reintroduce them from
+completed Phase 10/13 tasks or US14 provisioning tasks T177/T178.
+Authentication and feed read/capability-gate work remain in scope.
+
+- [x] Remove provisioning methods, operation names, executors, DDL, and obsolete tests.
+- [x] Move required conformance setup to native SDK test fixtures and make E2E resources external prerequisites.
+- [x] Document external schemas, readiness, change-feed capture/retention, and breaking migration.
+
 ## Format: `- [ ] T### [P?] [US?] Description with file path`
 
 - **[P]**: Can run in parallel (different files, no dependencies)

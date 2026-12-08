@@ -7,6 +7,14 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Remove resource provisioning APIs, provisioning-only constants,
+  and table creation/waiting.
+  Provision `<database>__<collection>` tables with String `partitionKey`/`sortKey`
+  keys and check readiness outside the SDK.
+  See [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
+
 ### Added
 
 - Operation diagnostics with available consumed capacity and native metadata.

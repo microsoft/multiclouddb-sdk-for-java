@@ -7,6 +7,14 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Remove resource provisioning APIs, provisioning-only constants, instance/database/table DDL,
+  change-stream DDL, and provisioning-time retention drift checks/error mappings.
+  Provision schemas and feed settings outside the SDK.
+  This supersedes earlier provisioning entries below; Change Feed capability
+  gates remain disabled. See [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
+
 ### Added
 
 - Operation diagnostics with timing, outcome and available gRPC error status.

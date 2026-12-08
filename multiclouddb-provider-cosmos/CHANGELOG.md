@@ -7,6 +7,14 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Remove resource provisioning APIs and provisioning-only constants, including container AVAD policy
+  creation, retention read-back checks, and provisioning-specific error mappings.
+  Provision databases, containers, and feed policies outside the SDK.
+  This supersedes earlier provisioning entries below; Change Feed capability
+  gates remain disabled. See [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
+
 ### Added
 
 - Operation diagnostics with available RU and native metadata.

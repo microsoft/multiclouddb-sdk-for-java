@@ -182,14 +182,12 @@ QueryRequest query = QueryRequest.builder()
     .build();
 ```
 
-### Auto-Provisioning
+### External Resource Provisioning
 
-```java
-Map<String, List<String>> schema = Map.of(
-    "acme-risk-db", List.of("portfolios", "positions", "risk_metrics", "alerts")
-);
-client.provisionSchema(schema);
-```
+Prepare each tenant database and collection/table in your deployment or onboarding
+workflow, not through the portable client. See [required schemas and migration](../guide.md#provisioning-resources-outside-the-sdk).
+Older sample revisions that call the removed provisioning APIs must be migrated
+before using this SDK revision.
 
 For complete setup instructions including emulator installation and cloud
 provider configuration, see the

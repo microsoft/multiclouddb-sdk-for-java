@@ -159,22 +159,6 @@ class SpannerPostCloseTest {
     }
 
     @Test
-    @DisplayName("ensureDatabase() after close() throws CLIENT_CLOSED")
-    void ensureDatabaseAfterClose() {
-        assertClientClosed(assertThrows(MulticloudDbException.class,
-                () -> client.ensureDatabase("test-db")),
-                OperationNames.ENSURE_DATABASE);
-    }
-
-    @Test
-    @DisplayName("ensureContainer() after close() throws CLIENT_CLOSED")
-    void ensureContainerAfterClose() {
-        assertClientClosed(assertThrows(MulticloudDbException.class,
-                () -> client.ensureContainer(ADDR)),
-                OperationNames.ENSURE_CONTAINER);
-    }
-
-    @Test
     @DisplayName("close() is idempotent — second close short-circuits before re-entering Spanner.close()")
     void closeIsIdempotent() throws Exception {
         // The fixture's setUp() has already flipped the `closed` field to true

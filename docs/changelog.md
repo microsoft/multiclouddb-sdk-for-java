@@ -7,6 +7,17 @@ and all modules adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ---
 
+## Unreleased resource-management removal (all providers)
+
+- **Breaking:** Remove `ensureDatabase`, `ensureContainer`, and `provisionSchema`
+  from the client, SPI, and built-in providers, and remove their operation-name
+  constants. Callers and custom providers must recompile.
+- Resources, schemas, feed capture modes, and retention are now exclusively
+  operator-managed. No SDK resource creation, DDL, readiness waits, or
+  provisioning-time drift checks remain. Change Feed gates stay disabled.
+- See [migration and external provisioning examples](guide.md#provisioning-resources-outside-the-sdk).
+  Earlier provisioning entries below describe superseded or historical behavior.
+
 ## multiclouddb-api
 
 ### [Unreleased]
