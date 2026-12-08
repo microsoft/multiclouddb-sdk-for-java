@@ -24,11 +24,6 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Per-collection stream names default to `<collection>_changes`; override with
   `changeStream.<collection>`.
   ([PR #84](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/84))
-- Opt-in change-stream retention up to 7 days, provisioned with `NEW_ROW` capture.
-  Existing retention mismatches report `extended_retention_not_enacted`;
-  unsupported durations report `retention_exceeds_native_max`.
-  See [retention guidance](../docs/guide.md#extending-change-feed-history-beyond-24-hours).
-  ([PR #84](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/84))
 - Idempotent `close()` and operation-attributed `CLIENT_CLOSED` errors after closing.
   ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 
@@ -63,8 +58,6 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Use `INSERT_OR_UPDATE` so repeated upserts emit UPDATE change events, while
   retaining full-document replacement on portable reads.
   ([PR #84](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/84))
-- Create instances only in emulator mode; production instances must pre-exist.
-  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 - Round-trip Map/List values through marked STRING columns without misreading
   JSON-looking user strings; leading marker characters are escaped.
   ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
@@ -78,9 +71,6 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 - **Breaking:** Customer-managed tables require `data STRING(MAX)`; run
   `ALTER TABLE <table> ADD COLUMN data STRING(MAX);` if absent.
-  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
-- **Breaking:** `ensureDatabase(name)` rejects names other than configured
-  `databaseId` with `INVALID_REQUEST`; use a new client for another database.
   ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 - **Breaking:** Catch `MulticloudDbException` for lifecycle/name errors and branch
   on `CLIENT_CLOSED` / `INVALID_REQUEST`, not raw JDK exception types.
@@ -103,9 +93,6 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   ([PR #122](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/122))
 - Suppress default ordering for aggregate/GROUP BY queries, avoid duplicate key
   tiebreakers and ignore `ORDER BY` inside string literals.
-  ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
-- Normalize provisioning failures: interruptions become retryable `TRANSIENT_FAILURE`
-  with interrupt status restored; other non-Spanner causes become `PROVIDER_ERROR`.
   ([PR #78](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/78))
 
 ### Documentation

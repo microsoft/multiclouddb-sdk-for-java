@@ -1,4 +1,4 @@
-# Implementation Plan: Multicloud DB SDK — Portable Query Expression Language, Resource Provisioning & Partition-Key-Scoped Queries
+# Implementation Plan: Multicloud DB SDK — Portable Query Expression Language, External Resource Provisioning & Partition-Key-Scoped Queries
 
 **Branch**: `001-clouddb-sdk` | **Date**: 2026-01-24 | **Spec**: [spec.md](spec.md)
 **Input**: Feature specification from `/specs/001-clouddb-sdk/spec.md` (FR-022 through FR-038, SC-006 through SC-012)
@@ -73,7 +73,7 @@ The SDK is fully implemented with CRUD + query + paging + conformance tests (47 
 **Project Type**: Multi-module Maven library (7 modules)
 **Performance Goals**: Expression translation overhead < 1ms per query (thin wrapper principle)
 **Constraints**: Map/Object public payloads and application-owned mapping. Cursor JSON callbacks use JDK Function/BiFunction with neutral Object targets, distinct from POJO mapping and Spanner's internal Gson processing. Preserve JSON cursor tokens using the [application-owned compatibility profile](../../docs/guide.md#application-owned-json-processing); no binary codec or API-selected JSON fallback. Spanner retains its storage formats and legacy corruption handling. Write validation checks neutral values and at most 32 nested Map/List levels below the root, without a common byte estimate; native SDKs/services decide size acceptance. Cursor/read parser limits remain separate. The query-expression parser remains hand-written (no ANTLR/grammar-generator dependency). See [current data contracts](data-model.md#document).
-**Scale/Scope**: ~25 new/modified Java source files, ~30 new test cases for expression translation, provisioning API across 7 files, cloud authentication (DefaultAzureCredential + ARM management SDK) in Cosmos provider
+**Scale/Scope**: ~25 new/modified Java source files, ~30 new test cases for expression translation, resource-management API removal across the client and providers, native test-only resource setup, and external provisioning guidance. Cosmos runtime authentication retains DefaultAzureCredential without an ARM management SDK.
 
 ## Constitution Check
 
@@ -144,17 +144,17 @@ multiclouddb-api/src/main/java/com/multiclouddb/api/spi/  (NOTE: SPI interface l
 └── MulticloudDbProviderClient.java      # Data-access SPI; provisioning methods removed
 
 multiclouddb-provider-cosmos/src/main/java/com/multiclouddb/provider/cosmos/
-├── CosmosProviderClient.java       # MODIFIED: use translator for portable expressions + provisioning + DefaultAzureCredential + ARM management SDK
+├── CosmosProviderClient.java       # MODIFIED: portable expressions + DefaultAzureCredential for data access; no resource management
 ├── CosmosExpressionTranslator.java # NEW: AST → Cosmos SQL
 └── CosmosCapabilities.java         # MODIFIED: add query DSL capabilities
 
 multiclouddb-provider-dynamo/src/main/java/com/multiclouddb/provider/dynamo/
-├── DynamoProviderClient.java       # MODIFIED: switch to PartiQL + provisioning (CreateTable)
+├── DynamoProviderClient.java       # MODIFIED: switch to PartiQL; tables provisioned externally
 ├── DynamoExpressionTranslator.java # NEW: AST → DynamoDB PartiQL
 └── DynamoCapabilities.java         # MODIFIED: add query DSL capabilities
 
 multiclouddb-provider-spanner/src/main/java/com/multiclouddb/provider/spanner/
-├── SpannerProviderClient.java      # MODIFIED: implement query with translator + provisioning (DDL)
+├── SpannerProviderClient.java      # MODIFIED: query with translator; instance/database/schema provisioned externally
 ├── SpannerExpressionTranslator.java# NEW: AST → Spanner GoogleSQL
 └── SpannerCapabilities.java        # MODIFIED: add query DSL capabilities
 

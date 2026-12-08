@@ -35,7 +35,7 @@ The SDK's documentation checks do not validate this external application's build
 | **Executive Dashboard** | Professional dark-themed financial UI with charts and data tables |
 | **Provider Portability** | Zero code changes to switch between Cosmos DB and DynamoDB |
 | **Partition-Scoped Queries** | Uses `QueryRequest.partitionKey()` to scope queries efficiently |
-| **Auto-Provisioning** | Databases, containers, and tables created automatically on startup |
+| **External Provisioning** | For this SDK revision, prepare tenant resources in deployment/onboarding; migrate older startup provisioning calls as described [below](#external-resource-provisioning) |
 
 ---
 

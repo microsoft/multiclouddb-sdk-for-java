@@ -26,7 +26,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **Breaking:** `update()` requires `Capability.PARTIAL_UPDATE` and preserves omitted fields.
   See [update migration](../docs/guide.md#update-migration).
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
-- **Breaking:** Point, cursor-discovery and management calls now return
+- **Breaking:** Point and cursor-discovery calls now return
   `OperationResponse<T>`. Missing reads return a null result with `NOT_FOUND`.
   See [response migration](../docs/guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))

@@ -478,7 +478,7 @@ Keep deployment management permissions separate from runtime data permissions.
 
 | Provider | Required resource and schema |
 |---|---|
-| **Cosmos DB** | Database named by `ResourceAddress.database()` and container named by `collection()`, with partition key path `/partitionKey`. The adapter supplies string `id`, `partitionKey`, and `sortKey` fields. Choose throughput and indexing for your workload. |
+| **Cosmos DB** | Database named by `ResourceAddress.database()` and container named by `collection()`, with partition key path `/partitionKey`. The adapter supplies string `id` and `partitionKey` fields; `id` is `key.sortKey()` when non-null, otherwise `key.partitionKey()`. A separate `sortKey` field is application-owned, not synthesized or used as the stored key. Choose throughput and indexing for your workload. |
 | **DynamoDB** | Table named exactly `<database>__<collection>` with String hash key `partitionKey` and String range key `sortKey`. There is no separate database. Choose billing mode and wait for `ACTIVE`; if using TTL, enable it on `ttlExpiry`. |
 | **Spanner** | Pre-existing instance and configured `databaseId`; table named by `collection()` with primary key `(partitionKey, sortKey)`, both `STRING(MAX) NOT NULL`, and `data STRING(MAX)` for internal field-set metadata. Declare nullable, correctly typed columns for application fields; nested Maps/Lists use JSON text in `STRING(MAX)` columns. The address's database component does not select a different Spanner database. |
 

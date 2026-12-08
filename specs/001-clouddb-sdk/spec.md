@@ -427,7 +427,6 @@ unavailable; unavailable Spanner consumption is not a failure.
 2. **Given** a query/feed page, **When** it is returned, **Then** it keeps its existing carrier and paging behavior and receives a common outer summary. Existing native metadata is retained without claiming complete cumulative cost.
 3. **Given** a provider that does not expose cost metrics for a specific operation type, **When** the response is returned, **Then** the cost metric field is empty/null (not an error) and the capability is documented as unavailable.
 4. **Given** a read miss, **When** the call completes, **Then** a non-null response contains null result, NOT_FOUND outcome and diagnostics. Ordinary Java validation exception types remain unchanged; typed SDK errors carry diagnostics.
-5. **Given** management/provisioning calls, **When** they complete, **Then** their response includes basic outer diagnostics only. Child/request aggregation, verbose details and exporters are separately approved follow-ups.
 
 ---
 
@@ -1451,7 +1450,7 @@ This checklist is used to accept the feature as “done” at the spec level.
 - [ ] Point consumption is populated only from actually observed Cosmos RU or DynamoDB capacity, with explicit unit and coverage.
 - [ ] Unavailable consumption is null, distinct from an observed zero. Spanner consumption stays unavailable; no per-call monetary estimate or PROFILE collection is required.
 - [ ] Initial point coverage is `UNKNOWN`; no total across hidden retries/internal requests is asserted.
-- [ ] Query/feed retain their existing metadata without new cost collectors. Bulk/per-item and provisioning-child aggregation are deferred follow-ups, not acceptance requirements for this response migration.
+- [ ] Query/feed retain their existing metadata without new cost collectors. Bulk/per-item aggregation is a deferred follow-up, not an acceptance requirement for this response migration. Resource management is outside the SDK contract.
 - [ ] Existing logging behavior is preserved and documented by operation; no always-on aggregation or universal full-native logging is implied.
 - [ ] The same availability-aware consumption-reading code works across providers by configuration only.
 
