@@ -26,6 +26,8 @@ import com.multiclouddb.api.MulticloudDbKey;
 import com.multiclouddb.api.QueryRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
 
@@ -114,14 +116,15 @@ class CosmosConsistencyTest {
         }
     }
 
-    @Test
-    @DisplayName("consistencyLevel=SESSION in config: CosmosClientBuilder.consistencyLevel(SESSION) is called before buildClient()")
-    void consistencyConfigCallsBuilderConsistencyLevel() {
+    @ParameterizedTest
+    @ValueSource(strings = {"STRONG", "EVENTUAL", " strong ", " eventual "})
+    @DisplayName("Supported consistency override is applied before buildClient()")
+    void consistencyConfigCallsBuilderConsistencyLevel(String value) {
         MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
                 .provider(ProviderId.COSMOS)
                 .connection(CosmosConstants.CONFIG_ENDPOINT, DUMMY_ENDPOINT)
                 .connection(CosmosConstants.CONFIG_KEY, DUMMY_KEY)
-                .connection(CosmosConstants.CONFIG_CONSISTENCY_LEVEL, "SESSION")
+                .connection(CosmosConstants.CONFIG_CONSISTENCY_LEVEL, value)
                 .build();
 
         try (MockedConstruction<CosmosClientBuilder> mocked =
@@ -131,8 +134,35 @@ class CosmosConsistencyTest {
 
             CosmosClientBuilder builder = mocked.constructed().get(0);
             org.mockito.InOrder order = inOrder(builder);
-            order.verify(builder).consistencyLevel(ConsistencyLevel.SESSION);
+            order.verify(builder).consistencyLevel(
+                    ConsistencyLevel.valueOf(value.strip().toUpperCase(java.util.Locale.ROOT)));
             order.verify(builder).buildClient();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SESSION", "BOUNDED_STALENESS", "CONSISTENT_PREFIX",
+            " session ", " bounded_staleness ", " consistent_prefix "
+    })
+    @DisplayName("Removed consistency overrides fail before native client construction")
+    void removedConsistencyConfigFailsBeforeNativeConstruction(String value) {
+        MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
+                .provider(ProviderId.COSMOS)
+                .connection(CosmosConstants.CONFIG_ENDPOINT, DUMMY_ENDPOINT)
+                .connection(CosmosConstants.CONFIG_CONSISTENCY_LEVEL, value)
+                .build();
+
+        try (MockedConstruction<CosmosClientBuilder> builders =
+                     mockConstruction(CosmosClientBuilder.class, builderDefaultAnswer());
+             MockedConstruction<DefaultAzureCredentialBuilder> credentials =
+                     mockConstruction(DefaultAzureCredentialBuilder.class)) {
+            IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                    () -> new CosmosProviderClient(config));
+            assertTrue(ex.getMessage().contains(value.strip()));
+            assertTrue(ex.getMessage().contains("no longer supported"));
+            assertTrue(builders.constructed().isEmpty());
+            assertTrue(credentials.constructed().isEmpty());
         }
     }
 

@@ -49,6 +49,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Removed
 
+- **Breaking:** Explicit Cosmos `consistencyLevel` overrides `SESSION`,
+  `BOUNDED_STALENESS`, and `CONSISTENT_PREFIX` now fail at client construction.
+  `STRONG`, `EVENTUAL`, and unset account-default inheritance remain supported;
+  an unset property can still inherit the removed levels from the account.
+  No common selector or provider-default change is introduced. See
+  [consistency migration and provider differences](../docs/configuration.md#consistency-level).
 - Direct-mode selection and transport selectors (`connectionMode` and its public
   constants, `gatewayHttp2Enabled`, `gatewayV2Enable`, `thinClientEnabled`).
   Stale settings fail fast; see [migration guidance](../docs/configuration.md#removed-transport-settings).
