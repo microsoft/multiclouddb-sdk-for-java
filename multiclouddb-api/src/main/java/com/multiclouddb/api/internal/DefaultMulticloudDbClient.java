@@ -228,6 +228,10 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
                 LOG.debug("query completed: address={}, items={}, hasMore={}, duration={}ms",
                         address, page.items().size(), page.continuationToken() != null,
                         start.elapsed().toMillis());
+                // Finalize diagnostics at the public-call boundary, including parsing/translation
+                // time, public operation/outcome and returned item count, preserving native metadata.
+                // The response and diagnostics are immutable, so replace only those objects;
+                // reuse the provider's page and its already-owned rows without copying them.
                 return new OperationResponse<>(page,
                         completeDiagnostics(response.diagnostics(), OperationNames.QUERY, OperationOutcome.SUCCESS, start)
                                 .itemCount(page.items().size()).build());
@@ -237,14 +241,14 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
                                 MulticloudDbErrorCategory.INVALID_REQUEST,
                                 e.getMessage(),
                                 config.provider(),
-                                "query",
+                                OperationNames.QUERY,
                                 false,
                                 Map.of()),
                         e);
             } catch (MulticloudDbException e) {
                 throw e;
             } catch (Exception e) {
-                throw wrapUnexpected(e, "query");
+                throw wrapUnexpected(e, OperationNames.QUERY);
             }
         });
     }
