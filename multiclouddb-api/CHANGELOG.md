@@ -10,9 +10,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ### Removed
 
 - **Breaking:** Remove `ensureDatabase`, `ensureContainer`, and `provisionSchema`
-  from the public client and provider SPI, plus their `OperationNames` constants.
-  Provision resources outside the SDK and recompile callers/custom providers.
-  See [migration and required schemas](../docs/guide.md#provisioning-resources-outside-the-sdk).
+  from the client/SPI and their operation constants. Provision resources externally;
+  see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
+  ([PR #160](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/160))
 
 ### Added
 

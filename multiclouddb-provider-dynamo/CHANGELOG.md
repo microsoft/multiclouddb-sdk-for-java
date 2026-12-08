@@ -9,11 +9,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Removed
 
-- **Breaking:** Remove resource provisioning APIs, provisioning-only constants,
-  and table creation/waiting.
-  Provision `<database>__<collection>` tables with String `partitionKey`/`sortKey`
-  keys and check readiness outside the SDK.
-  See [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
+- **Breaking:** Remove resource provisioning and table creation/readiness waits.
+  Provision resources externally; see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
+  ([PR #160](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/160))
 
 ### Added
 
