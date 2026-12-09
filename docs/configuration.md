@@ -8,9 +8,6 @@ An unknown or misplaced key raises `IllegalArgumentException` before the native 
 the error names the key and lists the supported keys for that section. Names are case-sensitive.
 Cosmos DB and Spanner do not accept any `auth` entries. Third-party providers define their own keys.
 
-If you copied an older Cosmos DB or DynamoDB E2E template, remove
-`multiclouddb.connection.requestTimeoutSeconds`; it never configured a timeout.
-
 There is no client-level POJO mapper or JSON serializer option. Cursor
 persistence receives [application-owned callbacks](guide.md#application-owned-json-processing)
 on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need none.
