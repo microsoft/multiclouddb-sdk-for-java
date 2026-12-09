@@ -2215,9 +2215,8 @@ if (client.capabilities().isSupported(Capability.ROW_LEVEL_TTL)) {
 
 ### TTL on partial updates
 
-The portable `update()` contract is unchanged: it does not inherit the client
-TTL or let you set a new one. Passing `ttlSeconds` explicitly or including
-`ttl` or `ttlExpiry` among the updated fields fails with `INVALID_REQUEST`
+A partial `update()` does not inherit the client TTL. Passing `ttlSeconds`
+explicitly or including `ttl` or `ttlExpiry` among the updated fields fails with `INVALID_REQUEST`
 before the provider is called. [Native Cosmos DB Patch](https://learn.microsoft.com/en-us/azure/cosmos-db/partial-document-update-faq)
 can change `/ttl`; that operation is not exposed by the portable API.
 
