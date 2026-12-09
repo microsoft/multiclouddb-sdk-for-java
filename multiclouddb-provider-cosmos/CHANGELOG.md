@@ -7,6 +7,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Remove database/container provisioning and AVAD policy setup/checks.
+  Provision resources externally; see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
+  ([PR #160](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/160))
+
 ### Added
 
 - Operation diagnostics with available RU and native metadata.
@@ -14,12 +20,10 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- Bound Cosmos query consumption to one native response page and cancel the
-  subscription, using one provider-owned async native client behind the existing
-  synchronous API. This removes the blocking iterator's demand replenishment;
-  it does **not** disable native SDK prefetch or guarantee fewer HTTP requests.
-  Loopback Gateway tests demonstrate remaining speculative requests in
-  `azure-cosmos` 4.82.0. See [pagination](../docs/guide.md#pagination-continuation-tokens).
+- Reduce excessive Cosmos query read-ahead when returning one page; native SDK
+  prefetch can still occur.
+- **Breaking:** Query SPI returns `OperationResponse<QueryPage>`, retaining RU and metadata on the response.
+  ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
   ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
 - **Breaking:** `update()` now patches an existing document instead of replacing it.
@@ -55,6 +59,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Removed
 
+- **Breaking:** Explicit Cosmos `consistencyLevel` overrides `SESSION`,
+  `BOUNDED_STALENESS`, and `CONSISTENT_PREFIX` now fail at client construction.
+  `STRONG`, `EVENTUAL`, and unset account-default inheritance remain supported;
+  an unset property can still inherit the removed levels from the account.
+  No common selector or provider-default change is introduced. See
+  [consistency migration and provider differences](../docs/configuration.md#consistency-level).
 - Direct-mode selection and transport selectors (`connectionMode` and its public
   constants, `gatewayHttp2Enabled`, `gatewayV2Enable`, `thinClientEnabled`).
   Stale settings fail fast; see [migration guidance](../docs/configuration.md#removed-transport-settings).

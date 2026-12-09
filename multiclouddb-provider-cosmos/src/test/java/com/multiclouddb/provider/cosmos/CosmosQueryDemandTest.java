@@ -8,9 +8,6 @@ import com.azure.cosmos.CosmosAsyncContainer;
 import com.azure.cosmos.CosmosAsyncDatabase;
 import com.azure.cosmos.CosmosClientBuilder;
 import com.azure.cosmos.CosmosException;
-import com.azure.cosmos.models.CosmosContainerProperties;
-import com.azure.cosmos.models.CosmosContainerResponse;
-import com.azure.cosmos.models.CosmosDatabaseResponse;
 import com.azure.cosmos.models.CosmosQueryRequestOptions;
 import com.azure.cosmos.models.FeedResponse;
 import com.azure.cosmos.models.PartitionKey;
@@ -18,13 +15,11 @@ import com.azure.cosmos.models.SqlQuerySpec;
 import com.azure.cosmos.util.CosmosPagedFlux;
 import com.multiclouddb.api.*;
 import com.multiclouddb.api.query.TranslatedQuery;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedConstruction;
 import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.util.ArrayList;
@@ -39,28 +34,6 @@ import static org.mockito.Mockito.*;
 
 class CosmosQueryDemandTest {
     private static final ResourceAddress ADDRESS = new ResourceAddress("db", "items");
-
-    @Test
-    void provisioningSubscribesToTheSharedNativeClientBeforeReturning() {
-        try (Fixture fixture = new Fixture()) {
-            AtomicInteger completed = new AtomicInteger();
-            var databaseResponse = mock(CosmosDatabaseResponse.class);
-            var containerResponse = mock(CosmosContainerResponse.class);
-            when(fixture.sdk.createDatabaseIfNotExists(ADDRESS.database())).thenReturn(Mono.fromSupplier(() -> {
-                completed.incrementAndGet();
-                return databaseResponse;
-            }));
-            when(fixture.database.createContainerIfNotExists(any(CosmosContainerProperties.class)))
-                    .thenReturn(Mono.fromSupplier(() -> {
-                        completed.incrementAndGet();
-                        return containerResponse;
-                    }));
-            fixture.client.ensureDatabase(ADDRESS.database());
-            assertEquals(1, completed.get());
-            fixture.client.ensureContainer(ADDRESS);
-            assertEquals(2, completed.get());
-        }
-    }
 
     @ParameterizedTest
     @CsvSource({"false,false,0", "false,true,7", "true,false,0", "true,true,7"})
@@ -86,8 +59,8 @@ class CosmosQueryDemandTest {
             CountDownLatch drained = new CountDownLatch(1);
             scheduler.schedule(drained::countDown);
             assertTrue(drained.await(5, TimeUnit.SECONDS));
-            assertEquals(List.of(Map.of("id", "first")), result.items());
-            assertEquals("next", result.continuationToken());
+            assertEquals(List.of(Map.of("id", "first")), result.result().items());
+            assertEquals("next", result.result().continuationToken());
             assertEquals(2.5, result.diagnostics().requestCharge());
             assertEquals(1, fetched.get(), "No second page generation, even after scheduled delivery");
             assertEquals(List.of(1L), requests, "Immediate upstream demand is capped, not unbounded");
@@ -109,18 +82,18 @@ class CosmosQueryDemandTest {
         try (Fixture fixture = new Fixture()) {
             fixture.pages(Flux.just(page(List.of(), "resume")), 3, null);
             var empty = fixture.query(translated, QueryRequest.builder().maxPageSize(3).build());
-            assertTrue(empty.items().isEmpty());
-            assertEquals("resume", empty.continuationToken());
+            assertTrue(empty.result().items().isEmpty());
+            assertEquals("resume", empty.result().continuationToken());
             assertEquals(2.5, empty.diagnostics().requestCharge());
             fixture.pages(Flux.just(page(List.of(Map.of("id", "last")), null)), 3, "resume");
             var last = fixture.query(translated, QueryRequest.builder()
-                    .maxPageSize(3).continuationToken(empty.continuationToken()).build());
-            assertEquals(List.of(Map.of("id", "last")), last.items());
-            assertNull(last.continuationToken());
+                    .maxPageSize(3).continuationToken(empty.result().continuationToken()).build());
+            assertEquals(List.of(Map.of("id", "last")), last.result().items());
+            assertNull(last.result().continuationToken());
             fixture.pages(Flux.empty(), 3, null);
             var noPage = fixture.query(translated, QueryRequest.builder().maxPageSize(3).build());
-            assertTrue(noPage.items().isEmpty());
-            assertNull(noPage.continuationToken());
+            assertTrue(noPage.result().items().isEmpty());
+            assertNull(noPage.result().continuationToken());
         }
     }
 
@@ -186,7 +159,7 @@ class CosmosQueryDemandTest {
                     .thenReturn(pages);
         }
 
-        QueryPage query(boolean translated, QueryRequest request) {
+        OperationResponse<QueryPage> query(boolean translated, QueryRequest request) {
             return translated
                     ? client.queryWithTranslation(ADDRESS, TranslatedQuery.withNamedParameters(
                             "SELECT * FROM c", "1=1", Map.of()), request, null)

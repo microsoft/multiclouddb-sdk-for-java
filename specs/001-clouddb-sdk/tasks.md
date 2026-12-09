@@ -11,6 +11,18 @@ description: "Tasks for implementing Multicloud DB SDK (Java)"
 neutral Map/List/Object payloads, JUnit 5 + Mockito. JSON dependencies belong to
 applications/providers/tests, not the common API runtime.
 
+## Current resource-management amendment
+
+The provisioning work recorded below is historical and superseded.
+`ensureDatabase`, `ensureContainer`, and `provisionSchema` are removed from the
+public API, SPI, wrapper, and built-in providers. Do not reintroduce them from
+completed Phase 10/13 tasks or US14 provisioning tasks T177/T178.
+Authentication and feed read/capability-gate work remain in scope.
+
+- [x] Remove provisioning methods, operation names, executors, DDL, and obsolete tests.
+- [x] Move required conformance setup to native SDK test fixtures and make E2E resources external prerequisites.
+- [x] Document external schemas, readiness, change-feed capture/retention, and breaking migration.
+
 ## Format: `- [ ] T### [P?] [US?] Description with file path`
 
 - **[P]**: Can run in parallel (different files, no dependencies)
@@ -49,6 +61,12 @@ applications/providers/tests, not the common API runtime.
 - [x] T014 [P] Create portability warning type in `multiclouddb-api/src/main/java/com/multiclouddb/api/PortabilityWarning.java`
 - [x] T015 [P] Create operation options type in `multiclouddb-api/src/main/java/com/multiclouddb/api/OperationOptions.java` (timeout + cancellation token placeholder)
 - [x] T016 [P] Create query request and response types in `multiclouddb-api/src/main/java/com/multiclouddb/api/QueryRequest.java` and `multiclouddb-api/src/main/java/com/multiclouddb/api/QueryPage.java`
+
+  Current response contract: both public query overloads and SPI query methods
+  return `OperationResponse<QueryPage>`. QueryPage contains only data and
+  continuation state; diagnostics are carried only by OperationResponse.
+  Its diagnostics accessor, three-argument constructor and withDiagnostics helper
+  are removed. See [response migration](../../docs/guide.md#response-migration).
 - [x] T017 Create error categories in `multiclouddb-api/src/main/java/com/multiclouddb/api/MulticloudDbErrorCategory.java`
 - [x] T018 Create error model in `multiclouddb-api/src/main/java/com/multiclouddb/api/MulticloudDbError.java` (includes provider details in sanitized form)
 - [x] T019 Create exception wrapper in `multiclouddb-api/src/main/java/com/multiclouddb/api/MulticloudDbException.java` (carries `MulticloudDbError`)

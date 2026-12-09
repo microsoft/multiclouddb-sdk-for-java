@@ -188,31 +188,7 @@ class CosmosPostCloseTest {
     }
 
     @Test
-    @DisplayName("ensureDatabase() after close() throws CLIENT_CLOSED")
-    void ensureDatabaseAfterClose() {
-        try (MockedConstruction<CosmosClientBuilder> ignored =
-                     mockConstruction(CosmosClientBuilder.class, builderMockInit())) {
-            CosmosProviderClient client = closedClient();
-            assertClientClosed(assertThrows(MulticloudDbException.class,
-                    () -> client.ensureDatabase("test-db")),
-                    OperationNames.ENSURE_DATABASE);
-        }
-    }
-
-    @Test
-    @DisplayName("ensureContainer() after close() throws CLIENT_CLOSED")
-    void ensureContainerAfterClose() {
-        try (MockedConstruction<CosmosClientBuilder> ignored =
-                     mockConstruction(CosmosClientBuilder.class, builderMockInit())) {
-            CosmosProviderClient client = closedClient();
-            assertClientClosed(assertThrows(MulticloudDbException.class,
-                    () -> client.ensureContainer(ADDR)),
-                    OperationNames.ENSURE_CONTAINER);
-        }
-    }
-
-    @Test
-    @DisplayName("close() is idempotent — underlying CosmosAsyncClient.close() invoked exactly once")
+    @DisplayName("close() is idempotent — underlying CosmosClient.close() invoked exactly once")
     void closeIsIdempotent() {
         // Capture the underlying CosmosAsyncClient mock that the builder hands back
         // so we can verify the DCL guard in CosmosProviderClient.close() really

@@ -153,7 +153,7 @@ QueryRequest query = QueryRequest.builder()
         .maxPageSize(25)
         .build();
 
-QueryPage page = client.query(todos, query);
+QueryPage page = client.query(todos, query).result();
 for (Map<String, Object> item : page.items()) {
     System.out.println(item);
 }

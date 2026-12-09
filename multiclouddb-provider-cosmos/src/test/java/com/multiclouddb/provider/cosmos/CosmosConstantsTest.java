@@ -8,6 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -67,12 +68,6 @@ class CosmosConstantsTest {
     }
 
     @Test
-    @DisplayName("parseConsistencyLevel: SESSION (upper-case)")
-    void parseConsistencyLevelSession() {
-        assertEquals(ConsistencyLevel.SESSION, CosmosConstants.parseConsistencyLevel("SESSION"));
-    }
-
-    @Test
     @DisplayName("parseConsistencyLevel: EVENTUAL (lower-case)")
     void parseConsistencyLevelEventualLowerCase() {
         assertEquals(ConsistencyLevel.EVENTUAL, CosmosConstants.parseConsistencyLevel("eventual"));
@@ -84,24 +79,25 @@ class CosmosConstantsTest {
         assertEquals(ConsistencyLevel.STRONG, CosmosConstants.parseConsistencyLevel("Strong"));
     }
 
-    @Test
-    @DisplayName("parseConsistencyLevel: BOUNDED_STALENESS")
-    void parseConsistencyLevelBoundedStaleness() {
-        assertEquals(ConsistencyLevel.BOUNDED_STALENESS,
-                CosmosConstants.parseConsistencyLevel("BOUNDED_STALENESS"));
-    }
-
-    @Test
-    @DisplayName("parseConsistencyLevel: CONSISTENT_PREFIX")
-    void parseConsistencyLevelConsistentPrefix() {
-        assertEquals(ConsistencyLevel.CONSISTENT_PREFIX,
-                CosmosConstants.parseConsistencyLevel("CONSISTENT_PREFIX"));
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SESSION", "BOUNDED_STALENESS", "CONSISTENT_PREFIX",
+            " session ", " bounded_staleness ", " consistent_prefix "
+    })
+    @DisplayName("Removed Cosmos-specific overrides fail with migration guidance")
+    void parseRemovedConsistencyLevelThrows(String value) {
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> CosmosConstants.parseConsistencyLevel(value));
+        assertTrue(ex.getMessage().contains(value.strip()));
+        assertTrue(ex.getMessage().contains("no longer supported"));
+        assertTrue(ex.getMessage().contains("inherit the account default (which may differ)"));
+        assertTrue(ex.getMessage().contains("STRONG or EVENTUAL"));
     }
 
     @Test
     @DisplayName("parseConsistencyLevel: leading/trailing whitespace is stripped")
     void parseConsistencyLevelStripsWhitespace() {
-        assertEquals(ConsistencyLevel.SESSION, CosmosConstants.parseConsistencyLevel("  SESSION  "));
+        assertEquals(ConsistencyLevel.STRONG, CosmosConstants.parseConsistencyLevel("  STRONG  "));
     }
 
     @Test
@@ -139,7 +135,7 @@ class CosmosConstantsTest {
     @Test
     @DisplayName("VALID_CONSISTENCY_VALUES_SUFFIX contains all switch arms (sync enforcement)")
     void validValuesSuffixContainsAllSwitchValues() {
-        List.of("STRONG", "BOUNDED_STALENESS", "SESSION", "CONSISTENT_PREFIX", "EVENTUAL")
+        List.of("STRONG", "EVENTUAL")
                 .forEach(v -> assertTrue(
                         CosmosConstants.VALID_CONSISTENCY_VALUES_SUFFIX.contains(v),
                         "VALID_CONSISTENCY_VALUES_SUFFIX should mention " + v

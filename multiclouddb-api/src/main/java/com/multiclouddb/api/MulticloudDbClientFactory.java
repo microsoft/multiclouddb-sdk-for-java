@@ -56,7 +56,7 @@ public final class MulticloudDbClientFactory {
                 // not declare EXTENDED_CHANGE_FEED_HISTORY, surface a clean
                 // UNSUPPORTED_CAPABILITY before any change-feed-substrate I/O
                 // is issued. Misconfiguration must not lurk until the first
-                // ensureContainer / listCursors / readChanges call.
+                // listCursors / readChanges call.
                 //
                 // We have already paid for adapter.createClient(...) at this
                 // point (some adapters open a control-plane gRPC channel /

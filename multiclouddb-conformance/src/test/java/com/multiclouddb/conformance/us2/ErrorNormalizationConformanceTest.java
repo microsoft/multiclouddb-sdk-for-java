@@ -12,6 +12,7 @@ import com.multiclouddb.api.changefeed.internal.CursorTokenCodec;
 import com.multiclouddb.api.changefeed.internal.PartitionPosition;
 import com.multiclouddb.conformance.ConformanceConfig;
 import com.multiclouddb.conformance.ConformanceHarness;
+import com.multiclouddb.conformance.ConformanceResources;
 import org.junit.jupiter.api.*;
 
 import java.util.List;
@@ -43,32 +44,12 @@ public abstract class ErrorNormalizationConformanceTest {
     private MulticloudDbClient client;
     private ResourceAddress address;
 
-    /**
-     * Tracks which providers have already had their default DB/container
-     * provisioned in this JVM. ensure* is idempotent on every provider, but
-     * Spanner DDL still costs an information_schema query per call, and Cosmos
-     * issues a control-plane RPC. Memoising once per provider keeps the
-     * @BeforeEach cost flat for the rest of the suite. We use
-     * {@code computeIfAbsent} so the provisioning runs atomically — under
-     * parallel test execution, only one thread per provider performs the
-     * ensure* calls; others wait on the map's segment lock and observe the
-     * cached marker. A failure inside the lambda propagates and leaves the
-     * map empty for that provider, so the next attempt retries (rather than
-     * masking the failure with a stale "provisioned" marker).
-     */
-    private static final java.util.concurrent.ConcurrentMap<ProviderId, Boolean> PROVISIONED =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
+        ConformanceResources.prepare(providerId());
         MulticloudDbClientConfig config = ConformanceConfig.forProvider(providerId());
         client = MulticloudDbClientFactory.create(config);
         address = ConformanceHarness.defaultAddress(providerId());
-        PROVISIONED.computeIfAbsent(providerId(), pid -> {
-            client.ensureDatabase(address.database());
-            client.ensureContainer(address);
-            return Boolean.TRUE;
-        });
     }
 
     @AfterEach

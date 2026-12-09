@@ -64,9 +64,6 @@ public final class SpannerConstants {
      */
     public static final String JSON_VALUE_MARKER = "\u0001mcdb:json:";
 
-    /** Spanner emulator instance config ID — only valid against the emulator. */
-    public static final String EMULATOR_INSTANCE_CONFIG_ID = "emulator-config";
-
     // ── Query parameter names ─────────────────────────────────────────────────
 
     /** Named parameter bound to the partition key value in scoped queries. */
@@ -102,24 +99,6 @@ public final class SpannerConstants {
     /** Scoped full-scan SQL — append table name and partition key WHERE. */
     public static final String QUERY_SCOPED_FULL_SCAN =
             QUERY_SELECT_ALL_PREFIX + "%s" + QUERY_PARTITION_KEY_WHERE;
-
-    // ── Existence probe ───────────────────────────────────────────────────────
-
-    /** SQL used to probe whether a table exists (lightweight read). */
-    public static final String QUERY_TABLE_EXISTS_PROBE = "SELECT 1 FROM %s LIMIT 1";
-
-    // ── DDL ───────────────────────────────────────────────────────────────────
-
-    /** DDL template to create the standard SDK table layout. */
-    public static final String DDL_CREATE_TABLE =
-            "CREATE TABLE %s ("
-            + FIELD_PARTITION_KEY + " STRING(MAX) NOT NULL, "
-            + FIELD_SORT_KEY      + " STRING(MAX) NOT NULL, "
-            + FIELD_DATA          + " STRING(MAX)"
-            + ") PRIMARY KEY (" + FIELD_PARTITION_KEY + ", " + FIELD_SORT_KEY + ")";
-
-    /** Error fragment that indicates a table already exists in Spanner DDL responses. */
-    public static final String DDL_ERR_DUPLICATE_NAME = "Duplicate name in schema";
 
     // ── Paging ────────────────────────────────────────────────────────────────
 

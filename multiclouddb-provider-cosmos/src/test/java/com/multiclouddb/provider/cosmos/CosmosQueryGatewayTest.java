@@ -104,11 +104,12 @@ class CosmosQueryGatewayTest {
                             .nativeExpression(translated ? null : "SELECT * FROM c");
                     if (configuredPageSize != 0) builder.maxPageSize(configuredPageSize);
                     var request = builder.build();
-                    QueryPage page = translated
+                    OperationResponse<QueryPage> response = translated
                             ? client.queryWithTranslation(ADDRESS, TranslatedQuery.withNamedParameters(
                                     "SELECT * FROM c", "1=1", Map.of()), request, null)
                             : client.query(ADDRESS, request, null);
-                    assertEquals("item-1", page.items().get(0).get("id"));
+                    QueryPage page = response.result();
+                        assertEquals("item-1", page.items().get(0).get("id"));
                     assertNotNull(page.continuationToken());
                     int bounded = gateway.drainQueries();
                     System.out.printf("Long-result Gateway query configuredPageSize=%d translated=%s original=%d bounded=%d%n",
@@ -152,7 +153,7 @@ class CosmosQueryGatewayTest {
                 var request = QueryRequest.builder().partitionKey("tenant")
                         .nativeExpression("SELECT * FROM c").maxPageSize(1).build();
                 var page = client.query(ADDRESS, request, null);
-                assertEquals("item-1", page.items().get(0).get("id"));
+                assertEquals("item-1", page.result().items().get(0).get("id"));
                 assertEquals("first", gateway.queries.poll(5, TimeUnit.SECONDS));
                 // This is a pinned-SDK limitation, not the desired no-prefetch contract.
                 assertEquals("token-1", gateway.queries.poll(5, TimeUnit.SECONDS),
@@ -176,10 +177,11 @@ class CosmosQueryGatewayTest {
                         var request = QueryRequest.builder().partitionKey("tenant")
                                 .nativeExpression(translated ? null : "SELECT * FROM c")
                                 .maxPageSize(1).continuationToken(token).build();
-                        QueryPage page = translated
+                        OperationResponse<QueryPage> response = translated
                                 ? client.queryWithTranslation(ADDRESS, TranslatedQuery.withNamedParameters(
                                         "SELECT * FROM c", "1=1", Map.of()), request, null)
                                 : client.query(ADDRESS, request, null);
+                        QueryPage page = response.result();
                         List<String> sent = new ArrayList<>();
                         sent.add(gateway.queries.poll(5, TimeUnit.SECONDS));
                         String extra;
@@ -189,7 +191,7 @@ class CosmosQueryGatewayTest {
                         System.out.printf("Gateway query translated=%s page=%d sends=%s%n", translated, index, sent);
                         if (index == 2) assertNull(page.continuationToken());
                         else assertNotNull(page.continuationToken());
-                        assertEquals(index == 1 ? 1d : 2d, page.diagnostics().requestCharge());
+                        assertEquals(index == 1 ? 1d : 2d, response.diagnostics().requestCharge());
                         page.items().forEach(item -> ids.add((String) item.get("id")));
                         token = page.continuationToken();
                     }

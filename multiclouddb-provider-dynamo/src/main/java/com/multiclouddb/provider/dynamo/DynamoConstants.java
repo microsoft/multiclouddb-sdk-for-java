@@ -3,9 +3,6 @@
 
 package com.multiclouddb.provider.dynamo;
 
-import software.amazon.awssdk.services.dynamodb.model.BillingMode;
-import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
-
 /**
  * All hardcoded string keys, values, and numeric constants used by the
  * DynamoDB provider in one place.
@@ -63,14 +60,6 @@ public final class DynamoConstants {
      */
     public static final String TABLE_NAME_SEPARATOR = "__";
 
-    // ── Table schema ─────────────────────────────────────────────────────────
-
-    /** Billing mode used when creating new tables. */
-    public static final BillingMode TABLE_BILLING_MODE = BillingMode.PAY_PER_REQUEST;
-
-    /** Attribute type for both partition key and sort key columns. */
-    public static final ScalarAttributeType KEY_ATTRIBUTE_TYPE = ScalarAttributeType.S;
-
     // ── Paging ────────────────────────────────────────────────────────────────
 
     /** Default page size used when the caller does not specify one. */
@@ -114,7 +103,7 @@ public final class DynamoConstants {
     // ── Operation names (DynamoDB-specific query variants) ────────────────────
     //
     // Shared operation names (create, read, update, upsert, delete, query,
-    // queryWithTranslation, ensureDatabase, ensureContainer) are defined in
+    // queryWithTranslation, listCursors, readChanges) are defined in
     // com.multiclouddb.api.OperationNames and should be referenced from there.
 
     /** Operation name used in diagnostics for native PartiQL passthrough queries. */

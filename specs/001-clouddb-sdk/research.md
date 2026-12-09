@@ -177,13 +177,13 @@ This appendix is **non-normative**. It records Java SDK behaviors that impact th
 
 **Normalization implication**: Cosmos can implement `Query.continuation_token` natively.
 
-##### Bounded Cosmos query-consumption experiment
+##### Bounded Cosmos query consumption
 
 **Decision:** Keep the synchronous portable API, but own one `CosmosAsyncClient`
 and consume query responses with
 `byPage(token, size).take(1, true).blockFirst()` (using `byPage(size)` initially).
 Both native and translated query paths share this boundary. Point operations
-and provisioning block on the same client's native Monos; close still disposes
+block on the same client's native Monos; close still disposes
 one native client. Change-feed consumption retains the synchronous native bridge
 and its prefetch-page budget of one; this is not a feed redesign.
 
@@ -216,10 +216,17 @@ Native source facts from the published 4.82.0 sources:
   `flatMapSequential(..., 1, preFetchCount)`, with a minimum prefetch of one.
 - Parallel and ordered merge stages have separate buffering requirements.
 
-Therefore this is an adapter-boundary improvement and feasibility experiment,
-**not a completed wire-level prefetch fix**. No supported query option found in
+Therefore the implementation targets **excessive read-ahead**, not a universal
+zero-prefetch guarantee. In a long-result loopback HTTPS fixture containing
+128 nonempty native responses, the original synchronous iterator sent all
+128 document queries while the bounded consumer sent 2. Compare both default
+and explicit public page sizes, and both native and translated query paths.
+These are fixture-specific observations, not an upper bound for every query
+shape or a measurement of live RU savings.
+
+No supported query option found in
 this pinned SDK enforces a zero-prefetch budget throughout that pipeline.
-Completing the goal requires a native SDK fix or supported per-query control,
+Achieving strict zero speculative requests requires a native SDK fix or supported per-query control,
 then rerunning the strict Gateway request-count assertion. Do not work around
 this with private-field reflection, a second query-only native client, SQL
 rewriting that changes pagination, or cross-partition disablement. No public
@@ -233,6 +240,8 @@ loopback-only HTTPS server: it reproduces iterator read-ahead, explicitly
 characterizes the remaining native-prefetch limitation, and checks continuation
 resumption and native empty-page semantics. Query data sends are counted
 separately from account, container, partition-range, and query-plan requests.
+The long-result regression compares the previous synchronous consumption pattern
+against the bounded implementation and fails if speculative sends are not reduced.
 Its server uses HTTP/1.1 fallback with the client's existing HTTP/2-enabled
 Gateway configuration; HTTP/2 wire behavior and live service RU effects are
 unmeasured. The fixture generates a temporary test certificate using the JDK's
@@ -246,8 +255,9 @@ Reproduce with:
 mvn -q -pl multiclouddb-provider-cosmos -am test -Dtest=CosmosQueryDemandTest,CosmosQueryGatewayTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-Passing this suite verifies the adapter boundary and documents the known native
-limitation; it must not be reported as proof of no unnecessary requests.
+Passing this suite verifies the adapter boundary, demonstrates reduced read-ahead
+in the long-result fixture, and documents the known native limitation; it must
+not be reported as proof of no unnecessary requests.
 
 #### AWS DynamoDB (AWS SDK for Java v2: `software.amazon.awssdk:dynamodb`)
 
@@ -392,6 +402,15 @@ limitation; it must not be reported as proof of no unnecessary requests.
 ---
 
 ## Decision 22: DocumentMetadata and DocumentResult return type
+
+**Query response amendment:** both public query overloads and SPI `query` /
+`queryWithTranslation` now return `OperationResponse<QueryPage>`, following the
+point-operation carrier. QueryPage contains data and continuation state only.
+This removes its diagnostics accessor, three-argument constructor and
+withDiagnostics helper. Diagnostics retain common timing/outcome/itemCount and
+available provider metadata on the response without copying the materialized page.
+Pagination, token formats, ownership, errors, routing and prefetch are unchanged;
+Change Feed is independent and unchanged.
 
 **Historical decision:** the current contract uses
 `OperationResponse<DocumentResult>` with common diagnostics; `result()` is null

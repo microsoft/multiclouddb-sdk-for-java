@@ -4,7 +4,6 @@
 package com.multiclouddb.provider.cosmos;
 
 import com.azure.cosmos.ConsistencyLevel;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -43,8 +42,10 @@ public final class CosmosConstants {
      * <p>
      * When absent, the Cosmos DB account's default consistency level is used.
      * When present, its value must be one of (case-insensitive):
-     * {@code STRONG}, {@code BOUNDED_STALENESS}, {@code SESSION},
-     * {@code CONSISTENT_PREFIX}, {@code EVENTUAL}.
+     * {@code STRONG} or {@code EVENTUAL}. The Cosmos-specific
+     * {@code SESSION}, {@code BOUNDED_STALENESS}, and {@code CONSISTENT_PREFIX}
+     * overrides are no longer supported. Omitting the property still inherits
+     * the account default, including those levels.
      * <p>
      * <b>Constraint:</b> the override must be equal to or weaker than the
      * account's default consistency level.  Setting a stronger consistency
@@ -53,9 +54,15 @@ public final class CosmosConstants {
      */
     public static final String CONFIG_CONSISTENCY_LEVEL = "consistencyLevel";
 
-    /** Shared valid-values suffix reused in both consistency error messages. */
+    /** Shared valid-values suffix reused in consistency error messages. */
     static final String VALID_CONSISTENCY_VALUES_SUFFIX =
-            "Valid values (case-insensitive): STRONG, BOUNDED_STALENESS, SESSION, CONSISTENT_PREFIX, EVENTUAL";
+            "Valid values (case-insensitive): STRONG, EVENTUAL";
+
+    static final String ERR_REMOVED_CONSISTENCY_LEVEL =
+            "Cosmos consistencyLevel '%s' is no longer supported as an explicit SDK override. "
+                    + "Remove the property to inherit the account default (which may differ), "
+                    + "or explicitly choose STRONG or EVENTUAL after checking the required guarantees "
+                    + "and account restrictions. " + VALID_CONSISTENCY_VALUES_SUFFIX;
 
     /** Error message for unrecognised consistency level config values. */
     static final String ERR_INVALID_CONSISTENCY_LEVEL =
@@ -69,10 +76,10 @@ public final class CosmosConstants {
      * Parses a consistency level string (case-insensitive, whitespace-trimmed)
      * to the matching {@link ConsistencyLevel} enum constant.
      *
-     * @param value the raw config value, e.g. {@code "SESSION"} or {@code "eventual"}
+     * @param value the raw config value, e.g. {@code "STRONG"} or {@code "eventual"}
      * @return the matching {@link ConsistencyLevel}
      * @throws IllegalArgumentException if the value is {@code null}, blank, or does not match
-     *                                  a known consistency level
+     *                                  a supported consistency level
      */
     static ConsistencyLevel parseConsistencyLevel(String value) {
         if (value == null) {
@@ -85,10 +92,10 @@ public final class CosmosConstants {
         String normalized = value.strip().toUpperCase(Locale.ROOT);
         return switch (normalized) {
             case "STRONG"            -> ConsistencyLevel.STRONG;
-            case "BOUNDED_STALENESS" -> ConsistencyLevel.BOUNDED_STALENESS;
-            case "SESSION"           -> ConsistencyLevel.SESSION;
-            case "CONSISTENT_PREFIX" -> ConsistencyLevel.CONSISTENT_PREFIX;
             case "EVENTUAL"          -> ConsistencyLevel.EVENTUAL;
+            case "BOUNDED_STALENESS", "SESSION", "CONSISTENT_PREFIX" ->
+                    throw new IllegalArgumentException(
+                            String.format(ERR_REMOVED_CONSISTENCY_LEVEL, value.strip()));
             default -> throw new IllegalArgumentException(
                     String.format(ERR_INVALID_CONSISTENCY_LEVEL, value.strip()));
         };
@@ -206,25 +213,4 @@ public final class CosmosConstants {
      * Maximum RU charge for a single query page before a WARN is emitted.
      */
     public static final double DIAG_THRESHOLD_QUERY_RU = 100.0;
-    /**
-     * Lowercase substrings that, when found in a Cosmos {@code 400 BadRequest}
-     * message, indicate the account does not have Continuous Backup enabled
-     * (a prerequisite for AVAD {@code ChangeFeedPolicy} retention beyond the
-     * default 7 days). Used by
-     * {@code CosmosProviderClient#maybeContinuousBackupRequired(...)} to
-     * promote the underlying error into a portable
-     * {@code UNSUPPORTED_CAPABILITY(continuous_backup_required)} envelope.
-     * <p>
-     * Cosmos SDK releases vary in their exact wording ("continuous backup",
-     * "continuousBackup", "point in time restore", "PITR"), so this list is
-     * intentionally a small fingerprint set rather than a single literal.
-     * Update both this list and
-     * {@code CosmosContinuousBackupFingerprintTest} when the upstream
-     * wording changes.
-     */
-    public static final List<String> CONTINUOUS_BACKUP_FINGERPRINTS = List.of(
-            "continuous backup",
-            "continuousbackup",
-            "point in time restore",
-            "pitr");
 }

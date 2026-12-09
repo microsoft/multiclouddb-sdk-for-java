@@ -83,8 +83,9 @@ class DocumentValidationConformanceTest {
                 var request = QueryRequest.builder().partitionKey(KEY.partitionKey())
                         .expression("n = :n").parameters(Map.of(":n", java.math.BigDecimal.ONE)).build();
                 when(boundary.query(eq(ADDRESS), same(request), same(OPTIONS)))
-                        .thenReturn(new QueryPage(List.of(legacy), null));
-                assertEquals(List.of(legacy), client.query(ADDRESS, request, OPTIONS).items());
+                        .thenReturn(new OperationResponse<>(new QueryPage(List.of(legacy), null),
+                                OperationDiagnostics.builder(provider, "query").build()));
+                assertEquals(List.of(legacy), client.query(ADDRESS, request, OPTIONS).result().items());
                 verify(boundary).query(eq(ADDRESS), same(request), same(OPTIONS));
                 clearInvocations(boundary);
                 var failure = assertThrows(MulticloudDbException.class,

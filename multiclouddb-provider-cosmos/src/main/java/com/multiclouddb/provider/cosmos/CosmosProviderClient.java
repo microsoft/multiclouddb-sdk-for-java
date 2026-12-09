@@ -31,8 +31,9 @@ import java.util.regex.Pattern;
  *     {@link DefaultAzureCredentialBuilder})</li>
  * <li>{@code consistencyLevel} — read consistency override (optional; omit to
  *     inherit the Cosmos account's default consistency level). Accepted values
- *     (case-insensitive): {@code STRONG}, {@code BOUNDED_STALENESS},
- *     {@code SESSION}, {@code CONSISTENT_PREFIX}, {@code EVENTUAL}.
+ *     (case-insensitive): {@code STRONG}, {@code EVENTUAL}.
+ *     Cosmos-specific levels cannot be selected explicitly, but may still be
+ *     inherited from the account when this property is omitted.
  *     The override must be equal to or weaker than the account's default.</li>
  * </ul>
  */
@@ -44,7 +45,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     private final MulticloudDbClientConfig config;
     private final CosmosChangeFeedReader changeFeedReader;
     /**
-     * Lifecycle flag flipped by {@link #close()}. Public CRUD/query/provisioning
+     * Lifecycle flag flipped by {@link #close()}. Public CRUD/query/feed
      * entry points check this first via {@link #checkOpen(String)} and throw
      * {@link MulticloudDbErrorCategory#CLIENT_CLOSED} instead of leaking the
      * underlying {@code IllegalStateException} that the azure-cosmos SDK would
@@ -403,12 +404,12 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
      * @param options operation options (currently unused by this provider)
-     * @return a page of results; {@link QueryPage#continuationToken()} is non-null when
+     * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any Cosmos query error
      */
     @Override
-    public QueryPage query(ResourceAddress address, QueryRequest query, OperationOptions options) {
+    public OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY);
         try {
             CosmosAsyncContainer container = getContainer(address);
@@ -452,14 +453,14 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 continuationToken = page.getContinuationToken();
                 OperationDiagnostics diag = buildFeedDiagnostics(OperationNames.QUERY, address, page,
                         items.size(), java.time.Duration.between(queryStart, java.time.Instant.now()));
-                return new QueryPage(items, continuationToken, diag);
+                return new OperationResponse<>(new QueryPage(items, continuationToken), diag);
             }
 
             OperationDiagnostics emptyDiag = OperationDiagnostics
                     .builder(ProviderId.COSMOS, OperationNames.QUERY,
                             java.time.Duration.between(queryStart, java.time.Instant.now()))
                     .itemCount(0).build();
-            return new QueryPage(items, continuationToken, emptyDiag);
+            return new OperationResponse<>(new QueryPage(items, continuationToken), emptyDiag);
         } catch (CosmosException e) {
             logExceptionDiagnostics(OperationNames.QUERY, address, e);
             throw CosmosErrorMapper.map(e, OperationNames.QUERY);
@@ -484,11 +485,11 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
      * @param options    operation options (currently unused by this provider)
-     * @return a page of results with an optional continuation token
+     * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any Cosmos query error
      */
     @Override
-    public QueryPage queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
+    public OperationResponse<QueryPage> queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
             QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY_WITH_TRANSLATION);
         try {
@@ -519,14 +520,14 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 continuationToken = page.getContinuationToken();
                 OperationDiagnostics diag = buildFeedDiagnostics(OperationNames.QUERY_WITH_TRANSLATION, address,
                         page, items.size(), java.time.Duration.between(queryStart, java.time.Instant.now()));
-                return new QueryPage(items, continuationToken, diag);
+                return new OperationResponse<>(new QueryPage(items, continuationToken), diag);
             }
 
             OperationDiagnostics emptyDiag = OperationDiagnostics
                     .builder(ProviderId.COSMOS, OperationNames.QUERY,
                             java.time.Duration.between(queryStart, java.time.Instant.now()))
                     .itemCount(0).build();
-            return new QueryPage(items, continuationToken, emptyDiag);
+            return new OperationResponse<>(new QueryPage(items, continuationToken), emptyDiag);
         } catch (CosmosException e) {
             logExceptionDiagnostics(OperationNames.QUERY_WITH_TRANSLATION, address, e);
             throw CosmosErrorMapper.map(e, OperationNames.QUERY);
@@ -608,193 +609,6 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         }
         CosmosAsyncContainer container = getContainer(address);
         return changeFeedReader.readChanges(container, address, cursor, options);
-    }
-
-    // ── Provisioning ─────────────────────────────────────────────────────────
-
-    /**
-     * Creates the Cosmos DB database if it does not already exist (idempotent).
-     * <p>
-     * Uses the data-plane {@code createDatabaseIfNotExists} call. No management
-     * or ARM SDK dependency is required.
-     * <p>
-     * <b>Permission requirement:</b> The caller must hold a role that permits
-     * control-plane database creation (e.g., <em>Cosmos DB Operator</em> or
-     * key-based authentication). When operating under a data-plane-only RBAC role
-     * (e.g., <em>Cosmos DB Built-in Data Contributor</em>), this call will fail
-     * with a {@code PERMISSION_DENIED} error. In that case provision the database
-     * out-of-band (Azure Portal, CLI, or Bicep/Terraform) and do not call this
-     * method.
-     *
-     * @param database the logical database name to create if absent
-     * @throws MulticloudDbException with category {@code PERMISSION_DENIED} when the
-     *                               caller lacks control-plane permissions, or
-     *                               category {@code INTERNAL_ERROR} for other failures
-     */
-    @Override
-    public void ensureDatabase(String database) {
-        checkOpen(OperationNames.ENSURE_DATABASE);
-        try {
-            cosmosClient.createDatabaseIfNotExists(database).block();
-            LOG.info("ensureDatabase: created or verified Cosmos database '{}'", database);
-        } catch (CosmosException e) {
-            throw CosmosErrorMapper.map(e, OperationNames.ENSURE_DATABASE);
-        }
-    }
-
-    /**
-     * Creates the Cosmos DB container if it does not already exist (idempotent).
-     * <p>
-     * The container is always created with partition key path
-     * {@code /partitionKey}, matching the system field injected by the CRUD
-     * methods.
-     *
-     * @param address the logical database + container address
-     * @throws MulticloudDbException if creation fails
-     */
-    @Override
-    public void ensureContainer(ResourceAddress address) {
-        checkOpen(OperationNames.ENSURE_CONTAINER);
-        try {
-            CosmosAsyncDatabase db = cosmosClient.getDatabase(address.database());
-            CosmosContainerProperties props = new CosmosContainerProperties(
-                    address.collection(), CosmosConstants.PARTITION_KEY_PATH);
-            // If the user opted in to extended change-feed retention via
-            // MulticloudDbClientConfig.builder().changeFeed(ChangeFeedConfig
-            // .builder().extendedRetention(...).build()), provision the
-            // container with an AVAD ChangeFeedPolicy carrying that retention.
-            // The build-time capability gate in MulticloudDbClientFactory
-            // guarantees we only get here if the provider declared
-            // EXTENDED_CHANGE_FEED_HISTORY_CAP, so the policy is always safe
-            // to set when hasExtendedRetention() is true.
-            boolean optIn = config.changeFeed().hasExtendedRetention();
-            Duration requestedRetention = optIn
-                    ? config.changeFeed().extendedRetention().orElseThrow()
-                    : null;
-            if (optIn) {
-                props.setChangeFeedPolicy(
-                        ChangeFeedPolicy.createAllVersionsAndDeletesPolicy(requestedRetention));
-                LOG.info("ensureContainer: provisioning Cosmos container '{}/{}' with "
-                                + "AVAD ChangeFeedPolicy retention={}",
-                        address.database(), address.collection(), requestedRetention);
-            }
-            db.createContainerIfNotExists(props).block();
-            LOG.info("ensureContainer: created or verified Cosmos container '{}/{}'",
-                    address.database(), address.collection());
-
-            // Cosmos's createContainerIfNotExists is a no-op when the container
-            // already exists — props (including the new ChangeFeedPolicy) is
-            // silently discarded. Under the opt-in path we must read back the
-            // container's active policy and refuse silently honouring an
-            // already-existing non-AVAD or weaker-retention container. Cosmos
-            // has no public SDK API to update an existing container's
-            // ChangeFeedPolicy in place, so the correct behaviour is to throw
-            // UNSUPPORTED_CAPABILITY(reason=extended_retention_not_enacted)
-            // with both requested and active retention values so the operator
-            // can drop-and-recreate or roll back the opt-in.
-            if (optIn) {
-                CosmosAsyncContainer existing = db.getContainer(address.collection());
-                CosmosContainerProperties active = existing.read().block().getProperties();
-                ChangeFeedPolicy activePolicy = active.getChangeFeedPolicy();
-                // Coalesce BOTH null axes:
-                //   (a) activePolicy == null  →  no ChangeFeedPolicy at all
-                //   (b) activePolicy != null  →  AVAD-retention getter returns
-                //       null when the policy is LATEST_VERSION (the Cosmos
-                //       Java SDK's convention for "this getter is not
-                //       applicable to this policy mode")
-                // Without (b), a container created with the historical pre-
-                // AVAD default policy throws NullPointerException on
-                // activeAvadRetention.toString() / Map.of(...) below, leaking
-                // a provider-specific exception type through the portable
-                // surface instead of the documented UNSUPPORTED_CAPABILITY
-                // envelope.
-                Duration activeAvadRetention = activePolicy == null
-                        ? null
-                        : activePolicy.getRetentionDurationForAllVersionsAndDeletesPolicy();
-                if (!requestedRetention.equals(activeAvadRetention)) {
-                    String activeDescription;
-                    if (activePolicy == null) {
-                        activeDescription = "no ChangeFeedPolicy at all";
-                    } else if (activeAvadRetention == null) {
-                        activeDescription = "a non-AVAD ChangeFeedPolicy "
-                                + "(LATEST_VERSION — the historical default)";
-                    } else {
-                        activeDescription = "an AVAD ChangeFeedPolicy with retention="
-                                + activeAvadRetention;
-                    }
-                    throw new MulticloudDbException(new MulticloudDbError(
-                            MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY,
-                            "Cosmos container '" + address.database() + "/" + address.collection()
-                                    + "' already exists with " + activeDescription + ". "
-                                    + "Cosmos cannot update an existing container's ChangeFeedPolicy "
-                                    + "in place — ensureContainer cannot enact the requested "
-                                    + "extendedRetention(" + requestedRetention + ") without "
-                                    + "dropping and recreating the container. Drop the container "
-                                    + "(losing data!) and re-run ensureContainer, or revert to "
-                                    + (activeAvadRetention != null
-                                            ? "ChangeFeedConfig.extendedRetention(" + activeAvadRetention + ")."
-                                            : "the default ChangeFeedConfig (no extended retention)."),
-                            ProviderId.COSMOS, OperationNames.ENSURE_CONTAINER, false,
-                            // String.valueOf is null-safe so Map.of never sees null.
-                            // "capability" mirrors the factory and Dynamo gates so
-                            // observability consumers grouping by providerDetails.capability
-                            // never see null on this failure path.
-                            Map.of("reason", "extended_retention_not_enacted",
-                                    "capability", Capability.EXTENDED_CHANGE_FEED_HISTORY,
-                                    "requestedRetention", requestedRetention.toString(),
-                                    "activeRetention", String.valueOf(activeAvadRetention))));
-                }
-            }
-        } catch (CosmosException e) {
-            // Only consult the continuous-backup fingerprint when the caller
-            // actually opted in to extended retention. Without this gate, v1
-            // callers can see UNSUPPORTED_CAPABILITY where they used to see
-            // INVALID_REQUEST for unrelated 400s that mention PITR / continuous
-            // backup — breaking the "bit-for-bit identical to v1" guarantee
-            // documented for callers that never touch ChangeFeedConfig.
-            if (config.changeFeed().hasExtendedRetention()) {
-                MulticloudDbException normalized =
-                        maybeContinuousBackupRequired(e, OperationNames.ENSURE_CONTAINER);
-                if (normalized != null) throw normalized;
-            }
-            throw CosmosErrorMapper.map(e, OperationNames.ENSURE_CONTAINER);
-        }
-    }
-
-    /**
-     * Re-maps a Cosmos 400 BadRequest whose message fingerprint indicates the
-     * account does not have Continuous Backup enabled (a prerequisite for AVAD
-     * change-feed policies with >7d retention) into a portable
-     * {@link MulticloudDbErrorCategory#UNSUPPORTED_CAPABILITY UNSUPPORTED_CAPABILITY}
-     * envelope tagged {@code reason=continuous_backup_required}.
-     * <p>
-     * Without this re-mapping a callers would see a generic INVALID_REQUEST
-     * and have to substring-match the message to disambiguate provisioning
-     * failures from genuine input validation. Returns {@code null} if the
-     * exception does not match the fingerprint, so the caller falls through
-     * to the generic mapper.
-     */
-    private MulticloudDbException maybeContinuousBackupRequired(CosmosException e, String operation) {
-        if (e.getStatusCode() != 400) return null;
-        String msg = e.getMessage();
-        if (msg == null) return null;
-        String lower = msg.toLowerCase(Locale.ROOT);
-        boolean fingerprint = false;
-        for (String needle : CosmosConstants.CONTINUOUS_BACKUP_FINGERPRINTS) {
-            if (lower.contains(needle)) { fingerprint = true; break; }
-        }
-        if (!fingerprint) return null;
-        return new MulticloudDbException(new MulticloudDbError(
-                MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY,
-                "Cosmos account does not have Continuous Backup enabled, which is required "
-                        + "for AVAD ChangeFeedPolicy (the basis for portable change-feed history "
-                        + "beyond the 24h baseline). Enable Continuous Backup (7d or 30d tier) on "
-                        + "the account; the tier ceiling caps the maximum value you can pass to "
-                        + "ChangeFeedConfig.extendedRetention(...). Underlying message: " + msg,
-                ProviderId.COSMOS, operation, false,
-                Map.of("reason", "continuous_backup_required",
-                        "statusCode", String.valueOf(e.getStatusCode()))), e)
-                .withDiagnostics(CosmosDiagnosticsMapper.from(e, operation));
     }
 
     /**

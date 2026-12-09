@@ -41,8 +41,7 @@ import static com.multiclouddb.api.OperationOutcome.FAILURE;
  *
  * <h3>Provider provisioning prerequisites</h3>
  * The CREATE / UPDATE / DELETE distinction surfaced by {@link ChangeType} requires
- * provider-specific setup that the SDK does <em>not</em> auto-perform on
- * {@code ensureContainer}:
+ * provider-specific setup that must be provisioned outside the SDK:
  * <ul>
  *   <li><b>Cosmos</b> — container must be created with All-Versions-and-Deletes
  *       (AVAD) change-feed mode and continuous backup enabled.</li>

@@ -69,7 +69,7 @@ QueryPage page1 = client.query(resource, QueryRequest.builder()
 	.parameter("status", "active")
 	.parameter("prefix", "A")
 	.maxPageSize(50)
-	.build());
+	.build()).result();
 ```
 
 ## Portable Query Expressions (planned)
@@ -265,7 +265,7 @@ QueryRequest request = QueryRequest.builder()
     .limit(5)
     .build();
 
-QueryPage page = client.query(address, request, OperationOptions.defaults());
+QueryPage page = client.query(address, request, OperationOptions.defaults()).result();
 page.items().forEach(System.out::println);
 ```
 

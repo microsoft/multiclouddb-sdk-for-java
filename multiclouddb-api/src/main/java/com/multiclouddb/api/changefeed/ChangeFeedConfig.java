@@ -23,10 +23,10 @@ import java.util.Optional;
  * UNSUPPORTED_CAPABILITY} (reason {@code extended_retention_unavailable}) on
  * any provider that does not declare {@link
  * com.multiclouddb.api.Capability#EXTENDED_CHANGE_FEED_HISTORY EXTENDED_CHANGE_FEED_HISTORY}.
- * On providers that do declare it, the corresponding
- * {@code ensureContainer(address)} call provisions the substrate that backs
- * the requested window (Cosmos AVAD container on a Continuous Backup account;
- * Spanner {@code CREATE CHANGE STREAM ... OPTIONS(retention_period=...)}).
+ * This configuration does not create, alter, or verify server-side resources.
+ * Operators must provision and verify the requested retention outside the SDK
+ * (Cosmos AVAD container on a Continuous Backup account; Spanner change stream
+ * with the required {@code retention_period}).
  *
  * <h3>Cost model — important</h3>
  * Extended retention has <em>different bill shapes per provider</em>; they

@@ -9,6 +9,8 @@ import java.util.Objects;
  * A portable operation result and its diagnostics. Database failures are thrown,
  * not returned in this carrier. A read miss has a null result and a
  * {@link OperationOutcome#NOT_FOUND} outcome; writes have no result body.
+ * Queries contain a non-null {@link QueryPage}, including for empty results;
+ * their diagnostics belong only to this response.
  *
  * @param <T> result type; the carrier does not change the result's ownership
  */
