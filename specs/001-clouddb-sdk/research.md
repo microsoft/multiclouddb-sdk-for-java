@@ -321,6 +321,15 @@ This appendix is **non-normative**. It records Java SDK behaviors that impact th
 
 ## Decision 22: DocumentMetadata and DocumentResult return type
 
+**Query response amendment:** both public query overloads and SPI `query` /
+`queryWithTranslation` now return `OperationResponse<QueryPage>`, following the
+point-operation carrier. QueryPage contains data and continuation state only.
+This removes its diagnostics accessor, three-argument constructor and
+withDiagnostics helper. Diagnostics retain common timing/outcome/itemCount and
+available provider metadata on the response without copying the materialized page.
+Pagination, token formats, ownership, errors, routing and prefetch are unchanged;
+Change Feed is independent and unchanged.
+
 **Historical decision:** the current contract uses
 `OperationResponse<DocumentResult>` with common diagnostics; `result()` is null
 on a read miss. The document is now a neutral Map, not ObjectNode. See the

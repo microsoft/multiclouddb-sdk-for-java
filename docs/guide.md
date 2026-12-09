@@ -1240,7 +1240,7 @@ QueryRequest query = QueryRequest.builder()
     .maxPageSize(25)
     .build();
 
-QueryPage page = client.query(addr, query);
+QueryPage page = client.query(addr, query).result();
 for (Map<String, Object> item : page.items()) {
     System.out.println(item);
 }
@@ -1333,7 +1333,7 @@ QueryRequest firstPage = QueryRequest.builder()
     .maxPageSize(25)
     .build();
 
-QueryPage page = client.query(addr, firstPage);
+QueryPage page = client.query(addr, firstPage).result();
 processItems(page.items());
 
 // Subsequent pages
@@ -1344,7 +1344,7 @@ while (page.continuationToken() != null) {
         .maxPageSize(25)
         .continuationToken(page.continuationToken())
         .build();
-    page = client.query(addr, nextPage);
+    page = client.query(addr, nextPage).result();
     processItems(page.items());
 }
 ```
@@ -1362,7 +1362,7 @@ QueryRequest scanAll = QueryRequest.builder()
     .maxPageSize(100)
     .build();
 
-QueryPage page = client.query(addr, scanAll);
+QueryPage page = client.query(addr, scanAll).result();
 ```
 
 > **Warning**: Full scans read every document in the collection. For large
@@ -1539,7 +1539,7 @@ filtering**. Example: positions within a portfolio.
 // Query: fetch ALL positions, filter in Java
 List<Map<String, Object>> allPositions = client.query(addr,
     QueryRequest.builder().maxPageSize(200).build()
-).items();
+).result().items();
 
 List<Map<String, Object>> filtered = allPositions.stream()
     .filter(p -> "portfolio-alpha".equals(p.get("portfolioId")))
@@ -1562,7 +1562,7 @@ QueryRequest query = QueryRequest.builder()
     .maxPageSize(50)
     .build();
 
-List<Map<String, Object>> positions = client.query(addr, query).items();
+List<Map<String, Object>> positions = client.query(addr, query).result().items();
 ```
 
 **Better**: The database applies the filter - you only receive matching
@@ -1581,7 +1581,7 @@ QueryRequest query = QueryRequest.builder()
     .maxPageSize(50)
     .build();
 
-List<Map<String, Object>> positions = client.query(addr, query).items();
+List<Map<String, Object>> positions = client.query(addr, query).result().items();
 ```
 
 **Best**: By using `portfolioId` as the partition key (first argument to
@@ -1620,7 +1620,7 @@ QueryRequest query = QueryRequest.builder()
     .build();
 
 // Only returns positions within "portfolio-alpha" that match sector = Technology
-QueryPage page = client.query(positionsAddr, query);
+QueryPage page = client.query(positionsAddr, query).result();
 ```
 
 #### Full Scan Within a Partition
@@ -1634,7 +1634,7 @@ QueryRequest allInPartition = QueryRequest.builder()
     .maxPageSize(100)
     .build();
 
-QueryPage page = client.query(positionsAddr, allInPartition);
+QueryPage page = client.query(positionsAddr, allInPartition).result();
 ```
 
 This is far more efficient than a full cross-partition scan - it reads only
@@ -1812,7 +1812,7 @@ QueryRequest q = QueryRequest.builder()
         .limit(10)                        // top 10 results
         .build();
 
-QueryPage page = client.query(address, q);
+QueryPage page = client.query(address, q).result();
 System.out.println("Got " + page.items().size() + " items");
 ```
 
@@ -2331,9 +2331,9 @@ It does not change cursor validation or provider read/query/feed parser limits.
 
 ## Provider Diagnostics
 
-Point and cursor-discovery calls return `OperationResponse<T>` with
-`result()` and `diagnostics()`. Query and change-feed pages expose the same
-`OperationDiagnostics` type. Typed database failures carry available diagnostics
+Point, query and cursor-discovery calls return `OperationResponse<T>`
+with `result()` and `diagnostics()`. Query pages are data-only; change-feed pages
+still expose the same `OperationDiagnostics` type directly. Typed database failures carry available diagnostics
 on `MulticloudDbException`; ordinary Java validation exceptions are unchanged.
 
 ### Point Diagnostics
@@ -2379,16 +2379,19 @@ visible. Treat this as diagnostic text, not a stable serialization format.
 ### Query Diagnostics
 
 ```java
-QueryPage page = client.query(address, q);
-OperationDiagnostics diag = page.diagnostics();
+OperationResponse<QueryPage> response = client.query(address, q);
+QueryPage page = response.result();
+OperationDiagnostics diag = response.diagnostics();
 System.out.printf("%s: %d items in %d ms%n",
         diag.outcome(), diag.itemCount(), diag.duration().toMillis());
 ```
 
-The common summary is guaranteed for results completed by the public client,
-not manually constructed legacy pages.
+Both query overloads return a non-null response with a non-null page, even for
+empty results. An empty page may still carry a continuation token. Items and
+pagination belong to `response.result()`; diagnostics belong only to the response.
+The common summary is guaranteed for responses completed by the public client.
 
-Change-feed pages use the same access pattern:
+Change-feed pages retain their direct diagnostics accessor:
 
 ```java
 // Use a previously acquired cursor on a provider with CHANGE_FEED support.
@@ -2405,7 +2408,7 @@ cursor = page.nextCursor(); // Preserve the cursor separately from diagnostics.
 | Common summary | Start/end, monotonic duration, outcome, provider/operation | Same | Same |
 | Point native metadata | HTTP status/Activity ID, ETag/session token, RU when returned | HTTP status/request ID, capacity when returned | No synthesized success status, ID, ETag or consumption |
 | Typed provider failure | Available HTTP status/ID and RU | Available HTTP status/ID; consumption generally unavailable | Available gRPC error code; consumption unavailable |
-| Query page | Activity/correlation ID, session token/response ETag, typed RU when returned, item count; native success status unavailable | HTTP/request ID, typed capacity when returned (Query/Scan and both PartiQL routes), item count | Wrapper summary/item count only |
+| Query response | Activity/correlation ID, session token/response ETag, typed RU when returned, item count; native success status unavailable | HTTP/request ID, typed capacity when returned (Query/Scan and both PartiQL routes), item count | Wrapper summary/item count only |
 | Feed page | Observed page ID/tokens/RU and event count; native success status unavailable | GetRecords HTTP/request ID and event count; no capacity value | Wrapper summary/event count only |
 | Cursor discovery | Wrapper summary only; no native aggregation | Same | Same |
 
@@ -2429,10 +2432,20 @@ external providers, even when ignoring a write's return value.
 
 - Unwrap reads and cursor lists with `.result()`. A missing read returns a
   non-null response with null result and `NOT_FOUND`.
+- Both public query overloads now return `OperationResponse<QueryPage>`.
+  Replace `QueryPage page = client.query(...)` with
+  `QueryPage page = client.query(...).result()`. Keep the response when diagnostics
+  are needed and replace `page.diagnostics()` with `response.diagnostics()`.
+- `QueryPage` is data-only: `diagnostics()`, the three-argument constructor, and
+  `withDiagnostics()` are removed. Construct a page with `new QueryPage(items, token)`
+  and, in provider implementations, return `new OperationResponse<>(page, diagnostics)`.
+- Query SPI methods `query` and `queryWithTranslation`, like point SPI methods,
+  return response carriers. Providers must supply a non-null page and diagnostics,
+  including for empty results; no-match queries are `SUCCESS`, not `NOT_FOUND`.
 - Public resource-management calls have been removed; see
   [external provisioning migration](#provisioning-resources-outside-the-sdk).
-  Query/feed page types and document ownership are unchanged.
-- Point SPI methods return response carriers; cursor SPI signatures are unchanged.
+- Cursor SPI signatures and Change Feed remain unchanged. Query item ownership,
+  continuation token formats, routing and prefetch behavior are unchanged.
 - `duration()` now measures the public call rather than adapter-only query time;
   `operation()` names the public method.
 

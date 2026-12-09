@@ -25,8 +25,8 @@ only when your own mapping or cursor JSON callbacks use them.
 | `ResourceAddress` | A `(database, collection)` pair targeting a container/table |
 | `MulticloudDbKey` | A `(partitionKey, sortKey)` identity for every document |
 | `QueryRequest` | Query input with expression, parameters, pagination, and partition scoping |
-| `QueryPage` | Query result: items, continuation token, and diagnostics |
-| `OperationResponse<T>` | Non-page result plus common diagnostics; read absence has null result and `NOT_FOUND` outcome |
+| `QueryPage` | Data-only query result: items, continuation token, and `hasMore()` |
+| `OperationResponse<T>` | Operation result plus common diagnostics; queries contain `QueryPage`, read absence has null result and `NOT_FOUND` outcome |
 | `DocumentResult` | Point-read payload inside the response: mutable detached `Map<String, Object>` and optional metadata |
 | `DocumentMetadata` | Write timestamps, TTL expiry, and version/ETag |
 | `CapabilitySet` | Runtime introspection of supported provider capabilities |
@@ -74,6 +74,10 @@ provisioning prerequisites, and multi-thread pattern.
 - `QueryPage.items()` is `List<Map<String, Object>>`. Its list and row Maps are
   shallow read-only copies; nested containers remain mutable. Query parameter
   coercion is not the document-write validation contract.
+- Both `query()` overloads return `OperationResponse<QueryPage>`. Use `.result()`
+  for the non-null page, including empty results, and `.diagnostics()` for the
+  operation summary and available provider metadata. `QueryPage` has no
+  diagnostics accessor, diagnostics constructor, or `withDiagnostics()` helper.
 - `ChangeEvent.data()` returns Object. Null means unavailable, while a supplied
   empty Map remains a payload. There is no `hasData()` member or completeness
   guarantee. Provider-returned payload containers are detached and mutable.

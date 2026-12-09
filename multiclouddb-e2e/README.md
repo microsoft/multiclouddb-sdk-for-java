@@ -128,7 +128,10 @@ Each run exercises the full CRUD surface on a `products` collection:
 | 10 | Cleanup all items | `client.delete(...)` |
 
 The harness checks common response diagnostics, read-miss `NOT_FOUND`, and native
-status/consumption when available. After deletion it polls stale reads every
+status/consumption when available. Query calls return `OperationResponse<QueryPage>`:
+the loop reads items and continuation state from `result()` and validates
+`diagnostics()` on the response, not the data-only page.
+After deletion it polls stale reads every
 100 ms for up to 10 seconds; SDK calls retain their own timeouts. Read errors,
 invalid diagnostics, interruption or an exhausted polling budget fail the test.
 

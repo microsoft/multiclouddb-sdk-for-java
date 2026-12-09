@@ -116,7 +116,7 @@ specs/001-clouddb-sdk/
 multiclouddb-api/src/main/java/com/multiclouddb/api/
 ├── MulticloudDbClient.java              # Data-access API only; resource management removed
 ├── QueryRequest.java               # MODIFIED: add nativeExpression field + partitionKey field
-├── QueryPage.java                  # Unchanged (already supports warnings)
+├── QueryPage.java                  # Data-only page inside OperationResponse<QueryPage>
 ├── Capability.java                 # MODIFIED: add query DSL capabilities
 ├── query/                          # NEW: portable expression types
 │   ├── Expression.java             #   Sealed interface — AST root
@@ -189,15 +189,18 @@ Three primitives on `MulticloudDbClient`:
 
 Plus two cursor factories: `ChangeFeedCursor.now()` (live-tip sentinel) and `ChangeFeedCursor.fromToken(token, deserialize)` (resume from a previously persisted token). Tokens are opaque Base64URL JSON carrying provider id, resource binding, anchor, partition list, and an `issuedAt` epoch-ms with a 24h portable age cap (CursorTokenCodec.MAX_TOKEN_AGE_MILLIS).
 
-**Response migration amendment:** public point, cursor-discovery and management
-calls now return `OperationResponse<T>`; cursor results are unwrapped with
-`.result()`. `QueryPage`/`ChangeFeedPage` remain page types with common wrapper
-timing/outcome diagnostics. Only point SPI return types change; cursor SPI still
-returns `List<ChangeFeedCursor>` and management SPI remains void. Cursor/feed/
-management summaries do not introduce native detail collectors or aggregation.
+**Response migration amendment:** public point, query and cursor-discovery
+calls now return `OperationResponse<T>`; query and cursor results are unwrapped with
+`.result()`. Query returns `OperationResponse<QueryPage>` with diagnostics only
+on the response. QueryPage retains items, continuationToken and hasMore; its
+diagnostics accessor, three-argument constructor and withDiagnostics helper are removed.
+ChangeFeedPage retains its direct common wrapper timing/outcome diagnostics.
+Point and query SPI return types change; cursor SPI still
+returns `List<ChangeFeedCursor>`. Resource-management APIs and SPI methods have
+been removed. Cursor/feed summaries do not introduce native detail collectors or aggregation.
 Recompile callers and providers; see [response migration](../../docs/guide.md#response-migration).
 
-**Native metadata completion amendment:** query and change-feed pages retain
+**Native metadata completion amendment:** query responses and change-feed pages retain
 already-returned Cosmos page IDs/tokens/RU and Dynamo query/scan/PartiQL
 HTTP/ID/capacity or Streams GetRecords HTTP/ID metadata. Both PartiQL routes
 request TOTAL capacity. Specialized native errors retain diagnostics without

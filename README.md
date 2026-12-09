@@ -177,7 +177,7 @@ QueryRequest query = QueryRequest.builder()
         .parameters(Map.of("status", "active", "cat", "shopping"))
         .maxPageSize(25)
         .build();
-QueryPage page = client.query(todos, query);
+QueryPage page = client.query(todos, query).result();
 for (Map<String, Object> item : page.items()) {
     System.out.println(item);
 }
@@ -311,10 +311,10 @@ All application code depends on `multiclouddb-api`. The core types are:
 | `ResourceAddress` | `(database, collection)` pair targeting a container/table |
 | `Key` | `(partitionKey, sortKey)` pair - every document needs at least a partition key |
 | `QueryRequest` | Portable expression, native expression, parameters, page size, continuation token, partition key scoping, `limit`, `orderBy` |
-| `QueryPage` | Result page: items + optional continuation token + optional `OperationDiagnostics` |
+| `QueryPage` | Data-only query page: items + optional continuation token + `hasMore()` |
 | `SortOrder` | `(field, direction)` sort specification for `orderBy` — validates field names against injection |
 | `SortDirection` | `ASC` or `DESC` |
-| `OperationResponse<T>` | Non-page result plus portable diagnostics; read result is null on absence |
+| `OperationResponse<T>` | Operation result plus portable diagnostics; queries contain `QueryPage`, read result is null on absence |
 | `DocumentResult` | Point-read payload inside the response: document + optional `DocumentMetadata` |
 | `DocumentMetadata` | Write-metadata on demand: `lastModified`, `ttlExpiry`, `version` |
 | `CapabilitySet` | Runtime introspection of provider capabilities |
@@ -508,7 +508,7 @@ QueryRequest q = QueryRequest.builder()
         .orderBy("createdAt", SortDirection.DESC)     // newest first
         .build();
 
-QueryPage page = client.query(address, q);
+QueryPage page = client.query(address, q).result();
 ```
 
 Check capabilities before using `ORDER BY` — DynamoDB does not support server-side ordering:
@@ -585,13 +585,14 @@ partial-update limitations and the depth contract.
 
 ## Provider Diagnostics
 
-Point responses and query/feed pages carry the same `OperationDiagnostics`:
+Point/query responses and change-feed pages carry the same `OperationDiagnostics`:
 wrapper timing/outcome and available provider metadata. Point consumption has
 units and coverage; Spanner consumption is unavailable, not zero or a bill.
 
 ```java
-QueryPage page = client.query(address, q);
-OperationDiagnostics diag = page.diagnostics();
+OperationResponse<QueryPage> response = client.query(address, q);
+QueryPage page = response.result();
+OperationDiagnostics diag = response.diagnostics();
 System.out.printf("%s %s latency=%dms%n",
     diag.provider().id(), diag.operation(), diag.duration().toMillis());
 ```

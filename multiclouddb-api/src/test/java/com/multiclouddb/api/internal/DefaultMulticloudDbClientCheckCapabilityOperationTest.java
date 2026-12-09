@@ -64,7 +64,7 @@ class DefaultMulticloudDbClientCheckCapabilityOperationTest {
         @Override public OperationResponse<Void> update(ResourceAddress a, MulticloudDbKey k, Map<String, Object> d, OperationOptions o) { throw new UnsupportedOperationException(); }
         @Override public OperationResponse<Void> upsert(ResourceAddress a, MulticloudDbKey k, Map<String, Object> d, OperationOptions o) { throw new UnsupportedOperationException(); }
         @Override public OperationResponse<Void> delete(ResourceAddress a, MulticloudDbKey k, OperationOptions o) { throw new UnsupportedOperationException(); }
-        @Override public QueryPage query(ResourceAddress a, QueryRequest q, OperationOptions o) { throw new UnsupportedOperationException(); }
+        @Override public OperationResponse<QueryPage> query(ResourceAddress a, QueryRequest q, OperationOptions o) { throw new UnsupportedOperationException(); }
         @Override public void close() { }
     }
 

@@ -52,7 +52,7 @@ QueryRequest query = QueryRequest.builder()
     .maxPageSize(50)
     .build();
 
-QueryPage page = client.query(address, query);
+QueryPage page = client.query(address, query).result();
 ```
 
 ### Pagination

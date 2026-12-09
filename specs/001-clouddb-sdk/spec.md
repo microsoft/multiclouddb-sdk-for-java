@@ -29,7 +29,13 @@ Object: null means no available payload, while a non-null empty Map is a payload
 with no included fields. Applications check `data() != null`; top-level explicit
 null is not a separate state. Null-valued Map fields and event metadata remain
 preserved. No separate presence accessor, field or constructor argument is used.
-QueryPage retains Map rows.
+Queries return `OperationResponse<QueryPage>` in both public overloads and the
+provider query SPI. QueryPage retains Map rows, continuationToken and hasMore
+only; diagnostics live exclusively on OperationResponse. Empty results have a
+non-null page and SUCCESS outcome. QueryPage's diagnostics accessor,
+three-argument diagnostics constructor and withDiagnostics helper are removed.
+This is a source/binary breaking API/SPI change; pagination, token formats,
+item ownership, routing, errors and prefetch behavior are unchanged.
 Applications own Java object mapping; no SDK mapper interface or serializer
 module is introduced. Supported values, presence and synchronous ownership
 follow [the data model](data-model.md#document), with migration and native

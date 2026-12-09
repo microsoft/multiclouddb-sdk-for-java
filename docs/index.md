@@ -207,7 +207,7 @@ QueryRequest query = QueryRequest.builder()
     .parameters(Map.of("status", "active", "cat", "shopping"))
     .maxPageSize(25)
     .build();
-QueryPage page = client.query(todos, query);
+QueryPage page = client.query(todos, query).result();
 }
 ```
 

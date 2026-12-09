@@ -9,12 +9,71 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
 import java.util.Map;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class SpannerPointDiagnosticsTest {
+    @Test
+    void queryResponsesRetainPaginationAndLeaveNativeSuccessMetadataUnavailable() throws Exception {
+        var sdk = mock(Spanner.class);
+        var database = mock(DatabaseClient.class);
+        var context = mock(ReadContext.class);
+        var builder = mock(SpannerOptions.Builder.class, RETURNS_SELF);
+        var options = mock(SpannerOptions.class);
+        when(builder.build()).thenReturn(options);
+        when(options.getService()).thenReturn(sdk);
+        when(sdk.getDatabaseClient(any(DatabaseId.class))).thenReturn(database);
+        when(database.singleUse()).thenReturn(context);
+        var config = MulticloudDbClientConfig.builder().provider(ProviderId.SPANNER)
+                .connection(Map.of("projectId", "test", "instanceId", "instance", "databaseId", "db")).build();
+        var address = new ResourceAddress("db", "items");
+        var row = Struct.newBuilder().set("name").to("Ada").build();
+        var token = SpannerContinuationToken.encode(3);
+        try (MockedStatic<SpannerOptions> nativeOptions = mockStatic(SpannerOptions.class)) {
+            nativeOptions.when(SpannerOptions::newBuilder).thenReturn(builder);
+            try (var client = MulticloudDbClientFactory.create(config)) {
+                for (var query : List.of(
+                        QueryRequest.builder().maxPageSize(1).continuationToken(token).build(),
+                        QueryRequest.builder().nativeExpression("SELECT * FROM items")
+                                .maxPageSize(1).continuationToken(token).build(),
+                        QueryRequest.builder().expression("name = @name").parameter("name", "Ada")
+                                .maxPageSize(1).continuationToken(token).build())) {
+                    when(context.executeQuery(any(Statement.class)))
+                            .thenAnswer(call -> ResultSets.forRows(row.getType(), List.of(row, row)))
+                            .thenAnswer(call -> ResultSets.forRows(row.getType(), List.of()));
+                    var response = client.query(address, query);
+                    assertEquals(List.of(Map.of("name", "Ada")), response.result().items());
+                    assertTrue(response.result().hasMore());
+                    assertEquals(SpannerContinuationToken.encode(4), response.result().continuationToken());
+                    var empty = client.query(address, query);
+                    assertTrue(empty.result().items().isEmpty());
+                    assertFalse(empty.result().hasMore());
+                    for (var result : List.of(response, empty)) {
+                        var diagnostics = result.diagnostics();
+                        assertEquals(ProviderId.SPANNER, diagnostics.provider());
+                        assertEquals(OperationNames.QUERY, diagnostics.operation());
+                        assertEquals(OperationOutcome.SUCCESS, diagnostics.outcome());
+                        assertEquals(result.result().items().size(), diagnostics.itemCount());
+                        assertNotNull(diagnostics.duration());
+                        assertNull(diagnostics.statusCode());
+                        assertNull(diagnostics.statusCodeDomain());
+                        assertNull(diagnostics.requestId());
+                        assertNull(diagnostics.consumption());
+                    }
+                }
+                var statements = org.mockito.ArgumentCaptor.forClass(Statement.class);
+                verify(context, times(6)).executeQuery(statements.capture());
+                assertTrue(statements.getAllValues().stream()
+                        .allMatch(statement -> statement.getSql().endsWith(" LIMIT 2 OFFSET 3")));
+                verify(database, times(6)).singleUse();
+                verifyNoMoreInteractions(database, context);
+            }
+        }
+    }
+
     @Test
     void pointSummaryDoesNotRequireProfilingOrInventNativeSuccessMetadata() throws Exception {
         var sdk = mock(Spanner.class);

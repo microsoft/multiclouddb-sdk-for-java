@@ -403,12 +403,12 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
      * @param options operation options (currently unused by this provider)
-     * @return a page of results; {@link QueryPage#continuationToken()} is non-null when
+     * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any Cosmos query error
      */
     @Override
-    public QueryPage query(ResourceAddress address, QueryRequest query, OperationOptions options) {
+    public OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY);
         try {
             CosmosContainer container = getContainer(address);
@@ -462,14 +462,14 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 continuationToken = page.getContinuationToken();
                 OperationDiagnostics diag = buildFeedDiagnostics(OperationNames.QUERY, address, page,
                         items.size(), java.time.Duration.between(queryStart, java.time.Instant.now()));
-                return new QueryPage(items, continuationToken, diag);
+                return new OperationResponse<>(new QueryPage(items, continuationToken), diag);
             }
 
             OperationDiagnostics emptyDiag = OperationDiagnostics
                     .builder(ProviderId.COSMOS, OperationNames.QUERY,
                             java.time.Duration.between(queryStart, java.time.Instant.now()))
                     .itemCount(0).build();
-            return new QueryPage(items, continuationToken, emptyDiag);
+            return new OperationResponse<>(new QueryPage(items, continuationToken), emptyDiag);
         } catch (CosmosException e) {
             logExceptionDiagnostics(OperationNames.QUERY, address, e);
             throw CosmosErrorMapper.map(e, OperationNames.QUERY);
@@ -494,11 +494,11 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
      * @param options    operation options (currently unused by this provider)
-     * @return a page of results with an optional continuation token
+     * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any Cosmos query error
      */
     @Override
-    public QueryPage queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
+    public OperationResponse<QueryPage> queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
             QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY_WITH_TRANSLATION);
         try {
@@ -539,14 +539,14 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 continuationToken = page.getContinuationToken();
                 OperationDiagnostics diag = buildFeedDiagnostics(OperationNames.QUERY_WITH_TRANSLATION, address,
                         page, items.size(), java.time.Duration.between(queryStart, java.time.Instant.now()));
-                return new QueryPage(items, continuationToken, diag);
+                return new OperationResponse<>(new QueryPage(items, continuationToken), diag);
             }
 
             OperationDiagnostics emptyDiag = OperationDiagnostics
                     .builder(ProviderId.COSMOS, OperationNames.QUERY,
                             java.time.Duration.between(queryStart, java.time.Instant.now()))
                     .itemCount(0).build();
-            return new QueryPage(items, continuationToken, emptyDiag);
+            return new OperationResponse<>(new QueryPage(items, continuationToken), emptyDiag);
         } catch (CosmosException e) {
             logExceptionDiagnostics(OperationNames.QUERY_WITH_TRANSLATION, address, e);
             throw CosmosErrorMapper.map(e, OperationNames.QUERY);

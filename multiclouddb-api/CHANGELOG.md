@@ -21,6 +21,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Query API/SPI returns `OperationResponse<QueryPage>`; remove diagnostics from `QueryPage`.
+  ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed across built-in providers via capability gates; APIs remain available.
   ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
 - **Breaking:** `update()` requires `Capability.PARTIAL_UPDATE` and preserves omitted fields.

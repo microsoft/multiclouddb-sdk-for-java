@@ -29,7 +29,7 @@ import java.util.Map;
  * Write inputs follow {@link com.multiclouddb.api.MulticloudDbClient}'s neutral
  * value contract. Implementations must not mutate or retain caller input after
  * return, and must detach returned data from retained native response state.
- * Point methods must return a non-null {@link OperationResponse} with non-null
+ * Point and query methods must return a non-null {@link OperationResponse} with non-null
  * diagnostics, including on an ordinary read miss or idempotent delete.
  * Native metadata may be unavailable; the public wrapper finalizes timing and outcome.
  * Resources and their schemas must be provisioned outside the SDK before use.
@@ -77,8 +77,10 @@ public interface MulticloudDbProviderClient extends AutoCloseable {
 
     /**
      * Execute a query and return a single page of results.
+     * @return non-null response with a non-null page, including empty results,
+     *         and non-null diagnostics containing available provider metadata
      */
-    QueryPage query(ResourceAddress address, QueryRequest query, OperationOptions options);
+    OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options);
 
     /**
      * Execute a query using a pre-translated portable expression.
@@ -91,9 +93,10 @@ public interface MulticloudDbProviderClient extends AutoCloseable {
      * @param query      the original query request (for pageSize,
      *                   continuationToken)
      * @param options    operation options
-     * @return a page of results
+     * @return non-null response with a non-null page, including empty results,
+     *         and non-null diagnostics containing available provider metadata
      */
-    default QueryPage queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
+    default OperationResponse<QueryPage> queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
             QueryRequest query, OperationOptions options) {
         return query(address, query, options);
     }
