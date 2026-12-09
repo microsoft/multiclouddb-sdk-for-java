@@ -7,7 +7,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.azure.cosmos.CosmosClient;
+import com.azure.cosmos.CosmosAsyncClient;
 import com.azure.cosmos.CosmosClientBuilder;
 import com.azure.cosmos.GatewayConnectionConfig;
 import com.multiclouddb.api.MulticloudDbClientConfig;
@@ -73,7 +73,7 @@ class CosmosGatewayDefaultsTest {
         try (MockedConstruction<CosmosClientBuilder> ignored = mockBuilderConstruction(invocation -> {
                  assertTrue(transportLogs(appender).isEmpty(),
                          "Transport policy must not be logged before native construction succeeds");
-                 return mock(CosmosClient.class);
+                 return mock(CosmosAsyncClient.class);
              });
              CosmosProviderClient ignoredClient = new CosmosProviderClient(config(Map.of()))) {
             List<ILoggingEvent> events = transportLogs(appender);
@@ -186,12 +186,12 @@ class CosmosGatewayDefaultsTest {
     }
 
     private static MockedConstruction<CosmosClientBuilder> mockBuilderConstruction() {
-        CosmosClient client = mock(CosmosClient.class);
+        CosmosAsyncClient client = mock(CosmosAsyncClient.class);
         return mockBuilderConstruction(invocation -> client);
     }
 
     private static MockedConstruction<CosmosClientBuilder> mockBuilderConstruction(
-            Answer<CosmosClient> buildAnswer) {
+            Answer<CosmosAsyncClient> buildAnswer) {
         return mockConstruction(
                 CosmosClientBuilder.class,
                 withSettings().defaultAnswer(invocation -> {
@@ -201,6 +201,6 @@ class CosmosGatewayDefaultsTest {
                     }
                     return null;
                 }),
-                (builder, context) -> when(builder.buildClient()).thenAnswer(buildAnswer));
+                (builder, context) -> when(builder.buildAsyncClient()).thenAnswer(buildAnswer));
     }
 }

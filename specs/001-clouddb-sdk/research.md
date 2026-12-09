@@ -177,6 +177,78 @@ This appendix is **non-normative**. It records Java SDK behaviors that impact th
 
 **Normalization implication**: Cosmos can implement `Query.continuation_token` natively.
 
+##### Bounded Cosmos query-consumption experiment
+
+**Decision:** Keep the synchronous portable API, but own one `CosmosAsyncClient`
+and consume query responses with
+`byPage(token, size).take(1, true).blockFirst()` (using `byPage(size)` initially).
+Both native and translated query paths share this boundary. Point operations
+and provisioning block on the same client's native Monos; close still disposes
+one native client. Change-feed consumption retains the synchronous native bridge
+and its prefetch-page budget of one; this is not a feed redesign.
+
+The old `CosmosPagedIterable` path uses Reactor's `toIterable(1)`. Its
+`BlockingIterable.next()` requests the replacement page before returning the
+current one, and leaving a for-each loop does not cancel. `Mono.next()` alone
+would still request unbounded demand. The explicit `take(1, true)` bounds the
+immediate upstream page demand and cancels after delivery. Set native
+`maxBufferedItemCount` to one independently of the public page size: zero or a
+negative value selects a native default, not "off"; a positive budget still
+normalizes to a minimum native page prefetch of one.
+
+**Critical limitation: this does not meet a zero-unnecessary-request goal.**
+With the pinned `azure-cosmos` 4.82.0, a strict loopback HTTPS assertion of no
+subsequent document-query request failed after this implementation. The native
+pipeline still sent the continuation request for an unconsumed page. In a
+three-response fixture with an empty middle response, the first public query
+sent all three document queries while returning only the first public page;
+resuming then sent the latter two again. Both direct/native and translated
+paths reproduced this. Native empty-page processing combines the empty response
+and final nonempty response on resume, which is necessary work for that returned
+page, unlike fetching them speculatively during the first call.
+
+Native source facts from the published 4.82.0 sources:
+
+- `RxDocumentClientImpl.createQuery` uses an uncapped
+  `flatMap(result -> Mono.just(result))` around the diagnostics merge; the
+  execution-context merge and native paginator introduce further demand.
+- `Paginator.getPaginatedQueryResultAsObservable` uses
+  `flatMapSequential(..., 1, preFetchCount)`, with a minimum prefetch of one.
+- Parallel and ordered merge stages have separate buffering requirements.
+
+Therefore this is an adapter-boundary improvement and feasibility experiment,
+**not a completed wire-level prefetch fix**. No supported query option found in
+this pinned SDK enforces a zero-prefetch budget throughout that pipeline.
+Completing the goal requires a native SDK fix or supported per-query control,
+then rerunning the strict Gateway request-count assertion. Do not work around
+this with private-field reflection, a second query-only native client, SQL
+rewriting that changes pagination, or cross-partition disablement. No public
+configuration knob or dependency upgrade is introduced here.
+
+**Evidence:** `CosmosQueryDemandTest` verifies total immediate page demand of
+one, cancellation on synchronous and scheduled sources, continuation forwarding,
+emitted empty-page preservation, and reactive error mapping.
+`CosmosQueryGatewayTest` uses the real native SDK against an ephemeral
+loopback-only HTTPS server: it reproduces iterator read-ahead, explicitly
+characterizes the remaining native-prefetch limitation, and checks continuation
+resumption and native empty-page semantics. Query data sends are counted
+separately from account, container, partition-range, and query-plan requests.
+Its server uses HTTP/1.1 fallback with the client's existing HTTP/2-enabled
+Gateway configuration; HTTP/2 wire behavior and live service RU effects are
+unmeasured. The fixture generates a temporary test certificate using the JDK's
+`keytool`; emulator-certificate validation is disabled only for this isolated
+test's loopback clients and the system property is restored afterward.
+No live account, cloud request, provisioning, or billing experiment is involved.
+
+Reproduce with:
+
+```shell
+mvn -q -pl multiclouddb-provider-cosmos -am test -Dtest=CosmosQueryDemandTest,CosmosQueryGatewayTest -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+Passing this suite verifies the adapter boundary and documents the known native
+limitation; it must not be reported as proof of no unnecessary requests.
+
 #### AWS DynamoDB (AWS SDK for Java v2: `software.amazon.awssdk:dynamodb`)
 
 - Pagination is key-based:

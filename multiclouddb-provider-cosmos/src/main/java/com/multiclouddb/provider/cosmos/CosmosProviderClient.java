@@ -40,7 +40,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(CosmosProviderClient.class);
 
-    private final CosmosClient cosmosClient;
+    private final CosmosAsyncClient cosmosClient;
     private final MulticloudDbClientConfig config;
     private final CosmosChangeFeedReader changeFeedReader;
     /**
@@ -131,7 +131,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
 
         builder.userAgentSuffix(SdkUserAgent.userAgent(config));
 
-        this.cosmosClient = builder.buildClient();
+        this.cosmosClient = builder.buildAsyncClient();
         logTransportConfiguration();
         // Stamp the configured extendedRetention onto every minted cursor so a
         // persisted token can outlive the 24h portable baseline up to the
@@ -205,7 +205,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     public OperationResponse<Void> create(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
         checkOpen(OperationNames.CREATE);
         try {
-            CosmosContainer container = getContainer(address);
+            CosmosAsyncContainer container = getContainer(address);
             Map<String, Object> doc = ItemMapper.write(document);
             doc.put(CosmosConstants.FIELD_ID, key.sortKey() != null ? key.sortKey() : key.partitionKey());
             doc.put(CosmosConstants.FIELD_PARTITION_KEY, key.partitionKey());
@@ -213,7 +213,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 doc.put(CosmosConstants.FIELD_TTL, options.ttlSeconds());
             }
             PartitionKey pk = resolvePartitionKey(key);
-            CosmosItemResponse<Map<String, Object>> response = container.createItem(doc, pk, new CosmosItemRequestOptions());
+            CosmosItemResponse<Map<String, Object>> response = container.createItem(doc, pk, new CosmosItemRequestOptions()).block();
             logItemDiagnostics(OperationNames.CREATE, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.CREATE));
         } catch (CosmosException e) {
@@ -240,11 +240,11 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     public OperationResponse<DocumentResult> read(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         checkOpen(OperationNames.READ);
         try {
-            CosmosContainer container = getContainer(address);
+            CosmosAsyncContainer container = getContainer(address);
             PartitionKey pk = resolvePartitionKey(key);
             String cosmosId = key.sortKey() != null ? key.sortKey() : key.partitionKey();
             CosmosItemRequestOptions readOpts = new CosmosItemRequestOptions();
-            var response = container.readItem(cosmosId, pk, readOpts, Map.class);
+            var response = container.readItem(cosmosId, pk, readOpts, Map.class).block();
             logItemDiagnostics(OperationNames.READ, address, response);
             Map<?, ?> raw = response.getItem();
             if (raw == null) {
@@ -290,7 +290,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options) {
         checkOpen(OperationNames.UPDATE);
         try {
-            CosmosContainer container = getContainer(address);
+            CosmosAsyncContainer container = getContainer(address);
             String cosmosId = key.sortKey() != null ? key.sortKey() : key.partitionKey();
             CosmosPatchOperations patch = CosmosPatchOperations.create();
             for (var entry : new TreeMap<>(ItemMapper.write(fields)).entrySet()) {
@@ -301,7 +301,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             CosmosPatchItemRequestOptions patchOptions = new CosmosPatchItemRequestOptions();
             patchOptions.setContentResponseOnWriteEnabled(false);
             CosmosItemResponse<?> response = container.patchItem(
-                    cosmosId, pk, patch, patchOptions, Map.class);
+                    cosmosId, pk, patch, patchOptions, Map.class).block();
             logItemDiagnostics(OperationNames.UPDATE, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.UPDATE));
         } catch (CosmosException e) {
@@ -327,7 +327,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     public OperationResponse<Void> upsert(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
         checkOpen(OperationNames.UPSERT);
         try {
-            CosmosContainer container = getContainer(address);
+            CosmosAsyncContainer container = getContainer(address);
             Map<String, Object> doc = ItemMapper.write(document);
             doc.put(CosmosConstants.FIELD_ID, key.sortKey() != null ? key.sortKey() : key.partitionKey());
             doc.put(CosmosConstants.FIELD_PARTITION_KEY, key.partitionKey());
@@ -335,7 +335,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 doc.put(CosmosConstants.FIELD_TTL, options.ttlSeconds());
             }
             PartitionKey pk = resolvePartitionKey(key);
-            CosmosItemResponse<Map<String, Object>> response = container.upsertItem(doc, pk, new CosmosItemRequestOptions());
+            CosmosItemResponse<Map<String, Object>> response = container.upsertItem(doc, pk, new CosmosItemRequestOptions()).block();
             logItemDiagnostics(OperationNames.UPSERT, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.UPSERT));
         } catch (CosmosException e) {
@@ -362,10 +362,10 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     public OperationResponse<Void> delete(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         checkOpen(OperationNames.DELETE);
         try {
-            CosmosContainer container = getContainer(address);
+            CosmosAsyncContainer container = getContainer(address);
             PartitionKey pk = resolvePartitionKey(key);
             String cosmosId = key.sortKey() != null ? key.sortKey() : key.partitionKey();
-            CosmosItemResponse<Object> response = container.deleteItem(cosmosId, pk, new CosmosItemRequestOptions());
+            CosmosItemResponse<Object> response = container.deleteItem(cosmosId, pk, new CosmosItemRequestOptions()).block();
             logItemDiagnostics(OperationNames.DELETE, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.DELETE));
         } catch (CosmosException e) {
@@ -411,14 +411,12 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     public QueryPage query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY);
         try {
-            CosmosContainer container = getContainer(address);
+            CosmosAsyncContainer container = getContainer(address);
             CosmosQueryRequestOptions queryOptions = new CosmosQueryRequestOptions();
             if (query.partitionKey() != null) {
                 queryOptions.setPartitionKey(new PartitionKey(query.partitionKey()));
             }
-            if (query.maxPageSize() != null) {
-                queryOptions.setMaxBufferedItemCount(query.maxPageSize());
-            }
+            queryOptions.setMaxBufferedItemCount(1);
 
             String expression = query.nativeExpression() != null ? query.nativeExpression() : query.expression();
             if (expression == null || expression.isBlank()) {
@@ -446,16 +444,8 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             String continuationToken = null;
             java.time.Instant queryStart = java.time.Instant.now();
 
-            Iterable<FeedResponse<Object>> pages;
-            if (query.continuationToken() != null) {
-                pages = container.queryItems(sqlQuery, queryOptions, Object.class)
-                        .iterableByPage(query.continuationToken(), pageSize);
-            } else {
-                pages = container.queryItems(sqlQuery, queryOptions, Object.class)
-                        .iterableByPage(pageSize);
-            }
-
-            for (FeedResponse<Object> page : pages) {
+            FeedResponse<Object> page = querySinglePage(container, sqlQuery, queryOptions, query, pageSize);
+            if (page != null) {
                 for (Object item : page.getResults()) {
                     items.add(toMap(item));
                 }
@@ -502,14 +492,12 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY_WITH_TRANSLATION);
         try {
-            CosmosContainer container = getContainer(address);
+            CosmosAsyncContainer container = getContainer(address);
             CosmosQueryRequestOptions queryOptions = new CosmosQueryRequestOptions();
             if (query.partitionKey() != null) {
                 queryOptions.setPartitionKey(new PartitionKey(query.partitionKey()));
             }
-            if (query.maxPageSize() != null) {
-                queryOptions.setMaxBufferedItemCount(query.maxPageSize());
-            }
+            queryOptions.setMaxBufferedItemCount(1);
 
             List<SqlParameter> sqlParams = new ArrayList<>();
             for (Map.Entry<String, Object> entry : translated.namedParameters().entrySet()) {
@@ -523,16 +511,8 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             String continuationToken = null;
             java.time.Instant queryStart = java.time.Instant.now();
 
-            Iterable<FeedResponse<Object>> pages;
-            if (query.continuationToken() != null) {
-                pages = container.queryItems(sqlQuery, queryOptions, Object.class)
-                        .iterableByPage(query.continuationToken(), pageSize);
-            } else {
-                pages = container.queryItems(sqlQuery, queryOptions, Object.class)
-                        .iterableByPage(pageSize);
-            }
-
-            for (FeedResponse<Object> page : pages) {
+            FeedResponse<Object> page = querySinglePage(container, sqlQuery, queryOptions, query, pageSize);
+            if (page != null) {
                 for (Object item : page.getResults()) {
                     items.add(toMap(item));
                 }
@@ -551,6 +531,17 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             logExceptionDiagnostics(OperationNames.QUERY_WITH_TRANSLATION, address, e);
             throw CosmosErrorMapper.map(e, OperationNames.QUERY);
         }
+    }
+
+    private static FeedResponse<Object> querySinglePage(CosmosAsyncContainer container,
+            SqlQuerySpec sql, CosmosQueryRequestOptions options, QueryRequest query, int pageSize) {
+        var pages = container.queryItems(sql, options, Object.class);
+        var responses = query.continuationToken() == null
+                ? pages.byPage(pageSize)
+                : pages.byPage(query.continuationToken(), pageSize);
+        // The blocking iterator replenishes demand before returning a page. Cap
+        // demand here and cancel instead; native query stages can still buffer.
+        return responses.take(1, true).blockFirst();
     }
 
     @Override
@@ -602,7 +593,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         if (!capabilities().isSupported(Capability.CHANGE_FEED)) {
             return MulticloudDbProviderClient.super.listCursors(address);
         }
-        CosmosContainer container = getContainer(address);
+        CosmosAsyncContainer container = getContainer(address);
         return changeFeedReader.listCursors(container, address);
     }
 
@@ -615,7 +606,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         if (!capabilities().isSupported(Capability.CHANGE_FEED)) {
             return MulticloudDbProviderClient.super.readChanges(address, cursor, options);
         }
-        CosmosContainer container = getContainer(address);
+        CosmosAsyncContainer container = getContainer(address);
         return changeFeedReader.readChanges(container, address, cursor, options);
     }
 
@@ -644,7 +635,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     public void ensureDatabase(String database) {
         checkOpen(OperationNames.ENSURE_DATABASE);
         try {
-            cosmosClient.createDatabaseIfNotExists(database);
+            cosmosClient.createDatabaseIfNotExists(database).block();
             LOG.info("ensureDatabase: created or verified Cosmos database '{}'", database);
         } catch (CosmosException e) {
             throw CosmosErrorMapper.map(e, OperationNames.ENSURE_DATABASE);
@@ -665,7 +656,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     public void ensureContainer(ResourceAddress address) {
         checkOpen(OperationNames.ENSURE_CONTAINER);
         try {
-            CosmosDatabase db = cosmosClient.getDatabase(address.database());
+            CosmosAsyncDatabase db = cosmosClient.getDatabase(address.database());
             CosmosContainerProperties props = new CosmosContainerProperties(
                     address.collection(), CosmosConstants.PARTITION_KEY_PATH);
             // If the user opted in to extended change-feed retention via
@@ -687,7 +678,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                                 + "AVAD ChangeFeedPolicy retention={}",
                         address.database(), address.collection(), requestedRetention);
             }
-            db.createContainerIfNotExists(props);
+            db.createContainerIfNotExists(props).block();
             LOG.info("ensureContainer: created or verified Cosmos container '{}/{}'",
                     address.database(), address.collection());
 
@@ -702,8 +693,8 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             // with both requested and active retention values so the operator
             // can drop-and-recreate or roll back the opt-in.
             if (optIn) {
-                CosmosContainer existing = db.getContainer(address.collection());
-                CosmosContainerProperties active = existing.read().getProperties();
+                CosmosAsyncContainer existing = db.getContainer(address.collection());
+                CosmosContainerProperties active = existing.read().block().getProperties();
                 ChangeFeedPolicy activePolicy = active.getChangeFeedPolicy();
                 // Coalesce BOTH null axes:
                 //   (a) activePolicy == null  →  no ChangeFeedPolicy at all
@@ -807,14 +798,14 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     }
 
     /**
-     * Returns the {@link CosmosContainer} handle for the given resource address.
+     * Returns the {@link CosmosAsyncContainer} handle for the given resource address.
      * Does not make a network call — the Cosmos SDK resolves the container lazily.
      *
      * @param address the logical database + container
-     * @return a live {@link CosmosContainer} reference
+     * @return a live {@link CosmosAsyncContainer} reference
      */
-    private CosmosContainer getContainer(ResourceAddress address) {
-        CosmosDatabase database = cosmosClient.getDatabase(address.database());
+    private CosmosAsyncContainer getContainer(ResourceAddress address) {
+        CosmosAsyncDatabase database = cosmosClient.getDatabase(address.database());
         return database.getContainer(address.collection());
     }
 

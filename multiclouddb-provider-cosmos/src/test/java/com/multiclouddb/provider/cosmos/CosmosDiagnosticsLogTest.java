@@ -9,10 +9,10 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.azure.cosmos.CosmosDiagnostics;
 import com.azure.cosmos.CosmosException;
-import com.azure.cosmos.CosmosClient;
+import com.azure.cosmos.CosmosAsyncClient;
 import com.azure.cosmos.CosmosClientBuilder;
-import com.azure.cosmos.CosmosContainer;
-import com.azure.cosmos.CosmosDatabase;
+import com.azure.cosmos.CosmosAsyncContainer;
+import com.azure.cosmos.CosmosAsyncDatabase;
 import com.azure.cosmos.models.CosmosItemRequestOptions;
 import com.azure.cosmos.models.CosmosItemResponse;
 import com.azure.cosmos.models.CosmosPatchItemRequestOptions;
@@ -30,6 +30,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Mono;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedConstruction;
@@ -249,9 +250,9 @@ class CosmosDiagnosticsLogTest {
     @SuppressWarnings("rawtypes")
     void pointOperationsHonorNativeDiagnosticsFlag(boolean enabled, boolean available,
                                                    long latencyMs, double charge, String expectedLevel) throws Exception {
-        CosmosClient sdk = mock(CosmosClient.class);
-        CosmosDatabase database = mock(CosmosDatabase.class);
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncClient sdk = mock(CosmosAsyncClient.class);
+        CosmosAsyncDatabase database = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         CosmosItemResponse<Map> response = mockItemResponse(latencyMs, charge, "activity", 200);
         CosmosItemResponse<Object> deleteResponse = mockItemResponse(latencyMs, charge, "activity", 200);
         when(response.getItem()).thenReturn(Map.of("value", 1));
@@ -262,18 +263,18 @@ class CosmosDiagnosticsLogTest {
         when(sdk.getDatabase(ADDR.database())).thenReturn(database);
         when(database.getContainer(ADDR.collection())).thenReturn(container);
         when(container.createItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenReturn(response);
+                .thenReturn(Mono.just(response));
         when(container.readItem(anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class), eq(Map.class)))
-                .thenReturn(response);
+                .thenReturn(Mono.just(response));
         when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
-                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(response);
+                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(Mono.just(response));
         when(container.upsertItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenReturn(response);
+                .thenReturn(Mono.just(response));
         when(container.deleteItem(anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenReturn(deleteResponse);
+                .thenReturn(Mono.just(deleteResponse));
         try (MockedConstruction<CosmosClientBuilder> ignored = mockConstruction(CosmosClientBuilder.class,
                 withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+                (builder, context) -> when(builder.buildAsyncClient()).thenReturn(sdk));
              MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
                      .provider(ProviderId.COSMOS)
                      .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))

@@ -17,7 +17,7 @@ import com.azure.cosmos.models.CosmosContainerProperties;
 import com.azure.cosmos.models.FeedResponse;
 import com.azure.cosmos.models.PartitionKey;
 import com.azure.cosmos.models.SqlQuerySpec;
-import com.azure.cosmos.util.CosmosPagedIterable;
+import com.azure.cosmos.util.CosmosPagedFlux;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
@@ -29,6 +29,8 @@ import com.multiclouddb.api.*;
 import com.multiclouddb.api.changefeed.ChangeFeedConfig;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Mono;
+import reactor.core.publisher.Flux;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedConstruction;
@@ -71,8 +73,8 @@ class CosmosMapContractTest {
     void managementCapabilityFailureRetainsNativeDiagnostics() throws Exception {
         Assumptions.assumeTrue(CosmosCapabilities.CAPABILITIES.isSupported(
                 Capability.EXTENDED_CHANGE_FEED_HISTORY), "Change Feed is temporarily disabled");
-        CosmosClient sdk = mock(CosmosClient.class);
-        CosmosDatabase database = mock(CosmosDatabase.class);
+        CosmosAsyncClient sdk = mock(CosmosAsyncClient.class);
+        CosmosAsyncDatabase database = mock(CosmosAsyncDatabase.class);
         when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
         CosmosException nativeError = mock(CosmosException.class);
         when(nativeError.getStatusCode()).thenReturn(400);
@@ -80,10 +82,10 @@ class CosmosMapContractTest {
         when(nativeError.getActivityId()).thenReturn("management-id");
         when(nativeError.getRequestCharge()).thenReturn(1d);
         when(nativeError.getResponseHeaders()).thenReturn(Map.of("x-ms-request-charge", "1"));
-        when(database.createContainerIfNotExists(any(CosmosContainerProperties.class))).thenThrow(nativeError);
+        when(database.createContainerIfNotExists(any(CosmosContainerProperties.class))).thenReturn(Mono.error(nativeError));
         try (MockedConstruction<CosmosClientBuilder> ignored = mockConstruction(CosmosClientBuilder.class,
                 withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+                (builder, context) -> when(builder.buildAsyncClient()).thenReturn(sdk));
              MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
                      .provider(ProviderId.COSMOS)
                      .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
@@ -104,16 +106,16 @@ class CosmosMapContractTest {
     @Test
     @SuppressWarnings("unchecked")
     void queryResponsesRetainPageMetadataWithoutInventingStatusOrConsumption() throws Exception {
-        CosmosClient sdk = mock(CosmosClient.class);
-        CosmosDatabase database = mock(CosmosDatabase.class);
-        CosmosContainer container = mock(CosmosContainer.class);
-        CosmosPagedIterable<Object> pages = mock(CosmosPagedIterable.class);
+        CosmosAsyncClient sdk = mock(CosmosAsyncClient.class);
+        CosmosAsyncDatabase database = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
+        CosmosPagedFlux<Object> pages = mock(CosmosPagedFlux.class);
         FeedResponse<Object> page = mock(FeedResponse.class);
         when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
         when(database.getContainer(ADDRESS.collection())).thenReturn(container);
         when(container.queryItems(any(SqlQuerySpec.class), any(CosmosQueryRequestOptions.class), eq(Object.class)))
                 .thenReturn(pages);
-        when(pages.iterableByPage(anyInt())).thenReturn(List.of(page));
+        when(pages.byPage(anyInt())).thenReturn(Flux.just(page));
         when(page.getResults()).thenReturn(List.of(Map.of("name", "Ada")));
         when(page.getContinuationToken()).thenReturn("next-page");
         when(page.getActivityId()).thenReturn("query-activity");
@@ -123,7 +125,7 @@ class CosmosMapContractTest {
 
         try (MockedConstruction<CosmosClientBuilder> ignored = mockConstruction(CosmosClientBuilder.class,
                 withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+                (builder, context) -> when(builder.buildAsyncClient()).thenReturn(sdk));
              MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
                      .provider(ProviderId.COSMOS)
                      .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
@@ -198,18 +200,18 @@ class CosmosMapContractTest {
     @CsvSource({"0, true", "2.5, true", "-1, false", "NaN, false", "Infinity, false", "-Infinity, false"})
     @SuppressWarnings({"unchecked", "rawtypes"})
     void pointResponsesRetainConsumptionAndAbsorbed404Diagnostics(double charge, boolean validCharge) throws Exception {
-        CosmosClient sdk = mock(CosmosClient.class);
-        CosmosDatabase database = mock(CosmosDatabase.class);
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncClient sdk = mock(CosmosAsyncClient.class);
+        CosmosAsyncDatabase database = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         CosmosItemResponse<Map> response = mock(CosmosItemResponse.class);
         when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
         when(database.getContainer(ADDRESS.collection())).thenReturn(container);
         when(container.createItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenReturn(response);
+                .thenReturn(Mono.just(response));
         when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
-                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(response);
+                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(Mono.just(response));
         when(container.upsertItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenReturn(response);
+                .thenReturn(Mono.just(response));
         when(response.getStatusCode()).thenReturn(201);
         when(response.getActivityId()).thenReturn("activity");
         when(response.getRequestCharge()).thenReturn(charge);
@@ -225,12 +227,12 @@ class CosmosMapContractTest {
                 "X-Ms-Request-Charge", Double.toString(charge),
                 "ETag", "\"error-etag\"", "X-Ms-Session-Token", "0:-1#456"));
         when(container.readItem(anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class), eq(Map.class)))
-                .thenReturn(response).thenThrow(notFound);
+                .thenReturn(Mono.just(response), Mono.error(notFound));
         when(container.deleteItem(anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenThrow(notFound);
+                .thenReturn(Mono.error(notFound));
         try (MockedConstruction<CosmosClientBuilder> ignored = mockConstruction(CosmosClientBuilder.class,
                 withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+                (builder, context) -> when(builder.buildAsyncClient()).thenReturn(sdk));
              MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
                      .provider(ProviderId.COSMOS)
                      .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
@@ -320,9 +322,9 @@ class CosmosMapContractTest {
 
     @Test
     void cosmosCustomerMappingThroughActualClientAndProvider() throws Exception {
-        CosmosClient nativeClient = mock(CosmosClient.class);
-        CosmosDatabase database = mock(CosmosDatabase.class);
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncClient nativeClient = mock(CosmosAsyncClient.class);
+        CosmosAsyncDatabase database = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         @SuppressWarnings("unchecked")
         CosmosItemResponse<Map> response = mock(CosmosItemResponse.class);
         AtomicReference<Map<String, Object>> written = new AtomicReference<>();
@@ -333,17 +335,17 @@ class CosmosMapContractTest {
                 .thenAnswer(call -> {
                     written.set(new LinkedHashMap<>(call.<Map<String, Object>>getArgument(0)));
                     assertEquals(new PartitionKey(KEY.partitionKey()), call.getArgument(1));
-                    return response;
+                    return Mono.just(response);
                 });
         when(container.upsertItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenAnswer(call -> { written.set(new LinkedHashMap<>(call.<Map<String, Object>>getArgument(0))); return response; });
+                .thenAnswer(call -> { written.set(new LinkedHashMap<>(call.<Map<String, Object>>getArgument(0))); return Mono.just(response); });
         when(container.readItem(eq(KEY.sortKey()), any(PartitionKey.class),
-                any(CosmosItemRequestOptions.class), eq(Map.class))).thenReturn(response);
+                any(CosmosItemRequestOptions.class), eq(Map.class))).thenReturn(Mono.just(response));
         when(response.getItem()).thenAnswer(call -> readFixture.get());
 
         try (MockedConstruction<CosmosClientBuilder> ignored = mockConstruction(CosmosClientBuilder.class,
                 withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(nativeClient));
+                (builder, context) -> when(builder.buildAsyncClient()).thenReturn(nativeClient));
              MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
                      .provider(ProviderId.COSMOS)
                      .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
@@ -595,20 +597,20 @@ class CosmosMapContractTest {
 
     @Test
     void updateUsesOnePatchWithLiteralPathsAndNormalizesNativeFailures() throws Exception {
-        CosmosClient sdk = mock(CosmosClient.class);
-        CosmosDatabase database = mock(CosmosDatabase.class);
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncClient sdk = mock(CosmosAsyncClient.class);
+        CosmosAsyncDatabase database = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
         when(database.getContainer(ADDRESS.collection())).thenReturn(container);
         @SuppressWarnings("unchecked")
         CosmosItemResponse<Map> response = mock(CosmosItemResponse.class);
         when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
-                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(response);
+                any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(Mono.just(response));
         CosmosPatchOperations patch = mock(CosmosPatchOperations.class, RETURNS_SELF);
         try (var patches = mockStatic(CosmosPatchOperations.class);
              var builders = mockConstruction(CosmosClientBuilder.class,
                      withSettings().defaultAnswer(RETURNS_SELF),
-                     (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+                     (builder, context) -> when(builder.buildAsyncClient()).thenReturn(sdk));
              MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
                      .provider(ProviderId.COSMOS)
                      .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
@@ -648,7 +650,7 @@ class CosmosMapContractTest {
                 when(nativeError.getStatusCode()).thenReturn(status);
                 when(nativeError.getMessage()).thenReturn("native failure");
                 when(container.patchItem(anyString(), any(PartitionKey.class), any(CosmosPatchOperations.class),
-                        any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenThrow(nativeError);
+                        any(CosmosPatchItemRequestOptions.class), eq(Map.class))).thenReturn(Mono.error(nativeError));
                 clearInvocations(container);
                 var failure = assertThrows(MulticloudDbException.class,
                         () -> client.update(ADDRESS, KEY, fields));
@@ -670,9 +672,9 @@ class CosmosMapContractTest {
 
     @Test
     void updatePreservesAnnotatedMapEntriesInNativeSerializedBody() throws Exception {
-        CosmosClient sdk = mock(CosmosClient.class);
-        CosmosDatabase database = mock(CosmosDatabase.class);
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncClient sdk = mock(CosmosAsyncClient.class);
+        CosmosAsyncDatabase database = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
         when(database.getContainer(ADDRESS.collection())).thenReturn(container);
         @SuppressWarnings("unchecked")
@@ -688,11 +690,11 @@ class CosmosMapContractTest {
                     assertEquals(7, value.path("keep").intValue());
                     assertEquals("ok", value.path("other").textValue());
                     assertEquals(2, value.size());
-                    return response;
+                    return Mono.just(response);
                 });
         try (var builders = mockConstruction(CosmosClientBuilder.class,
                 withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+                (builder, context) -> when(builder.buildAsyncClient()).thenReturn(sdk));
              MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
                      .provider(ProviderId.COSMOS)
                      .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
@@ -710,21 +712,21 @@ class CosmosMapContractTest {
 
     @Test
     void cosmosFullWriteOperationsMatchLegacyNativeTreesAndReadFiltersBeforeValidation() throws Exception {
-        CosmosClient sdk = mock(CosmosClient.class);
-        CosmosDatabase database = mock(CosmosDatabase.class);
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncClient sdk = mock(CosmosAsyncClient.class);
+        CosmosAsyncDatabase database = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         @SuppressWarnings("unchecked")
         CosmosItemResponse<Map> response = mock(CosmosItemResponse.class);
         var captured = new AtomicReference<Map<String, Object>>();
         when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
         when(database.getContainer(ADDRESS.collection())).thenReturn(container);
         when(container.createItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenAnswer(call -> { captured.set(call.getArgument(0)); return response; });
+                .thenAnswer(call -> { captured.set(call.getArgument(0)); return Mono.just(response); });
         when(container.upsertItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                .thenAnswer(call -> { captured.set(call.getArgument(0)); return response; });
+                .thenAnswer(call -> { captured.set(call.getArgument(0)); return Mono.just(response); });
         try (MockedConstruction<CosmosClientBuilder> ignored = mockConstruction(CosmosClientBuilder.class,
                 withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+                (builder, context) -> when(builder.buildAsyncClient()).thenReturn(sdk));
              MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
                      .provider(ProviderId.COSMOS)
                      .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
@@ -764,7 +766,7 @@ class CosmosMapContractTest {
             when(nativeSizeFailure.getSubStatusCode()).thenReturn(0);
             when(nativeSizeFailure.getRequestCharge()).thenReturn(2.5);
             when(container.upsertItem(any(Map.class), any(PartitionKey.class), any(CosmosItemRequestOptions.class)))
-                    .thenThrow(nativeSizeFailure);
+                    .thenReturn(Mono.error(nativeSizeFailure));
             clearInvocations(container);
             var failure = assertThrows(MulticloudDbException.class,
                     () -> client.upsert(ADDRESS, KEY, Map.of("body", "x".repeat(409600))));
@@ -789,7 +791,7 @@ class CosmosMapContractTest {
             raw.put("_ts", 123L);
             raw.put("nested", Map.of("_etag", "user-field"));
             when(container.readItem(anyString(), any(PartitionKey.class),
-                    any(CosmosItemRequestOptions.class), eq(Map.class))).thenReturn(response);
+                    any(CosmosItemRequestOptions.class), eq(Map.class))).thenReturn(Mono.just(response));
             when(response.getItem()).thenReturn(raw);
             when(response.getETag()).thenReturn("version");
             ObjectNode before = MAPPER.valueToTree(raw);
@@ -819,7 +821,7 @@ class CosmosMapContractTest {
             CosmosException nativeReadFailure = mock(CosmosException.class);
             when(nativeReadFailure.getStatusCode()).thenReturn(404);
             when(container.readItem(anyString(), any(PartitionKey.class),
-                    any(CosmosItemRequestOptions.class), eq(Map.class))).thenThrow(nativeReadFailure);
+                    any(CosmosItemRequestOptions.class), eq(Map.class))).thenReturn(Mono.error(nativeReadFailure));
             assertNull(client.read(ADDRESS, KEY).result());
             when(nativeReadFailure.getStatusCode()).thenReturn(503);
             when(nativeReadFailure.getMessage()).thenReturn("Service unavailable");

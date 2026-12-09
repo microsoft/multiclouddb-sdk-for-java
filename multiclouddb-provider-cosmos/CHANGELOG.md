@@ -14,6 +14,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- Bound Cosmos query consumption to one native response page and cancel the
+  subscription, using one provider-owned async native client behind the existing
+  synchronous API. This removes the blocking iterator's demand replenishment;
+  it does **not** disable native SDK prefetch or guarantee fewer HTTP requests.
+  Loopback Gateway tests demonstrate remaining speculative requests in
+  `azure-cosmos` 4.82.0. See [pagination](../docs/guide.md#pagination-continuation-tokens).
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
   ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
 - **Breaking:** `update()` now patches an existing document instead of replacing it.

@@ -3,7 +3,7 @@
 
 package com.multiclouddb.provider.cosmos;
 
-import com.azure.cosmos.CosmosContainer;
+import com.azure.cosmos.CosmosAsyncContainer;
 import com.azure.cosmos.CosmosException;
 import com.azure.cosmos.models.CosmosChangeFeedRequestOptions;
 import com.azure.cosmos.models.FeedRange;
@@ -13,6 +13,7 @@ import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceAddress;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Mono;
 
 import java.lang.reflect.Method;
 import java.util.List;
@@ -160,7 +161,7 @@ class CosmosAvadNotEnabledTest {
     @Test
     @DisplayName("listCursors: CosmosException(400, AVAD msg) → MulticloudDbException(UNSUPPORTED_CAPABILITY)")
     void listCursors_integration_avadNotEnabledPropagates() {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         // The reader calls container.getFeedRanges() first inside its try{};
         // throw the AVAD 400 from that call so the catch block reaches
         // maybeAvadNotEnabled before the generic mapper.
@@ -189,11 +190,11 @@ class CosmosAvadNotEnabledTest {
     @DisplayName("listCursors: CosmosException(400, unrelated msg) → falls through to generic mapper")
     @SuppressWarnings("unchecked")
     void listCursors_integration_unrelated400FallsThrough() {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         // Use a real FeedRange so warmupContinuation reaches the queryChangeFeed
         // call (which we'll make throw the unrelated 400).
         FeedRange range = FeedRange.forFullRange();
-        when(container.getFeedRanges()).thenReturn(List.of(range));
+        when(container.getFeedRanges()).thenReturn(Mono.just(List.of(range)));
 
         CosmosException badRequest = mock(CosmosException.class);
         when(badRequest.getStatusCode()).thenReturn(400);

@@ -1344,6 +1344,19 @@ Continuation tokens are **opaque strings** - their format differs by provider
 (Cosmos uses its own JSON token, DynamoDB uses an encoded last-evaluated-key,
 Spanner uses a numeric offset). Never parse or construct them manually.
 
+**Cosmos query buffering:** The adapter requests one native response page and
+cancels its subscription after receiving it, rather than consuming through the
+native blocking iterator. It uses the smallest positive native buffering setting
+independently of `maxPageSize`. The public API remains synchronous.
+
+This is **not a no-prefetch guarantee**: `azure-cosmos` 4.82.0 can issue subsequent
+document-query requests before cancellation reaches its internal pipeline, even
+for a single logical partition. Loopback HTTPS tests reproduce this; no HTTP
+request or RU reduction is established by the adapter change. Metadata, query
+plans, retries, empty native pages, and partition merging can also require
+multiple requests to produce one returned page. Cancellation cannot undo
+already-started work. `maxPageSize` is not a request-count or prefetch budget.
+
 ### Full Scan (No Filter)
 
 To retrieve all documents in a collection (a full scan), omit the expression:
