@@ -156,14 +156,16 @@ When `multiclouddb.connection.consistencyLevel` is **not** set, read requests in
 configured default consistency level (set in the Azure portal or ARM template).
 
 When the property **is** set, the level is configured once on the underlying `CosmosClientBuilder`
-and the Cosmos DB SDK applies it to every read (point-reads and queries) issued from that client
-instance. Writes are unaffected — Cosmos DB write durability is independent of the consistency setting.
+as the requested read consistency for that client. The account configuration and
+Azure SDK determine the effective consistency; setting `STRONG` alone does not
+establish a strong guarantee on a non-Strong account. Writes are unaffected —
+Cosmos DB write durability is independent of the client read consistency setting.
 
 **Supported explicit values** (case-insensitive; surrounding whitespace is ignored):
 
 | Value | Description |
 |-------|-------------|
-| `STRONG` | Linearizability — reads guaranteed to see the latest committed write |
+| `STRONG` | Requests linearizable reads of the latest committed item; requires a Strong account for that guarantee |
 | `EVENTUAL` | Lowest latency; reads may return stale data |
 
 **Migration:** Explicit `SESSION`, `BOUNDED_STALENESS`, and `CONSISTENT_PREFIX`
@@ -187,11 +189,21 @@ SDK defaults are unchanged.
 > Selecting EVENTUAL consistency reduces per-item read cost but does not eliminate
 > the sort-merge RU overhead introduced by this default ordering.
 
-!!! warning "Override must be ≤ account default"
-    The client-level override must be **equal to or weaker** than the account's default consistency level.
-    For example, if the account is configured for `SESSION`, the supported explicit override is
-    `EVENTUAL`, **not** `STRONG`. Specifying a stronger level than the
-    account default causes a runtime error from the Cosmos DB service.
+!!! warning "STRONG requires a Strong account; an error is not guaranteed"
+    Traditional consistency overrides cannot strengthen the account's default
+    consistency. For example, `STRONG` does not provide strong consistency on a
+    `SESSION` account. Do not rely on a runtime error to detect this mismatch:
+    the Azure Cosmos DB SDK can omit the override and let the read succeed
+    without strong consistency. The wrapper does not validate the account's
+    consistency setting at construction, and a successful read does not prove
+    that Strong was used.
+
+    **Migration:** If strong consistency is required, use a Strong-configured
+    account with a supported topology; multiple write regions do not support
+    Strong. If the account's existing guarantee is acceptable, remove
+    `multiclouddb.connection.consistencyLevel` to inherit that default instead.
+    For example, omitting the property on a `SESSION` account retains Session,
+    not Strong. Select `EVENTUAL` explicitly only when stale reads are acceptable.
 
 !!! warning "SESSION default and read-your-own-writes (RYOW) guarantees"
     Cosmos DB uses session tokens to guarantee read-your-own-writes (RYOW) when the
@@ -204,8 +216,9 @@ SDK defaults are unchanged.
     lacks that guarantee.
 
 !!! note "Client-level setting"
-    `consistencyLevel` is configured once at client construction and applies uniformly to
-    all read operations from that client instance. Writes are not affected — Cosmos DB
+    `consistencyLevel` is configured once at client construction as the requested
+    policy for reads from that client; the account restrictions above still apply.
+    Writes are not affected — Cosmos DB
     ignores consistency overrides on write operations at the service level. To use different
     consistency levels for different reads, create separate `MulticloudDbClient` instances
     with the desired override.
@@ -226,14 +239,15 @@ support, not the consistency used by the current request.
 
 | Provider | Current SDK read default | Guarantee and operation/region limits |
 |----------|--------------------------|--------------------------------------|
-| Cosmos DB | Account default unless overridden | Traditional `STRONG` is linearizable for an item and requires a compatible account default. The service scopes read consistency to one read operation within a logical partition; do not infer a cross-partition or cross-page snapshot. |
+| Cosmos DB | Account default unless an override is applied | Strong item reads require a Strong account. On a non-Strong account, the Azure SDK can omit a requested `STRONG` override and the read can succeed without strong consistency; success is not validation of the guarantee. The service scopes read consistency to one read operation within a logical partition; do not infer a cross-partition or cross-page snapshot. |
 | DynamoDB | Eventual on GetItem, Query, Scan, and PartiQL; no `ConsistentRead=true` requested | Native strong reads require explicit selection and are supported on tables and LSIs where available, not GSIs. MREC strong reads can miss writes acknowledged in another region; MRSC strong reads return the latest item across replicas. MRSC has no LSIs and its GSIs remain eventual. Even a strong Scan is not a table snapshot. |
 | Spanner | Strong via `singleUse()` | Observes transactions committed before the read starts regardless of serving replica/region. Separate calls/pages do not share a snapshot; that requires a shared read-only transaction. No stale-read option is exposed here. |
 
 Cosmos Session depends on session tokens and does not guarantee visibility of
 every other client's latest write. Bounded Staleness and Consistent Prefix are
-not global-strong synonyms. No new local/global tier or automatic consistency
-downgrade is introduced. Cosmos's newer `ReadConsistencyStrategy` is Direct-only
+not global-strong synonyms. The wrapper adds no new local/global tier or
+automatic consistency-downgrade logic; Azure SDK handling of an inapplicable
+override is described above. Cosmos's newer `ReadConsistencyStrategy` is Direct-only
 preview and is unavailable under this SDK's fixed Gateway transport.
 
 Stronger reads also have cost/latency implications: Cosmos Strong reads consume
