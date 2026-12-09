@@ -9,9 +9,7 @@ The SDK does not normalize every native payload shape or numeric representation;
 [Payload and numeric limitations](#payload-and-numeric-limitations).
 Some providers offer additional
 capabilities (e.g., `CROSS_PARTITION_QUERY`, `ORDER_BY`, `LIKE`); use
-`client.capabilities()` to discover what the current provider supports through
-this SDK. `MulticloudDbClient` has no multi-document transaction or batch
-read/write API, so the built-in providers do not declare those capabilities.
+`client.capabilities()` to discover what the current provider supports.
 
 ---
 
