@@ -1133,8 +1133,9 @@ Field names like `a.b`, `a/b`, and `a~b` are literal top-level keys. A Map or Li
 replaces the whole field; `null` stores a null rather than deleting the field.
 Names are not trimmed and must be non-blank and at most 50,000 UTF-8 bytes.
 Names starting with `_` are reserved, as are `id`, `partitionKey`, `sortKey`,
-`ttl`, `ttlExpiry`, and `data` (case-insensitive). Invalid fields or a `ttlSeconds`
-option fail with `INVALID_REQUEST` before the capability check.
+`ttl`, `ttlExpiry`, and `data` (case-insensitive). Invalid fields or an explicitly
+supplied `ttlSeconds` option fail with `INVALID_REQUEST` before the capability
+check. A client-default TTL is not applied to `update()`.
 
 [Native size limits](#document-size-enforcement) apply to the resulting item.
 If a read returns stale data or no document after a successful update, retry only
@@ -1144,7 +1145,7 @@ the write.
 #### Update migration
 
 - For full replacement, use `upsert()` only if creating a missing item is acceptable. There is no [replace-if-present API](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115) yet.
-- Do not update a [TTL-bearing item](#document-ttl-time-to-live) if its expiry must stay fixed.
+- Do not rely on partial `update()` to preserve a [fixed expiry across providers](#ttl-on-partial-updates).
 - On Spanner, valid `update()` calls now fail with `UNSUPPORTED_CAPABILITY`. [Spanner support is tracked separately](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/139).
 
 ### upsert - Create or Replace
@@ -2168,17 +2169,22 @@ The portable 24-hour baseline incurs no extra cost on any provider.
 ---
 ## Document TTL (Time-to-Live)
 
-Set `OperationOptions.ttlSeconds()` on `create()` or `upsert()`, not on `update()`.
+On `create()` and `upsert()`, the SDK uses the request's positive `ttlSeconds`
+or, if omitted, the [client's default TTL](configuration.md#operation-defaults-and-request-overrides).
+An `upsert()` replaces the whole item; it is not a TTL-only edit. If neither
+the request nor the client specifies a TTL, the SDK does not add one. The
+store's own expiry policy still applies.
 
 ### Prerequisite: Enable Container-Level TTL
 
-TTL is enforced at the provider level and requires the collection to be configured with TTL support before writing TTL-bearing documents.
+The SDK can set an item TTL on a write but does not enable expiry on the store.
+Configure it separately so the provider will enforce the TTL.
 
 | Provider | Required Setup |
 |----------|----------------|
 | Cosmos DB | Enable "Default Time to Live" on the container (set to `-1` for item-level control) |
 | DynamoDB | Enable TTL on the table specifying `ttlExpiry` as the TTL attribute |
-| Spanner | No native row-level TTL - `ROW_LEVEL_TTL=false`; `ttlSeconds` is silently ignored |
+| Spanner | The adapter does not set a per-item TTL (`ROW_LEVEL_TTL=false`); a table's row deletion policy is separate |
 
 ### Writing with TTL
 
@@ -2207,11 +2213,19 @@ if (client.capabilities().isSupported(Capability.ROW_LEVEL_TTL)) {
 }
 ```
 
-Cosmos DB can restart an existing TTL on update; DynamoDB keeps the original
-expiry ([issue #113](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113)).
-An `upsert()` uses the [configured default TTL](configuration.md#operation-defaults-and-request-overrides)
-unless the request supplies a different positive value. If there is no client
-TTL, pass `ttlSeconds` again if the replacement needs one.
+### TTL on partial updates
+
+The portable `update()` contract is unchanged: it does not inherit the client
+TTL or let you set a new one. Passing `ttlSeconds` explicitly or including
+`ttl` or `ttlExpiry` among the updated fields fails with `INVALID_REQUEST`
+before the provider is called. [Native Cosmos DB Patch](https://learn.microsoft.com/en-us/azure/cosmos-db/partial-document-update-faq)
+can change `/ttl`; that operation is not exposed by the portable API.
+
+Updating an unrelated field can still affect **when** an item expires. Cosmos
+DB measures TTL from the item's last modification (`_ts`): if an item has a
+60-second TTL, changing its `status` restarts the 60-second countdown.
+DynamoDB stores an absolute `ttlExpiry` timestamp, so changing `status` leaves
+its expiry unchanged. See [the provider comparison](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113).
 
 ---
 

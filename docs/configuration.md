@@ -41,13 +41,16 @@ Timeouts are hints, not portable deadlines. A `null` options **argument** is
 not the same as omitting it: CRUD and query pass it through unchanged, while
 `readChanges` rejects it.
 
-**Upgrade note:** previously configured defaults were ignored. A configured
-`ttlSeconds` now applies to every `create` and `upsert`, even when the request
-only overrides its timeout. Replacing an existing item can therefore make it
-expire on a [TTL-enabled store](guide.md#document-ttl-time-to-live). If only
-some items should receive an SDK TTL, leave the client TTL unset and specify
-a positive TTL on those writes. A partial `update` never inherits the TTL and
-still rejects an explicitly supplied TTL.
+**Upgrade note:** Previously, the SDK ignored `ttlSeconds` in the client defaults.
+After upgrading, `create()` and `upsert()` inherit that TTL even if the request
+passes `OperationOptions.defaults()` or overrides only its timeout. On a
+TTL-enabled Cosmos DB container or DynamoDB table, replacing a previously
+non-expiring item with `upsert()` can give it an expiry. Upgrading alone does
+not change stored items or enable TTL on the server.
+
+If only some items should receive an SDK TTL, leave the client TTL unset and
+supply a positive `ttlSeconds` on those writes. The
+[TTL rules for partial updates](guide.md#ttl-on-partial-updates) are unchanged.
 
 ### Native diagnostics logging
 

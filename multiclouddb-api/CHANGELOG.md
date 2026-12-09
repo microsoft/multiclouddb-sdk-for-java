@@ -21,7 +21,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- Requests now inherit client operation defaults field by field, including item TTL on create/upsert.
+- Requests now inherit client defaults field by field: a configured TTL can expire new or replaced items on `create()`/`upsert()`,
+  while [partial `update()` still rejects explicit TTL](../docs/guide.md#ttl-on-partial-updates).
   ([PR #168](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/168))
 - **Breaking:** Query API/SPI returns `OperationResponse<QueryPage>`; remove diagnostics from `QueryPage`.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
