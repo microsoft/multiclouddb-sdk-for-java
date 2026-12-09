@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -72,6 +74,51 @@ class CosmosQueryGatewayTest {
         managers.init(keys, "local-test".toCharArray());
         tls = SSLContext.getInstance("TLS");
         tls.init(managers.getKeyManagers(), null, null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 7})
+    void boundedConsumptionReducesReadAheadForLongResults(int configuredPageSize) throws Exception {
+        withLoopbackTrust(() -> {
+            int original;
+            try (Gateway gateway = new Gateway(false, 128);
+                 var nativeClient = new CosmosClientBuilder().endpoint(gateway.endpoint()).key(KEY)
+                         .gatewayMode(new GatewayConnectionConfig()
+                                 .setHttp2ConnectionConfig(new Http2ConnectionConfig().setEnabled(true)))
+                         .endpointDiscoveryEnabled(false).buildClient()) {
+                var options = new CosmosQueryRequestOptions().setPartitionKey(new PartitionKey("tenant"));
+                if (configuredPageSize != 0) options.setMaxBufferedItemCount(configuredPageSize);
+                var iterator = nativeClient.getDatabase("db").getContainer("items")
+                        .queryItems("SELECT * FROM c", options, Map.class)
+                        .iterableByPage(configuredPageSize == 0 ? 100 : configuredPageSize).iterator();
+                assertEquals("item-1", iterator.next().getResults().get(0).get("id"));
+                original = gateway.drainQueries();
+                gateway.assertHealthy();
+            }
+            for (boolean translated : List.of(false, true)) {
+                try (Gateway gateway = new Gateway(false, 128);
+                     var client = new CosmosProviderClient(MulticloudDbClientConfig.builder()
+                             .provider(ProviderId.COSMOS)
+                             .connection(Map.of("endpoint", gateway.endpoint(), "key", KEY)).build())) {
+                    var builder = QueryRequest.builder().partitionKey("tenant")
+                            .nativeExpression(translated ? null : "SELECT * FROM c");
+                    if (configuredPageSize != 0) builder.maxPageSize(configuredPageSize);
+                    var request = builder.build();
+                    QueryPage page = translated
+                            ? client.queryWithTranslation(ADDRESS, TranslatedQuery.withNamedParameters(
+                                    "SELECT * FROM c", "1=1", Map.of()), request, null)
+                            : client.query(ADDRESS, request, null);
+                    assertEquals("item-1", page.items().get(0).get("id"));
+                    assertNotNull(page.continuationToken());
+                    int bounded = gateway.drainQueries();
+                    System.out.printf("Long-result Gateway query configuredPageSize=%d translated=%s original=%d bounded=%d%n",
+                            configuredPageSize, translated, original, bounded);
+                    assertTrue(bounded < original,
+                            "Cancelling the bounded query must reduce speculative sends versus the original iterator");
+                    gateway.assertHealthy();
+                }
+            }
+        });
     }
 
     @Test
@@ -177,10 +224,16 @@ class CosmosQueryGatewayTest {
         private final List<String> pageSizes = new CopyOnWriteArrayList<>();
         private final List<String> unexpected = new CopyOnWriteArrayList<>();
         private final boolean emptyMiddle;
+        private final int totalPages;
         private final ObjectMapper json = new ObjectMapper();
 
         Gateway(boolean emptyMiddle) throws IOException {
+            this(emptyMiddle, 3);
+        }
+
+        Gateway(boolean emptyMiddle, int totalPages) throws IOException {
             this.emptyMiddle = emptyMiddle;
+            this.totalPages = totalPages;
             server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.setHttpsConfigurator(new HttpsConfigurator(tls));
             server.setExecutor(executor);
@@ -233,7 +286,7 @@ class CosmosQueryGatewayTest {
                     int index = continuation == null ? 1 : Integer.parseInt(continuation.substring("token-".length())) + 1;
                     queries.add(continuation == null ? "first" : continuation);
                     pageSizes.add(exchange.getRequestHeaders().getFirst("x-ms-max-item-count"));
-                    if (index < 3) exchange.getResponseHeaders().set("x-ms-continuation", "token-" + index);
+                    if (index < totalPages) exchange.getResponseHeaders().set("x-ms-continuation", "token-" + index);
                     exchange.getResponseHeaders().set("x-ms-request-charge", "1");
                     body = Map.of("_rid", "IXYFAOHEBPM=", "_count", emptyMiddle && index == 2 ? 0 : 1,
                             "Documents", emptyMiddle && index == 2 ? List.of()
@@ -256,6 +309,12 @@ class CosmosQueryGatewayTest {
 
         void assertHealthy() {
             assertEquals(List.of(), unexpected, "Only known loopback Gateway routes may be used");
+        }
+
+        int drainQueries() throws InterruptedException {
+            int count = 0;
+            while (queries.poll(500, TimeUnit.MILLISECONDS) != null) count++;
+            return count;
         }
 
         @Override
