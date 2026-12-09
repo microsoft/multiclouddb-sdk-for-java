@@ -9,11 +9,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Removed
 
-- **Breaking:** Remove `Capability.TRANSACTIONS`, `Capability.BATCH_OPERATIONS`,
-  and their `_CAP` and `_UNSUPPORTED` fields. The SDK has no transaction or
-  batch API. Upgrade the API and built-in provider modules together: older
-  provider JARs reference the removed fields.
-  ([#147](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/147))
+- **Breaking:** `Capability` no longer exposes `TRANSACTIONS`, `BATCH_OPERATIONS`, or their singleton fields;
+  upgrade the API and built-in provider modules together.
+  ([PR #164](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/164))
 - **Breaking:** Remove `ensureDatabase`, `ensureContainer`, and `provisionSchema`
   from the client/SPI and their operation constants. Provision resources externally;
   see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).

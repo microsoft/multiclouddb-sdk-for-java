@@ -9,6 +9,5 @@
 
 ### Changed
 
-- Check the exact capability names declared by each built-in provider, including
-  that `transactions` and `batch_operations` are absent rather than declared unsupported.
-  ([#147](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/147))
+- Discovery tests now require built-in providers to omit `transactions` and `batch_operations`.
+  ([PR #164](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/164))
