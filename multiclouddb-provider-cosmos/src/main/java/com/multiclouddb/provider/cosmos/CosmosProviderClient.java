@@ -20,9 +20,6 @@ import java.time.Instant;
 import java.util.*;
 import java.util.regex.Pattern;
 
-import static com.multiclouddb.provider.cosmos.CosmosConstants.AUTH_SECTION;
-import static com.multiclouddb.provider.cosmos.CosmosConstants.CONNECTION_SECTION;
-
 /**
  * Azure Cosmos DB provider client implementing CRUD + query with continuation
  * token paging.
@@ -157,14 +154,14 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     private static void validateConfigKeys(MulticloudDbClientConfig config) {
         if (config.connection().containsKey(CosmosConstants.REMOVED_CONNECTION_MODE_CONFIG)) {
             throw new IllegalArgumentException(
-                    "Cosmos " + CONNECTION_SECTION + " property '" + CosmosConstants.REMOVED_CONNECTION_MODE_CONFIG
-                            + "' is no longer supported; "
+                    "Cosmos " + CosmosConstants.CONFIG_CONNECTION_SECTION + " property '"
+                            + CosmosConstants.REMOVED_CONNECTION_MODE_CONFIG + "' is no longer supported; "
                             + "Gateway mode is always used");
         }
         if (config.connection().containsKey(CosmosConstants.REMOVED_GATEWAY_HTTP2_CONFIG)) {
             throw new IllegalArgumentException(
-                    "Cosmos " + CONNECTION_SECTION + " property '" + CosmosConstants.REMOVED_GATEWAY_HTTP2_CONFIG
-                            + "' is not supported; "
+                    "Cosmos " + CosmosConstants.CONFIG_CONNECTION_SECTION + " property '"
+                            + CosmosConstants.REMOVED_GATEWAY_HTTP2_CONFIG + "' is not supported; "
                             + "Gateway HTTP/2 is always enabled");
         }
         if (config.connection().containsKey(CosmosConstants.REMOVED_GATEWAY_V2_CONFIG)) {
@@ -176,18 +173,18 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         Set<String> unknown = new TreeSet<>(config.connection().keySet());
         unknown.removeAll(CONNECTION_KEYS);
         if (!unknown.isEmpty()) {
-            throw new IllegalArgumentException("Unknown Cosmos " + CONNECTION_SECTION + " keys: " + unknown
-                    + ". Supported keys: " + String.join(", ", CONNECTION_KEYS));
+            throw new IllegalArgumentException("Unknown Cosmos " + CosmosConstants.CONFIG_CONNECTION_SECTION
+                    + " keys: " + unknown + ". Supported keys: " + String.join(", ", CONNECTION_KEYS));
         }
         if (!config.auth().isEmpty()) {
-            throw new IllegalArgumentException("Unknown Cosmos " + AUTH_SECTION + " keys: "
+            throw new IllegalArgumentException("Unknown Cosmos " + CosmosConstants.CONFIG_AUTH_SECTION + " keys: "
                     + new TreeSet<>(config.auth().keySet()) + ". Supported keys: none. Use the "
-                    + CONNECTION_SECTION + " map for Cosmos credentials.");
+                    + CosmosConstants.CONFIG_CONNECTION_SECTION + " map for Cosmos credentials.");
         }
     }
 
     private static IllegalArgumentException unsupportedGatewayVersionOption(String key) {
-        return new IllegalArgumentException("Cosmos " + CONNECTION_SECTION + " property '" + key
+        return new IllegalArgumentException("Cosmos " + CosmosConstants.CONFIG_CONNECTION_SECTION + " property '" + key
                 + "' is not supported; Gateway V1/V2 routing is selected automatically "
                 + "from account configuration by Azure Cosmos DB and its SDK");
     }

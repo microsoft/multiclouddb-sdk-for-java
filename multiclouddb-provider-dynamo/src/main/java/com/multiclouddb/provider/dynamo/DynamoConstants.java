@@ -17,8 +17,8 @@ public final class DynamoConstants {
 
     // ── Config property keys (match properties file / System property names) ─
 
-    static final String CONNECTION_SECTION = "connection";
-    static final String AUTH_SECTION = "auth";
+    static final String CONFIG_CONNECTION_SECTION = "connection";
+    static final String CONFIG_AUTH_SECTION = "auth";
 
     /** Connection config key for the AWS region (e.g. {@code us-east-1}). */
     public static final String CONFIG_REGION = "region";
