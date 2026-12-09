@@ -31,8 +31,9 @@ import java.util.regex.Pattern;
  *     {@link DefaultAzureCredentialBuilder})</li>
  * <li>{@code consistencyLevel} — read consistency override (optional; omit to
  *     inherit the Cosmos account's default consistency level). Accepted values
- *     (case-insensitive): {@code STRONG}, {@code BOUNDED_STALENESS},
- *     {@code SESSION}, {@code CONSISTENT_PREFIX}, {@code EVENTUAL}.
+ *     (case-insensitive): {@code STRONG}, {@code EVENTUAL}.
+ *     Cosmos-specific levels cannot be selected explicitly, but may still be
+ *     inherited from the account when this property is omitted.
  *     The override must be equal to or weaker than the account's default.</li>
  * </ul>
  */

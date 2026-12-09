@@ -622,7 +622,10 @@ As an application developer, I can perform portable secondary lookups and, separ
   level when no override is specified, rather than hardcoding SESSION. An optional
   `consistencyLevel` connection config key allows per-client-instance read overrides
   (≤ account default). DynamoDB and other providers use their own native defaults;
-  this legacy provider-specific configuration remains for backward compatibility. The
+  this legacy provider-specific key remains, but explicit `SESSION`,
+  `BOUNDED_STALENESS`, and `CONSISTENT_PREFIX` values are removed in the next beta.
+  Only `STRONG` and `EVENTUAL` overrides remain; omission can still inherit any
+  account default, including SESSION. This does not enforce common effective guarantees. The
   preferred portable contract is the `EVENTUAL` / `LOCAL_QUORUM` / `GLOBAL_STRONG`
   enumeration in FR-163–FR-168, selectable through `OperationOptions` when implemented.
 - How does the SDK handle throttling, quota exhaustion, and rate limits across providers?
@@ -839,7 +842,7 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
 #### Read Consistency Level Requirements
 
 - **FR-077**: Read operations (`read` and `query`) MUST support the optional per-operation consistency override defined by FR-163–FR-168.
-  - *Implementation status (2026-04):* the shipped Cosmos DB `consistencyLevel` connection setting is a legacy per-client override. It remains backward compatible but does not replace the preferred portable per-call `OperationOptions` contract.
+  - *Next-beta implementation status:* the shipped Cosmos DB `consistencyLevel` setting remains a per-client override for `STRONG` and `EVENTUAL`; explicit `SESSION`, `BOUNDED_STALENESS`, and `CONSISTENT_PREFIX` are rejected. Omission still inherits the account default. The portable per-call `OperationOptions` contract is not implemented.
 - **FR-078**: The legacy `STRONG` / `EVENTUAL` model MUST remain source-compatible. Legacy `STRONG` is an alias for `GLOBAL_STRONG` because its documented guarantee is linearizability; it MUST NOT be remapped to `LOCAL_QUORUM`. New portable code SHOULD use the FR-163 enumeration.
 - **FR-079**: Legacy aliases MUST use the FR-165 mappings and capability checks. A legacy `STRONG` request on a provider, operation, or topology that cannot provide `GLOBAL_STRONG` MUST fail with `UNSUPPORTED_CAPABILITY` rather than silently weaken the guarantee.
 - **FR-080**: When a requested consistency level is not supported by the provider (e.g., a provider-specific level on an incompatible provider), the SDK MUST raise a clear, capability-gated error.
@@ -986,6 +989,18 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
 - **FR-159**: In parallel consumption scenarios (FR-109), checkpoints MUST be per-partition. Each consumer instance MUST checkpoint its assigned partitions independently without interfering with other instances.
 
 #### Portable Consistency Abstraction Requirements
+
+> **Next-beta implementation boundary:** Only the explicit Cosmos-specific
+> `SESSION`, `BOUNDED_STALENESS`, and `CONSISTENT_PREFIX` connection overrides
+> are removed (fail-fast configuration errors, without substitution).
+> `STRONG`, `EVENTUAL`, and unset account-default inheritance are retained.
+> DynamoDB reads remain eventual and Spanner reads remain strong. No common
+> selector is added to `OperationOptions`. FR-131–FR-134 and FR-163–FR-168 below
+> remain deferred design requirements, not implemented guarantees; this change
+> does not implement their aliases, per-call settings, topology gates, or mappings.
+> In particular, Spanner stale reads are not added, and Direct-only preview
+> Cosmos read-consistency strategies are unavailable under the fixed Gateway
+> transport. See [shipped defaults and provider restrictions](../../docs/configuration.md#consistency-across-providers).
 
 - **FR-163**: The SDK MUST define a preferred portable, provider-neutral read consistency enumeration with the following minimum guarantees: `EVENTUAL` permits committed but stale data with eventual convergence; `LOCAL_QUORUM` has the FR-131 latest-locally-committed guarantee; `GLOBAL_STRONG` is linearizable and observes every write committed before the read began regardless of serving region. The legacy FR-078 aliases remain supported for backward compatibility.
 - **FR-164**: The consistency level MUST be selectable both as a client-level default and per operation via `OperationOptions`. When no level is specified, the provider's account/native default MUST apply (backward compatible).

@@ -156,18 +156,31 @@ When `multiclouddb.connection.consistencyLevel` is **not** set, read requests in
 configured default consistency level (set in the Azure portal or ARM template).
 
 When the property **is** set, the level is configured once on the underlying `CosmosClientBuilder`
-and the Cosmos DB SDK applies it to every read (point-reads and queries) issued from that client
-instance. Writes are unaffected — Cosmos DB write durability is independent of the consistency setting.
+as the requested read consistency for that client. The account configuration and
+Azure SDK determine the effective consistency; setting `STRONG` alone does not
+establish a strong guarantee on a non-Strong account. Writes are unaffected —
+Cosmos DB write durability is independent of the client read consistency setting.
 
-**Valid values** (case-insensitive):
+**Supported explicit values** (case-insensitive; surrounding whitespace is ignored):
 
 | Value | Description |
 |-------|-------------|
-| `STRONG` | Linearizability — reads guaranteed to see the latest committed write |
-| `BOUNDED_STALENESS` | Reads lag behind writes by at most a configured number of versions or time |
-| `SESSION` | Consistent within a single client session (default for new accounts) |
-| `CONSISTENT_PREFIX` | Reads never see out-of-order writes but may lag behind |
+| `STRONG` | Requests linearizable reads of the latest committed item; requires a Strong account for that guarantee |
 | `EVENTUAL` | Lowest latency; reads may return stale data |
+
+**Migration:** Explicit `SESSION`, `BOUNDED_STALENESS`, and `CONSISTENT_PREFIX`
+overrides are no longer supported. These values fail with `IllegalArgumentException`
+at client construction, before native client or credential construction; they are
+never silently mapped to another level. The `consistencyLevel` key itself remains
+supported. Remove the property to inherit the account default, or explicitly
+choose `STRONG` or `EVENTUAL` after reviewing the required guarantees and account
+restrictions. Removing an override is not necessarily equivalent to its previous
+value: an account default can differ from that override.
+
+This removes SDK selection of Cosmos-specific levels, not the levels from the
+Cosmos service. An unset property can still inherit `SESSION`,
+`BOUNDED_STALENESS`, or `CONSISTENT_PREFIX`. Account configuration and existing
+SDK defaults are unchanged.
 
 > **Note:** Any non-aggregate query without an explicit `ORDER BY` has
 > `ORDER BY c.id ASC` appended automatically, including single-partition queries
@@ -176,24 +189,36 @@ instance. Writes are unaffected — Cosmos DB write durability is independent of
 > Selecting EVENTUAL consistency reduces per-item read cost but does not eliminate
 > the sort-merge RU overhead introduced by this default ordering.
 
-!!! warning "Override must be ≤ account default"
-    The client-level override must be **equal to or weaker** than the account's default consistency level.
-    For example, if the account is configured for `SESSION`, you may override to `CONSISTENT_PREFIX` or
-    `EVENTUAL`, but **not** to `BOUNDED_STALENESS` or `STRONG`. Specifying a stronger level than the
-    account default causes a runtime error from the Cosmos DB service.
+!!! warning "STRONG requires a Strong account; an error is not guaranteed"
+    Traditional consistency overrides cannot strengthen the account's default
+    consistency. For example, `STRONG` does not provide strong consistency on a
+    `SESSION` account. Do not rely on a runtime error to detect this mismatch:
+    the Azure Cosmos DB SDK can omit the override and let the read succeed
+    without strong consistency. The wrapper does not validate the account's
+    consistency setting at construction, and a successful read does not prove
+    that Strong was used.
+
+    **Migration:** If strong consistency is required, use a Strong-configured
+    account with a supported topology; multiple write regions do not support
+    Strong. If the account's existing guarantee is acceptable, remove
+    `multiclouddb.connection.consistencyLevel` to inherit that default instead.
+    For example, omitting the property on a `SESSION` account retains Session,
+    not Strong. Select `EVENTUAL` explicitly only when stale reads are acceptable.
 
 !!! warning "SESSION default and read-your-own-writes (RYOW) guarantees"
     Cosmos DB uses session tokens to guarantee read-your-own-writes (RYOW) when the
-    account default is `SESSION`. Overriding reads to `EVENTUAL` or `CONSISTENT_PREFIX`
-    abandons session token tracking for those requests — subsequent reads may not reflect
+    account default is `SESSION`. Overriding reads to `EVENTUAL`
+    abandons session guarantees for those requests — subsequent reads may not reflect
     writes made in the same client session. This does **not** produce a runtime error
     (the override is still valid since it is weaker than `SESSION`), making it a silent
-    semantic change. If RYOW semantics are required, keep the override at `SESSION` or
-    omit the property entirely.
+    semantic change. To retain an account's `SESSION` default, omit the property.
+    Omitting the property does not establish RYOW when the account default itself
+    lacks that guarantee.
 
 !!! note "Client-level setting"
-    `consistencyLevel` is configured once at client construction and applies uniformly to
-    all read operations from that client instance. Writes are not affected — Cosmos DB
+    `consistencyLevel` is configured once at client construction as the requested
+    policy for reads from that client; the account restrictions above still apply.
+    Writes are not affected — Cosmos DB
     ignores consistency overrides on write operations at the service level. To use different
     consistency levels for different reads, create separate `MulticloudDbClient` instances
     with the desired override.
@@ -203,6 +228,43 @@ instance. Writes are unaffected — Cosmos DB write durability is independent of
 ```properties
 multiclouddb.connection.consistencyLevel=EVENTUAL
 ```
+
+### Consistency across providers
+
+The Cosmos `STRONG` and `EVENTUAL` settings are **not a common SDK selector**.
+`OperationOptions` currently has no consistency option. Provider defaults differ;
+removing the three explicit Cosmos-specific values does not enforce identical
+effective guarantees. A static `strong_consistency` capability describes native
+support, not the consistency used by the current request.
+
+| Provider | Current SDK read default | Guarantee and operation/region limits |
+|----------|--------------------------|--------------------------------------|
+| Cosmos DB | Account default unless an override is applied | Strong item reads require a Strong account. On a non-Strong account, the Azure SDK can omit a requested `STRONG` override and the read can succeed without strong consistency; success is not validation of the guarantee. The service scopes read consistency to one read operation within a logical partition; do not infer a cross-partition or cross-page snapshot. |
+| DynamoDB | Eventual on GetItem, Query, Scan, and PartiQL; no `ConsistentRead=true` requested | Native strong reads require explicit selection and are supported on tables and LSIs where available, not GSIs. MREC strong reads can miss writes acknowledged in another region; MRSC strong reads return the latest item across replicas. MRSC has no LSIs and its GSIs remain eventual. Even a strong Scan is not a table snapshot. |
+| Spanner | Strong via `singleUse()` | Observes transactions committed before the read starts regardless of serving replica/region. Separate calls/pages do not share a snapshot; that requires a shared read-only transaction. No stale-read option is exposed here. |
+
+Cosmos Session depends on session tokens and does not guarantee visibility of
+every other client's latest write. Bounded Staleness and Consistent Prefix are
+not global-strong synonyms. The wrapper adds no new local/global tier or
+automatic consistency-downgrade logic; Azure SDK handling of an inapplicable
+override is described above. Cosmos's newer `ReadConsistencyStrategy` is Direct-only
+preview and is unavailable under this SDK's fixed Gateway transport.
+
+Stronger reads also have cost/latency implications: Cosmos Strong reads consume
+approximately twice the RU of single-replica weaker reads, and DynamoDB strong
+reads consume twice the read capacity of eventual reads. Cosmos account-level
+strong replication still affects write latency even when a client relaxes reads.
+DynamoDB MRSC requires a supported multi-region deployment and adds cross-region
+coordination; Spanner strong reads may require coordination, while native stale
+reads can reduce latency but require a deliberate timestamp-bound choice.
+
+See the official [Cosmos guarantees](https://learn.microsoft.com/en-us/azure/cosmos-db/consistency-levels)
+and [override/strategy restrictions](https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-manage-consistency),
+[DynamoDB consistency](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html),
+[MREC/MRSC](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/V2globaltables_HowItWorks.html),
+[Scan isolation](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Scan.html),
+[PartiQL read selection](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_ExecuteStatement.html),
+and [Spanner reads](https://docs.cloud.google.com/spanner/docs/reads).
 
 ---
 
