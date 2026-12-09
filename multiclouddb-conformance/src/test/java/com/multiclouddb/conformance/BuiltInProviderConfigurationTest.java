@@ -17,6 +17,8 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
 import java.util.List;
 import java.util.Map;
 
+import static com.multiclouddb.spi.ConfigSectionNames.AUTH;
+import static com.multiclouddb.spi.ConfigSectionNames.CONNECTION;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -30,9 +32,9 @@ class BuiltInProviderConfigurationTest {
         var sdk = mock(CosmosClient.class);
         try (var builders = mockConstruction(CosmosClientBuilder.class, withSettings().defaultAnswer(RETURNS_SELF),
                 (builder, context) -> when(builder.buildClient()).thenReturn(sdk))) {
-            assertRejected(config(ProviderId.COSMOS, connection), "connection", "consistencyLevell",
+            assertRejected(config(ProviderId.COSMOS, connection), CONNECTION, "consistencyLevell",
                     "endpoint", "key", "tenantId", "consistencyLevel");
-            assertRejected(config(ProviderId.COSMOS, connection), "auth", "key", "none");
+            assertRejected(config(ProviderId.COSMOS, connection), AUTH, "key", "none");
             assertTrue(builders.constructed().isEmpty());
             assertAccepted(config(ProviderId.COSMOS, connection));
         }
@@ -46,8 +48,8 @@ class BuiltInProviderConfigurationTest {
         when(builder.build()).thenReturn(sdk);
         try (var clients = mockStatic(DynamoDbClient.class)) {
             clients.when(DynamoDbClient::builder).thenReturn(builder);
-            assertRejected(config(ProviderId.DYNAMO, connection), "connection", "accessKeyId", "region", "endpoint");
-            assertRejected(config(ProviderId.DYNAMO, connection), "auth", "secretAccessKye",
+            assertRejected(config(ProviderId.DYNAMO, connection), CONNECTION, "accessKeyId", "region", "endpoint");
+            assertRejected(config(ProviderId.DYNAMO, connection), AUTH, "secretAccessKye",
                     "accessKeyId", "secretAccessKey");
             clients.verifyNoInteractions();
             assertAccepted(config(ProviderId.DYNAMO, connection)
@@ -67,10 +69,10 @@ class BuiltInProviderConfigurationTest {
         try (var nativeOptions = mockStatic(SpannerOptions.class)) {
             nativeOptions.when(SpannerOptions::newBuilder).thenReturn(builder);
             for (String invalid : List.of("ProjectId", "changeStreams.orders", "changeStream.", "changeStream.  ")) {
-                assertRejected(config(ProviderId.SPANNER, connection), "connection", invalid,
+                assertRejected(config(ProviderId.SPANNER, connection), CONNECTION, invalid,
                         "projectId", "instanceId", "databaseId", "emulatorHost", "changeStream.<collection>");
             }
-            assertRejected(config(ProviderId.SPANNER, connection), "auth", "credentials", "none");
+            assertRejected(config(ProviderId.SPANNER, connection), AUTH, "credentials", "none");
             nativeOptions.verifyNoInteractions();
             assertAccepted(config(ProviderId.SPANNER, connection));
         }
@@ -89,7 +91,7 @@ class BuiltInProviderConfigurationTest {
 
     private static void assertRejected(MulticloudDbClientConfig.Builder builder, String section, String key,
                                        String... supportedKeys) {
-        if (section.equals("auth")) {
+        if (AUTH.equals(section)) {
             builder.auth(key, PRIVATE_VALUE);
         } else {
             builder.connection(key, PRIVATE_VALUE);

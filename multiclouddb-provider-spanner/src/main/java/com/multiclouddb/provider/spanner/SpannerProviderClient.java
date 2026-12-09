@@ -44,6 +44,9 @@ import org.slf4j.LoggerFactory;
 import java.util.*;
 import java.util.regex.Pattern;
 
+import static com.multiclouddb.spi.ConfigSectionNames.AUTH;
+import static com.multiclouddb.spi.ConfigSectionNames.CONNECTION;
+
 /**
  * Google Cloud Spanner provider client implementing CRUD + query operations.
  * <p>
@@ -235,12 +238,12 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         unknown.removeAll(FIXED_CONNECTION_KEYS);
         unknown.removeIf(name -> name.startsWith(prefix) && !name.substring(prefix.length()).isBlank());
         if (!unknown.isEmpty()) {
-            throw new IllegalArgumentException("Unknown Spanner connection keys: " + unknown
+            throw new IllegalArgumentException("Unknown Spanner " + CONNECTION + " keys: " + unknown
                     + ". Supported keys: " + String.join(", ", FIXED_CONNECTION_KEYS) + ", " + prefix + "<collection>");
         }
         if (!config.auth().isEmpty()) {
-            throw new IllegalArgumentException("Unknown Spanner auth keys: " + new TreeSet<>(config.auth().keySet())
-                    + ". Supported keys: none.");
+            throw new IllegalArgumentException("Unknown Spanner " + AUTH + " keys: "
+                    + new TreeSet<>(config.auth().keySet()) + ". Supported keys: none.");
         }
     }
 

@@ -3,6 +3,8 @@
 
 package com.multiclouddb.provider.spanner;
 
+import static com.multiclouddb.spi.ConfigSectionNames.CONNECTION;
+
 /**
  * All hard-coded string keys, values, and numeric constants used by the
  * Spanner provider in one place.
@@ -113,8 +115,10 @@ public final class SpannerConstants {
     // ── Error / validation messages ───────────────────────────────────────────
 
     /** Error thrown when instanceId config key is absent or blank. */
-    public static final String ERR_INSTANCE_ID_REQUIRED = "Spanner connection.instanceId is required";
+    public static final String ERR_INSTANCE_ID_REQUIRED =
+            "Spanner " + CONNECTION + "." + CONFIG_INSTANCE_ID + " is required";
 
     /** Error thrown when databaseId config key is absent or blank. */
-    public static final String ERR_DATABASE_ID_REQUIRED = "Spanner connection.databaseId is required";
+    public static final String ERR_DATABASE_ID_REQUIRED =
+            "Spanner " + CONNECTION + "." + CONFIG_DATABASE_ID + " is required";
 }

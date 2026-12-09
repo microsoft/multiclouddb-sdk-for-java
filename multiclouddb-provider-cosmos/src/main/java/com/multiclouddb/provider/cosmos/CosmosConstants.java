@@ -7,6 +7,8 @@ import com.azure.cosmos.ConsistencyLevel;
 import java.util.Locale;
 import java.util.Set;
 
+import static com.multiclouddb.spi.ConfigSectionNames.CONNECTION;
+
 /**
  * All hardcoded string keys, values, and numeric constants used by the
  * Cosmos DB provider in one place.
@@ -160,7 +162,8 @@ public final class CosmosConstants {
     // ── Error / validation messages ───────────────────────────────────────────
 
     /** Error message thrown when the endpoint config key is missing or blank. */
-    public static final String ERR_ENDPOINT_REQUIRED = "Cosmos connection.endpoint is required";
+    public static final String ERR_ENDPOINT_REQUIRED =
+            "Cosmos " + CONNECTION + "." + CONFIG_ENDPOINT + " is required";
 
     // ── Diagnostics thresholds (ms) ───────────────────────────────────────────
     // Mirrors the thresholds recommended by the Azure Cosmos DB Java SDK v4
