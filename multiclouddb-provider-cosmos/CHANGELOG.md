@@ -21,7 +21,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ### Changed
 
 - **Breaking:** Client creation rejects unknown connection keys and any `auth` entries.
-  Supply `key` and `tenantId` in `connection`; remove unused settings from older configurations.
+  ([PR #165](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/165))
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>`, retaining RU and metadata on the response.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
