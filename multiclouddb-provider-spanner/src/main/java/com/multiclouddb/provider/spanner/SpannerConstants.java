@@ -3,8 +3,6 @@
 
 package com.multiclouddb.provider.spanner;
 
-import static com.multiclouddb.spi.ConfigSectionNames.CONNECTION;
-
 /**
  * All hard-coded string keys, values, and numeric constants used by the
  * Spanner provider in one place.
@@ -17,6 +15,9 @@ public final class SpannerConstants {
     private SpannerConstants() {}
 
     // ── Config property keys ──────────────────────────────────────────────────
+
+    static final String CONNECTION_SECTION = "connection";
+    static final String AUTH_SECTION = "auth";
 
     /** Connection config key for the GCP project ID. */
     public static final String CONFIG_PROJECT_ID = "projectId";
@@ -116,9 +117,9 @@ public final class SpannerConstants {
 
     /** Error thrown when instanceId config key is absent or blank. */
     public static final String ERR_INSTANCE_ID_REQUIRED =
-            "Spanner " + CONNECTION + "." + CONFIG_INSTANCE_ID + " is required";
+            "Spanner " + CONNECTION_SECTION + "." + CONFIG_INSTANCE_ID + " is required";
 
     /** Error thrown when databaseId config key is absent or blank. */
     public static final String ERR_DATABASE_ID_REQUIRED =
-            "Spanner " + CONNECTION + "." + CONFIG_DATABASE_ID + " is required";
+            "Spanner " + CONNECTION_SECTION + "." + CONFIG_DATABASE_ID + " is required";
 }

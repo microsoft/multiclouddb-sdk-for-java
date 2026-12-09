@@ -68,8 +68,8 @@ import java.time.Instant;
 import java.util.*;
 import java.util.Comparator;
 
-import static com.multiclouddb.spi.ConfigSectionNames.AUTH;
-import static com.multiclouddb.spi.ConfigSectionNames.CONNECTION;
+import static com.multiclouddb.provider.dynamo.DynamoConstants.AUTH_SECTION;
+import static com.multiclouddb.provider.dynamo.DynamoConstants.CONNECTION_SECTION;
 
 /**
  * Amazon DynamoDB provider client implementing CRUD + scan/query with
@@ -149,8 +149,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                             "capability", com.multiclouddb.api.Capability.EXTENDED_CHANGE_FEED_HISTORY,
                             "requestedRetention", requested.toString())));
         }
-        validateConfigKeys(CONNECTION, config.connection().keySet(), CONNECTION_KEYS);
-        validateConfigKeys(AUTH, config.auth().keySet(), AUTH_KEYS);
+        validateConfigKeys(CONNECTION_SECTION, config.connection().keySet(), CONNECTION_KEYS);
+        validateConfigKeys(AUTH_SECTION, config.auth().keySet(), AUTH_KEYS);
         this.config = config;
         String region   = config.connection().getOrDefault(DynamoConstants.CONFIG_REGION, DynamoConstants.REGION_DEFAULT);
         String endpoint = config.connection().get(DynamoConstants.CONFIG_ENDPOINT);

@@ -17,12 +17,12 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
 import java.util.List;
 import java.util.Map;
 
-import static com.multiclouddb.spi.ConfigSectionNames.AUTH;
-import static com.multiclouddb.spi.ConfigSectionNames.CONNECTION;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class BuiltInProviderConfigurationTest {
+    private static final String CONNECTION = "connection";
+    private static final String AUTH = "auth";
     private static final String PRIVATE_VALUE = "value-not-for-error-messages";
 
     @Test
