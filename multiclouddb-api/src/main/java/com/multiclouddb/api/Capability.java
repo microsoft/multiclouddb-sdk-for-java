@@ -13,21 +13,13 @@ import java.util.concurrent.ConcurrentHashMap;
  * A named capability that a provider may support through this SDK.
  * <p>
  * <h3>Usage</h3>
- * Well-known capabilities are exposed as pre-built singleton pairs:
- * {@code Capability.CONTINUATION_TOKEN_PAGING_CAP} (supported) and
- * {@code Capability.CONTINUATION_TOKEN_PAGING_UNSUPPORTED} (unsupported).
- * Providers use these directly instead of constructing new instances:
+ * Use a pre-built {@code *_CAP} (supported) or {@code *_UNSUPPORTED}
+ * instance in a provider declaration when available. Use {@link #withNotes(String)}
+ * to add provider-specific details.
  *
  * <pre>{@code
- * // preferred — reuses singletons
  * new CapabilitySet(List.of(
- *     Capability.CONTINUATION_TOKEN_PAGING_CAP,
  *     Capability.CROSS_PARTITION_QUERY_UNSUPPORTED
- * ));
- *
- * // override notes when the provider-specific detail matters
- * new CapabilitySet(List.of(
- *     Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("Token carries LastEvaluatedKey")
  * ));
  * }</pre>
  *
@@ -184,13 +176,8 @@ public final class Capability {
     }
 
     /**
-     * Return a copy of this capability with the given notes attached.
-     * <p>
-     * Use this to attach provider-specific context to a well-known singleton
-     * without losing the canonical name/supported semantics:
-     * <pre>{@code
-     * Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("Token carries LastEvaluatedKey")
-     * }</pre>
+     * Return a capability with the same name and support status and the given
+     * provider-specific notes.
      */
     public Capability withNotes(String notes) {
         return of(this.name, this.supported, notes);
