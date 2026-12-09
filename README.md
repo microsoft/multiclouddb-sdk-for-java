@@ -305,7 +305,7 @@ All application code depends on `multiclouddb-api`. The core types are:
 
 | Type | Purpose |
 |------|---------|
-| `MulticloudDbClient` | Portable interface: `create`, `read`, `update`, `delete`, `upsert`, `query`, `capabilities` |
+| `MulticloudDbClient` | Portable interface: `create`, `read`, `update`, `delete`, `upsert`, `query`, `capabilities`, `nativeClient` |
 | `MulticloudDbClientFactory` | Creates a `MulticloudDbClient` by discovering providers via `ServiceLoader` |
 | `MulticloudDbClientConfig` | Builder-pattern config: provider selection, connection, auth, feature flags |
 | `ResourceAddress` | `(database, collection)` pair targeting a container/table |
@@ -756,7 +756,7 @@ provider emulator, verifying portable behavior with real data.
 | Cosmos query integration | Cosmos DB emulator | 10 |
 | DynamoDB query integration | DynamoDB Local | 10 |
 | Spanner query integration | Spanner Emulator | 10 |
-| Cosmos US2 tests (Capabilities, Diagnostics, Portability) | Cosmos DB emulator | 15 |
+| Cosmos US2 tests (Capabilities, Diagnostics, NativeClient, Portability) | Cosmos DB emulator | 15 |
 | DynamoDB US2 tests | DynamoDB Local | 20 |
 | Unsupported Capability conformance | - | 3 |
 | **Total** | | **281+** |
