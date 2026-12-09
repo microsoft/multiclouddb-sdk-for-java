@@ -9,6 +9,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Removed
 
+- Stop advertising transactions and batch operations in `capabilities()`.
+  DynamoDB's native transaction and batch APIs are not exposed by the portable client.
+  ([#147](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/147))
 - **Breaking:** Remove resource provisioning and table creation/readiness waits.
   Provision resources externally; see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
   ([PR #160](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/160))

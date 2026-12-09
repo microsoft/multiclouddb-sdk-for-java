@@ -33,10 +33,10 @@ This document resolves key design choices for the Multicloud DB SDK and records 
 
   Neither is acceptable at this stage. The sync contract is sufficient for all currently demonstrated use cases and the conformance test suite.
 
-- **How async is handled today:** `nativeClient(Class<T>)` gives direct access to the provider's own async client — `CosmosAsyncClient`, `DynamoDbAsyncClient`, `Spanner` — without any wrapping overhead. This breaks portability by definition but gives full fidelity to the provider's native async model.
+- **How async is handled today:** The portable client is synchronous and does not expose the underlying provider client. Applications that need a provider's async API must create and manage that client separately, outside the SDK's portability contract.
 
 - **When to revisit:** Add a portable async surface when:
-  1. A concrete customer use case cannot be satisfied by the sync API + `nativeClient()` escape hatch, **and**
+  1. A concrete customer use case requires portable async calls rather than the sync API, **and**
   2. The sync API design is stable enough that async methods can mirror it 1:1 without rework.
   The natural choice at that point is `CompletableFuture<T>` (standard Java, no extra deps) with each adapter wrapping its own model.
 

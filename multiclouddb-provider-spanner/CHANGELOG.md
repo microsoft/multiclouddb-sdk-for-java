@@ -9,6 +9,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Removed
 
+- Stop advertising transactions and batch operations in `capabilities()`.
+  Spanner transactions and mutation batches are not exposed by the portable client.
+  ([#147](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/147))
 - **Breaking:** Remove resource provisioning, schema/change-stream DDL, and retention checks.
   Provision resources externally; see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
   ([PR #160](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/160))

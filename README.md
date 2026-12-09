@@ -305,7 +305,7 @@ All application code depends on `multiclouddb-api`. The core types are:
 
 | Type | Purpose |
 |------|---------|
-| `MulticloudDbClient` | Portable interface: `create`, `read`, `update`, `delete`, `upsert`, `query`, `capabilities`, `nativeClient` |
+| `MulticloudDbClient` | Portable interface: `create`, `read`, `update`, `delete`, `upsert`, `query`, `capabilities` |
 | `MulticloudDbClientFactory` | Creates a `MulticloudDbClient` by discovering providers via `ServiceLoader` |
 | `MulticloudDbClientConfig` | Builder-pattern config: provider selection, connection, auth, feature flags |
 | `ResourceAddress` | `(database, collection)` pair targeting a container/table |
@@ -455,14 +455,13 @@ for required schemas and CLI/DDL examples.
 
 ## Capabilities & Portability
 
-Each provider declares which cross-cutting features it supports. Query at runtime:
+Capability discovery describes features available through this SDK, not every
+feature of the underlying database. Query at runtime:
 
 ```java
 CapabilitySet caps = client.capabilities();
 
-if (caps.supports(Capability.TRANSACTIONS)) {
-    // safe to use transactions
-}
+boolean canUpdateFields = caps.isSupported(Capability.PARTIAL_UPDATE);
 
 for (Capability cap : caps.all()) {
     System.out.printf("%-30s %s %s%n",
@@ -478,8 +477,6 @@ for (Capability cap : caps.all()) {
 | Native expression passthrough | ✓ (SQL) | ✓ (PartiQL) | ✓ (GoogleSQL) |
 | Continuation token paging | ✓ | ✓ | ✓ |
 | Cross-partition query | ✓ | ✗ | ✓ |
-| Transactions | ✓ | ✓ | ✓ |
-| Batch operations | ✓ | ✓ | ✓ |
 | [Partial update](docs/guide.md#partial-update) | ✓ | ✓ | ✗ |
 | Strong consistency | ✓ | ✓ | ✓ |
 | Change feed (temporarily disabled) | ✗ | ✗ | ✗ |
@@ -759,7 +756,7 @@ provider emulator, verifying portable behavior with real data.
 | Cosmos query integration | Cosmos DB emulator | 10 |
 | DynamoDB query integration | DynamoDB Local | 10 |
 | Spanner query integration | Spanner Emulator | 10 |
-| Cosmos US2 tests (Capabilities, Diagnostics, NativeClient, Portability) | Cosmos DB emulator | 15 |
+| Cosmos US2 tests (Capabilities, Diagnostics, Portability) | Cosmos DB emulator | 15 |
 | DynamoDB US2 tests | DynamoDB Local | 20 |
 | Unsupported Capability conformance | - | 3 |
 | **Total** | | **281+** |

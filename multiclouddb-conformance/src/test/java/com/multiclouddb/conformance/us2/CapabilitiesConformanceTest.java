@@ -7,6 +7,9 @@ import com.multiclouddb.api.*;
 import com.multiclouddb.conformance.ConformanceHarness;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.Set;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -28,15 +31,13 @@ public abstract class CapabilitiesConformanceTest {
     }
 
     @Test
-    void allKnownCapabilityNamesPresent() throws Exception {
+    void declaresExactlyKnownCapabilities() throws Exception {
         try (MulticloudDbClient client = ConformanceHarness.createClient(provider())) {
             CapabilitySet caps = client.capabilities();
             // Every built-in provider declares supported and unsupported capabilities.
-            String[] knownNames = {
+            Set<String> knownNames = Set.of(
                     Capability.CONTINUATION_TOKEN_PAGING,
                     Capability.CROSS_PARTITION_QUERY,
-                    Capability.TRANSACTIONS,
-                    Capability.BATCH_OPERATIONS,
                     Capability.STRONG_CONSISTENCY,
                     Capability.NATIVE_SQL_QUERY,
                     Capability.CHANGE_FEED,
@@ -50,21 +51,18 @@ public abstract class CapabilitiesConformanceTest {
                     Capability.RESULT_LIMIT,
                     Capability.ROW_LEVEL_TTL,
                     Capability.WRITE_TIMESTAMP,
-                    Capability.PARTIAL_UPDATE
-            };
+                    Capability.PARTIAL_UPDATE);
+            assertEquals(knownNames.stream().sorted().toList(),
+                    caps.all().stream().map(Capability::name).sorted().toList(),
+                    "Unexpected capabilities for " + provider().id());
             for (String name : knownNames) {
                 assertNotNull(caps.get(name),
                         "Provider " + provider().id() + " must declare capability: " + name);
             }
-        }
-    }
-
-    @Test
-    void capabilityCountIs18() throws Exception {
-        try (MulticloudDbClient client = ConformanceHarness.createClient(provider())) {
-            CapabilitySet caps = client.capabilities();
-            assertEquals(18, caps.all().size(),
-                    "Provider " + provider().id() + " should declare exactly 18 capabilities");
+            for (String removed : List.of("transactions", "batch_operations")) {
+                assertFalse(caps.isSupported(removed), removed);
+                assertNull(caps.get(removed), removed);
+            }
         }
     }
 

@@ -13,8 +13,8 @@ class CapabilityTest {
     @Test
     @DisplayName("Well-known supported singletons are the same instance via of() and the constant")
     void wellKnownSupportedSingleton() {
-        assertSame(Capability.TRANSACTIONS_CAP,
-                Capability.of(Capability.TRANSACTIONS, true),
+        assertSame(Capability.CONTINUATION_TOKEN_PAGING_CAP,
+                Capability.of(Capability.CONTINUATION_TOKEN_PAGING, true),
                 "of() must return the pre-built singleton");
     }
 
@@ -28,49 +28,49 @@ class CapabilityTest {
     @Test
     @DisplayName("Supported and unsupported singletons are distinct instances")
     void supportedAndUnsupportedAreDistinct() {
-        assertNotSame(Capability.TRANSACTIONS_CAP, Capability.TRANSACTIONS_UNSUPPORTED);
-        assertTrue(Capability.TRANSACTIONS_CAP.supported());
-        assertFalse(Capability.TRANSACTIONS_UNSUPPORTED.supported());
+        assertNotSame(Capability.CONTINUATION_TOKEN_PAGING_CAP, Capability.CONTINUATION_TOKEN_PAGING_UNSUPPORTED);
+        assertTrue(Capability.CONTINUATION_TOKEN_PAGING_CAP.supported());
+        assertFalse(Capability.CONTINUATION_TOKEN_PAGING_UNSUPPORTED.supported());
     }
 
     @Test
     @DisplayName("withNotes() returns a new instance — not the singleton")
     void withNotesReturnsNewInstance() {
-        Capability withNotes = Capability.TRANSACTIONS_CAP.withNotes("up to 100 items");
-        assertNotSame(Capability.TRANSACTIONS_CAP, withNotes,
+        Capability withNotes = Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("opaque token");
+        assertNotSame(Capability.CONTINUATION_TOKEN_PAGING_CAP, withNotes,
                 "withNotes() must not mutate or return the singleton");
-        assertEquals(Capability.TRANSACTIONS, withNotes.name());
+        assertEquals(Capability.CONTINUATION_TOKEN_PAGING, withNotes.name());
         assertTrue(withNotes.supported());
-        assertEquals("up to 100 items", withNotes.notes());
+        assertEquals("opaque token", withNotes.notes());
     }
 
     @Test
     @DisplayName("withNotes(null) returns the singleton")
     void withNotesNullReturnsSingleton() {
-        assertSame(Capability.TRANSACTIONS_CAP,
-                Capability.TRANSACTIONS_CAP.withNotes(null));
+        assertSame(Capability.CONTINUATION_TOKEN_PAGING_CAP,
+                Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes(null));
     }
 
     @Test
     @DisplayName("withNotes(blank) returns the singleton")
     void withNotesBlankReturnsSingleton() {
-        assertSame(Capability.TRANSACTIONS_CAP,
-                Capability.TRANSACTIONS_CAP.withNotes("   "));
+        assertSame(Capability.CONTINUATION_TOKEN_PAGING_CAP,
+                Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("   "));
     }
 
     @Test
     @DisplayName("equals is based on name + supported, ignoring notes")
     void equalsIgnoresNotes() {
-        Capability withNotes = Capability.TRANSACTIONS_CAP.withNotes("some detail");
-        assertEquals(Capability.TRANSACTIONS_CAP, withNotes,
+        Capability withNotes = Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("some detail");
+        assertEquals(Capability.CONTINUATION_TOKEN_PAGING_CAP, withNotes,
                 "capabilities with the same name/supported must be equal regardless of notes");
     }
 
     @Test
     @DisplayName("hashCode is consistent with equals")
     void hashCodeConsistentWithEquals() {
-        Capability withNotes = Capability.TRANSACTIONS_CAP.withNotes("some detail");
-        assertEquals(Capability.TRANSACTIONS_CAP.hashCode(), withNotes.hashCode());
+        Capability withNotes = Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("some detail");
+        assertEquals(Capability.CONTINUATION_TOKEN_PAGING_CAP.hashCode(), withNotes.hashCode());
     }
 
     @Test
@@ -85,8 +85,8 @@ class CapabilityTest {
     @DisplayName("All 13 well-known singletons appear in registeredValues()")
     void registeredValuesContainsWellKnownSingletons() {
         var registered = Capability.registeredValues();
-        assertTrue(registered.contains(Capability.TRANSACTIONS_CAP));
-        assertTrue(registered.contains(Capability.TRANSACTIONS_UNSUPPORTED));
+        assertTrue(registered.contains(Capability.CONTINUATION_TOKEN_PAGING_CAP));
+        assertTrue(registered.contains(Capability.CONTINUATION_TOKEN_PAGING_UNSUPPORTED));
         assertTrue(registered.contains(Capability.CROSS_PARTITION_QUERY_CAP));
         assertTrue(registered.contains(Capability.CROSS_PARTITION_QUERY_UNSUPPORTED));
         // 13 well-known names × 2 (supported + unsupported) = at least 26
@@ -97,8 +97,8 @@ class CapabilityTest {
     @Test
     @DisplayName("toString includes name, supported state, and notes when present")
     void toStringFormat() {
-        String s = Capability.TRANSACTIONS_CAP.withNotes("detail").toString();
-        assertTrue(s.contains("transactions"));
+        String s = Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("detail").toString();
+        assertTrue(s.contains(Capability.CONTINUATION_TOKEN_PAGING));
         assertTrue(s.contains("supported"));
         assertTrue(s.contains("detail"));
     }

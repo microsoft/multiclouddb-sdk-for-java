@@ -25,7 +25,10 @@ public final class CapabilitySet {
     }
 
     /**
-     * Check if a named capability is supported.
+     * Returns whether this provider supports the named capability through the SDK.
+     * Native database support alone is not sufficient. Returns {@code false} for
+     * both unsupported and undeclared names; {@link #get(String)} returns
+     * {@code null} only for an undeclared name.
      */
     public boolean isSupported(String capabilityName) {
         Capability cap = capabilities.get(capabilityName);

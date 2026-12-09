@@ -9,7 +9,9 @@ The SDK does not normalize every native payload shape or numeric representation;
 [Payload and numeric limitations](#payload-and-numeric-limitations).
 Some providers offer additional
 capabilities (e.g., `CROSS_PARTITION_QUERY`, `ORDER_BY`, `LIKE`); use
-`client.capabilities()` to discover what the current provider supports.
+`client.capabilities()` to discover what the current provider supports through
+this SDK. `MulticloudDbClient` has no multi-document transaction or batch
+read/write API, so the built-in providers do not declare those capabilities.
 
 ---
 
@@ -67,8 +69,6 @@ QueryPage page = client.query(address, query).result();
 | Feature | Description |
 |---------|-------------|
 | **Schema provisioning** | Outside the SDK: use provider CLIs, native SDKs, or IaC before runtime; see [required schemas](guide.md#provisioning-resources-outside-the-sdk) |
-| **Transactions** | Multi-document transactional operations |
-| **Batch operations** | Batch read/write for throughput efficiency |
 | **Strong consistency** | Strongly-consistent reads |
 | **Change feed** | Temporarily disabled on all built-in providers; API retained — see [Change Feeds](guide.md#change-feeds) |
 
