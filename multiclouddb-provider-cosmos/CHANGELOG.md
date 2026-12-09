@@ -21,7 +21,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ### Changed
 
 - Reduce excessive Cosmos query read-ahead when returning one page; native SDK
-  prefetch can still occur.
+  prefetch can still occur. ([PR #170](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/170))
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>`, retaining RU and metadata on the response.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
