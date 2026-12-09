@@ -18,24 +18,43 @@ on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need non
 
 ### Operation defaults and request overrides
 
-Set common operation options once with the Java builder's `defaultOptions(...)`.
-An omitted options argument, `OperationOptions.defaults()`, and an empty options
-builder all inherit the client's settings. A request changes only the fields
-it specifies, and only for that call:
+Choose the settings you want most requests to use when you create the client.
+For example, you might want reads to request metadata and use a two-second
+timeout. An `OperationOptions` object holds those settings. Pass it to
+`defaultOptions(...)` on the client configuration builder to set them once.
+
+After that, you don't need to pass options on every call. If one read needs
+a longer timeout, pass just the new timeout. That read still requests metadata,
+and the change doesn't affect later calls.
 
 ```java
+var usualOptions = OperationOptions.builder()
+        .timeout(Duration.ofSeconds(2))
+        .includeMetadata(true)
+        .build();
 var config = MulticloudDbClientConfig.builder()
         .provider(ProviderId.DYNAMO)
         .connection("region", "us-east-1")
-        .defaultOptions(OperationOptions.builder()
-                .timeout(Duration.ofSeconds(2)).includeMetadata(true).build())
+        .defaultOptions(usualOptions)
         .build();
+
 try (var client = MulticloudDbClientFactory.create(config)) {
-    client.read(address, key);  // requests metadata and a two-second timeout
-    client.read(address, key, OperationOptions.withTimeout(Duration.ofSeconds(5))); // still requests metadata
-    client.read(address, key, OperationOptions.builder().includeMetadata(false).build()); // still two seconds
+    // Use the client's settings: two seconds, with metadata.
+    client.read(address, key);
+
+    // Change only the timeout for this read. Metadata is still requested.
+    client.read(address, key, OperationOptions.withTimeout(Duration.ofSeconds(5)));
+
+    // Turn off metadata for this read. The timeout is still two seconds.
+    client.read(address, key, OperationOptions.builder().includeMetadata(false).build());
 }
 ```
+
+If you need to pass an options object but don't want to change anything, use
+`OperationOptions.defaults()`. It returns an object with no settings of its
+own, just like `OperationOptions.builder().build()`. Passing either is the same
+as leaving out the options argument. Neither resets a setting you chose for
+the client.
 
 Timeouts are hints, not portable deadlines. A `null` options **argument** is
 not the same as omitting it: CRUD and query pass it through unchanged, while
