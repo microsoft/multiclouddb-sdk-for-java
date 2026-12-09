@@ -757,32 +757,6 @@ public abstract class CrudConformanceTests {
                 "second close() on an already-closed client must be a no-op");
     }
 
-    @Test @Order(19)
-    @DisplayName("ensureDatabase() is idempotent on existing database")
-    void ensureDatabaseIsIdempotent() {
-        String db = getAddress().database();
-        assertNull(assertResponse(client.ensureDatabase(db), client.providerId(), "ensureDatabase", SUCCESS));
-        assertNull(assertResponse(client.ensureDatabase(db), client.providerId(), "ensureDatabase", SUCCESS));
-    }
-
-    @Test @Order(20)
-    @DisplayName("ensureContainer() is idempotent on existing container")
-    void ensureContainerIsIdempotent() {
-        ResourceAddress address = getAddress();
-        assertNull(assertResponse(client.ensureContainer(address), client.providerId(), "ensureContainer", SUCCESS));
-        assertNull(assertResponse(client.ensureContainer(address), client.providerId(), "ensureContainer", SUCCESS));
-    }
-
-    @Test
-    @DisplayName("provisionSchema returns a summary for existing resources and the empty-schema no-op")
-    void provisionSchemaHasDiagnostics() {
-        assertNull(assertResponse(client.provisionSchema(Map.of(
-                getAddress().database(), List.of(getAddress().collection()))),
-                client.providerId(), "provisionSchema", SUCCESS));
-        assertNull(assertResponse(client.provisionSchema(Map.of()),
-                client.providerId(), "provisionSchema", SUCCESS));
-    }
-
     @Test @Order(21)
     @DisplayName("post-close operations throw MulticloudDbException(CLIENT_CLOSED, retryable=false)")
     void postCloseOperationsThrowClientClosed() throws Exception {
@@ -790,8 +764,8 @@ public abstract class CrudConformanceTests {
         // lifecycle is not perturbed. The shared `client` field is left untouched,
         // so @AfterEach will close exactly one (still-open) client as designed.
         //
-        // Provider-portability contract: after close(), every public CRUD/query/
-        // provisioning entry point must surface a typed CLIENT_CLOSED envelope
+        // Provider-portability contract: after close(), every public CRUD/query
+        // entry point must surface a typed CLIENT_CLOSED envelope
         // rather than leaking a raw IllegalStateException from the underlying
         // SDK (azure-cosmos, aws-sdk, google-cloud-spanner). Telemetry,
         // retry-policy, and circuit-breaker layers all branch on the typed
@@ -828,24 +802,6 @@ public abstract class CrudConformanceTests {
         assertClientClosed(assertThrows(MulticloudDbException.class,
                 () -> throwaway.query(address, q, null)),
                 "query");
-        assertClientClosed(assertThrows(MulticloudDbException.class,
-                () -> throwaway.ensureDatabase(address.database())),
-                "ensureDatabase");
-        assertClientClosed(assertThrows(MulticloudDbException.class,
-                () -> throwaway.ensureContainer(address)),
-                "ensureContainer");
-        // Schema contents are irrelevant here: checkOpen() at
-        // DefaultMulticloudDbClient.provisionSchema runs *before* any
-        // delegation to the SPI default, so a closed client throws
-        // CLIENT_CLOSED before the SPI's empty-schema no-op
-        // (MulticloudDbProviderClient.provisionSchema) is ever consulted.
-        // The non-empty schema is kept only to match the shape callers
-        // would normally pass.
-        Map<String, List<String>> schema = Map.of(
-                address.database(), List.of(address.collection()));
-        assertClientClosed(assertThrows(MulticloudDbException.class,
-                () -> throwaway.provisionSchema(schema)),
-                "provisionSchema");
     }
 
     private static void assertClientClosed(MulticloudDbException ex, String operation) {

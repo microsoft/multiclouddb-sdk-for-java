@@ -305,7 +305,7 @@ All application code depends on `multiclouddb-api`. The core types are:
 
 | Type | Purpose |
 |------|---------|
-| `MulticloudDbClient` | Portable interface: `create`, `read`, `update`, `delete`, `upsert`, `query`, `provisionSchema`, `capabilities`, `nativeClient` |
+| `MulticloudDbClient` | Portable interface: `create`, `read`, `update`, `delete`, `upsert`, `query`, `capabilities`, `nativeClient` |
 | `MulticloudDbClientFactory` | Creates a `MulticloudDbClient` by discovering providers via `ServiceLoader` |
 | `MulticloudDbClientConfig` | Builder-pattern config: provider selection, connection, auth, feature flags |
 | `ResourceAddress` | `(database, collection)` pair targeting a container/table |
@@ -336,7 +336,7 @@ Provider modules implement two SPI contracts without importing each other:
 | SPI Interface | Responsibility |
 |---------------|---------------|
 | `MulticloudDbProviderAdapter` | Factory - creates a `MulticloudDbProviderClient` from config; registered via `META-INF/services` |
-| `MulticloudDbProviderClient` | CRUD + query + provisioning + capabilities - called by `DefaultMulticloudDbClient` |
+| `MulticloudDbProviderClient` | CRUD + query + capabilities - called by `DefaultMulticloudDbClient` |
 
 ### Provider Discovery
 
@@ -443,31 +443,13 @@ selection policy, not a negotiated Gateway version. See the
 
 ## Resource Provisioning
 
-The SDK provides a single method to provision an entire schema of databases and
-containers/tables. Parallelism is handled internally - the SDK creates all
-databases concurrently, waits for completion, then creates all containers
-concurrently. Application code does not need to manage threading.
+Provision databases, containers/tables, and any feed infrastructure **outside
+the SDK**, before starting the application. Use provider CLIs, native management
+SDKs, or infrastructure-as-code, and verify schema and readiness in deployment.
+The portable runtime client does not create or alter resources.
 
-```java
-// Define your schema: database name → list of collection/table names
-Map<String, List<String>> schema = Map.of(
-    "admin-db",    List.of("tenants"),
-    "acme-risk-db", List.of("portfolios", "positions", "risk_metrics")
-);
-
-// Single call - SDK handles parallel creation internally
-client.provisionSchema(schema);
-```
-
-| Provider | Database Phase | Container/Table Phase |
-|----------|---------------|----------------------|
-| **Cosmos DB** | Creates databases in parallel (management SDK for cloud, data-plane for emulator) | Creates containers in parallel via data-plane SDK |
-| **DynamoDB** | No-op (DynamoDB has no native database concept) | Creates tables in parallel, waits for ACTIVE status |
-| **Spanner** | No-op (database set at client construction time) | Creates tables in parallel |
-
-You can also call `ensureDatabase()` and `ensureContainer()` individually if
-you need fine-grained control, but `provisionSchema()` is the recommended
-approach for provisioning multiple resources.
+See [external provisioning and migration](docs/guide.md#provisioning-resources-outside-the-sdk)
+for required schemas and CLI/DDL examples.
 
 ---
 
@@ -689,7 +671,7 @@ portfolio risk analytics, and an executive dashboard. Demonstrates:
 - **Database-per-tenant isolation** via `ResourceAddress` routing
 - **Partition-scoped queries** via `QueryRequest.partitionKey()` for efficient
   within-partition reads (e.g., positions within a portfolio)
-- **Auto-provisioning** of databases/containers/tables on startup via `provisionSchema()`
+- **Externally provisioned resources** with documented provider schema conventions
 - **Provider portability** - switch between Cosmos DB and DynamoDB with zero
   code changes
 

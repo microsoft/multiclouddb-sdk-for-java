@@ -8,7 +8,7 @@ package com.multiclouddb.api.changefeed;
  * <p>
  * The portable contract surfaces three event kinds. CREATE / UPDATE distinction
  * and DELETE detection both depend on provider-side configuration that the SDK
- * does not auto-perform on {@link com.multiclouddb.api.MulticloudDbClient#ensureContainer}.
+ * never provisions or alters.
  * See the <em>Change Feeds</em> chapter of {@code docs/guide.md} for the
  * required provisioning per provider (Cosmos AVAD mode, DynamoDB Streams
  * {@code NEW_AND_OLD_IMAGES}, Spanner change-streams with

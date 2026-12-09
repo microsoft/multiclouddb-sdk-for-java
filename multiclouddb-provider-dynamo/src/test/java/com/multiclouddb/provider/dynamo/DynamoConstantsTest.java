@@ -6,8 +6,6 @@ package com.multiclouddb.provider.dynamo;
 import com.multiclouddb.api.OperationNames;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import software.amazon.awssdk.services.dynamodb.model.BillingMode;
-import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
 
 import java.util.List;
 
@@ -77,18 +75,6 @@ class DynamoConstantsTest {
     @DisplayName("TABLE_NAME_SEPARATOR is double underscore")
     void tableNameSeparator() {
         assertEquals("__", DynamoConstants.TABLE_NAME_SEPARATOR);
-    }
-
-    @Test
-    @DisplayName("TABLE_BILLING_MODE is PAY_PER_REQUEST")
-    void tableBillingMode() {
-        assertEquals(BillingMode.PAY_PER_REQUEST, DynamoConstants.TABLE_BILLING_MODE);
-    }
-
-    @Test
-    @DisplayName("KEY_ATTRIBUTE_TYPE is S (String)")
-    void keyAttributeType() {
-        assertEquals(ScalarAttributeType.S, DynamoConstants.KEY_ATTRIBUTE_TYPE);
     }
 
     // ── Paging ───────────────────────────────────────────────────────────────
@@ -207,7 +193,7 @@ class DynamoConstantsTest {
                 OperationNames.CREATE, OperationNames.READ, OperationNames.UPDATE,
                 OperationNames.UPSERT, OperationNames.DELETE, OperationNames.QUERY,
                 OperationNames.QUERY_WITH_TRANSLATION,
-                OperationNames.ENSURE_DATABASE, OperationNames.ENSURE_CONTAINER
+                OperationNames.LIST_CURSORS, OperationNames.READ_CHANGES
         );
         List<String> dynamoSpecific = List.of(
                 DynamoConstants.OP_QUERY_PARTIQL,

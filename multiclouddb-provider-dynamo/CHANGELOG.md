@@ -7,6 +7,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Remove resource provisioning and table creation/readiness waits.
+  Provision resources externally; see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
+  ([PR #160](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/160))
+
 ### Added
 
 - Operation diagnostics with available consumed capacity and native metadata.

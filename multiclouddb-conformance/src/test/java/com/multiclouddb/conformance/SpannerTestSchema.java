@@ -15,8 +15,8 @@ import java.util.concurrent.ExecutionException;
  * includes all columns used across the conformance test suite. Idempotent —
  * safe to call from multiple test classes regardless of execution order.
  * <p>
- * When the database already exists (e.g. created by {@code ensureContainer}
- * with a minimal schema), the table is dropped and recreated with the full
+ * When the database already exists with a minimal schema, the table is
+ * dropped and recreated with the full
  * conformance schema.
  * <p>
  * Project / instance / emulator host are resolved from the same system
