@@ -46,6 +46,17 @@ class MulticloudDbClientConfigTest {
     }
 
     @Test
+    void serviceLoadedAdapterCanDefineItsOwnConnectionAndAuthKeys() throws Exception {
+        var config = MulticloudDbClientConfig.builder().provider(FakeCapabilityGateAdapter.FAKE_PROVIDER)
+                .connection("customEndpoint", "local")
+                .auth("customCredential", "fixture")
+                .build();
+        try (var client = MulticloudDbClientFactory.create(config)) {
+            assertEquals(FakeCapabilityGateAdapter.FAKE_PROVIDER, client.providerId());
+        }
+    }
+
+    @Test
     void userAgentSuffixDefaultsToNull() {
         MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
                 .provider(ProviderId.COSMOS)

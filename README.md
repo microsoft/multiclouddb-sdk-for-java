@@ -405,6 +405,9 @@ All configuration flows through `MulticloudDbClientConfig` or a `.properties` fi
 | `multiclouddb.auth.*` | Authentication properties | `accessKeyId`, `secretAccessKey` |
 | `multiclouddb.feature.*` | Feature flags | Provider-specific opt-ins |
 
+Built-in providers reject unrecognized `connection` and `auth` keys at client creation.
+See the [configuration reference](docs/configuration.md) for the case-sensitive keys each provider accepts.
+
 ### Cosmos DB connection properties
 
 | Key | Value |

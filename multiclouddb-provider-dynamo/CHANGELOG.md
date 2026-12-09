@@ -20,6 +20,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Client creation rejects unknown or misplaced connection and auth keys.
+  Put `region` and `endpoint` in `connection`, and static credentials in `auth`.
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>`, retaining capacity and metadata on the response.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.

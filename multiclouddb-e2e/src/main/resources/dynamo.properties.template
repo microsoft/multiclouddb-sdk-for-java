@@ -26,7 +26,6 @@ multiclouddb.collection=products
 
 # --- Connection ----------------------------------------------------------------
 multiclouddb.connection.region=us-east-1
-multiclouddb.connection.requestTimeoutSeconds=30
 
 # --- Auth (static credentials) -------------------------------------------------
 # Leave these commented out to use the default AWS credential chain instead.

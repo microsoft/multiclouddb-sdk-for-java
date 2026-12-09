@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
  * <li>{@code endpoint} — Cosmos account endpoint URL (required)</li>
  * <li>{@code key} — Cosmos account key (optional; omit to use
  *     {@link DefaultAzureCredentialBuilder})</li>
+ * <li>{@code tenantId} — optional tenant ID for {@link DefaultAzureCredentialBuilder}</li>
  * <li>{@code consistencyLevel} — read consistency override (optional; omit to
  *     inherit the Cosmos account's default consistency level). Accepted values
  *     (case-insensitive): {@code STRONG}, {@code EVENTUAL}.
@@ -40,6 +41,8 @@ import java.util.regex.Pattern;
 public class CosmosProviderClient implements MulticloudDbProviderClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(CosmosProviderClient.class);
+    private static final List<String> CONNECTION_KEYS = List.of(CosmosConstants.CONFIG_ENDPOINT,
+            CosmosConstants.CONFIG_KEY, CosmosConstants.CONFIG_TENANT_ID, CosmosConstants.CONFIG_CONSISTENCY_LEVEL);
 
     private final CosmosClient cosmosClient;
     private final MulticloudDbClientConfig config;
@@ -70,8 +73,8 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param config client configuration carrying connection, auth, and options
      * @throws IllegalArgumentException if {@code connection.endpoint} is missing or blank,
      *                                  or if {@code connection.consistencyLevel} is present
-     *                                  but not a valid consistency level value, or if a removed
-     *                                  transport option is present
+     *                                  but not a valid consistency level value, or if a
+     *                                  connection or auth key is unsupported
      * @throws MulticloudDbException with category {@code UNSUPPORTED_CAPABILITY}
      *         if extended Change Feed retention is requested while unsupported
      */
@@ -86,6 +89,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                             "capability", Capability.EXTENDED_CHANGE_FEED_HISTORY,
                             "requestedRetention", config.changeFeed().extendedRetention().orElseThrow().toString())));
         }
+        validateConfigKeys(config);
         this.config = config;
         String endpoint = config.connection().get(CosmosConstants.CONFIG_ENDPOINT);
         String key      = config.connection().get(CosmosConstants.CONFIG_KEY);
@@ -94,7 +98,6 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             throw new IllegalArgumentException(CosmosConstants.ERR_ENDPOINT_REQUIRED);
         }
 
-        validateTransportConfig(config);
         String consistencyStr = config.connection().get(CosmosConstants.CONFIG_CONSISTENCY_LEVEL);
         ConsistencyLevel readConsistencyOverride = consistencyStr == null
                 ? null
@@ -148,7 +151,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         LOG.info("Cosmos read consistency: {}", readConsistencyOverride != null ? readConsistencyOverride : "account default");
     }
 
-    private static void validateTransportConfig(MulticloudDbClientConfig config) {
+    private static void validateConfigKeys(MulticloudDbClientConfig config) {
         if (config.connection().containsKey(CosmosConstants.REMOVED_CONNECTION_MODE_CONFIG)) {
             throw new IllegalArgumentException(
                     "Cosmos connection property '" + CosmosConstants.REMOVED_CONNECTION_MODE_CONFIG
@@ -166,6 +169,16 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         }
         if (config.connection().containsKey(CosmosConstants.REMOVED_THIN_CLIENT_CONFIG)) {
             throw unsupportedGatewayVersionOption(CosmosConstants.REMOVED_THIN_CLIENT_CONFIG);
+        }
+        Set<String> unknown = new TreeSet<>(config.connection().keySet());
+        unknown.removeAll(CONNECTION_KEYS);
+        if (!unknown.isEmpty()) {
+            throw new IllegalArgumentException("Unknown Cosmos connection keys: " + unknown
+                    + ". Supported keys: " + String.join(", ", CONNECTION_KEYS));
+        }
+        if (!config.auth().isEmpty()) {
+            throw new IllegalArgumentException("Unknown Cosmos auth keys: " + new TreeSet<>(config.auth().keySet())
+                    + ". Supported keys: none. Use the connection map for Cosmos credentials.");
         }
     }
 

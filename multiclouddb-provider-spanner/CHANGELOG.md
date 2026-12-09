@@ -29,6 +29,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Client creation rejects unknown connection keys and any `auth` entries.
+  Per-collection `changeStream.<collection>` connection overrides remain valid.
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>` with diagnostics on the response.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.

@@ -173,6 +173,8 @@ if (client.capabilities().isSupported(Capability.ORDER_BY)) {
 
 ## Provider configuration
 
+Pass the target collection or table in `ResourceAddress`, not in the provider's connection map.
+
 ### Cosmos DB
 
 Environment variables / system properties:
@@ -189,11 +191,11 @@ MulticloudDbClientConfig cosmosConfig = MulticloudDbClientConfig.builder()
 	.provider(ProviderId.COSMOS)
 	.connection(Map.of(
 		"endpoint", "https://myaccount.documents.azure.com:443/",
-		"database", "mydb",
-		"container", "items"))
-	.auth(Map.of("key", System.getenv("COSMOS_KEY")))
+		"key", System.getenv("COSMOS_KEY")))
 	.build();
 ```
+
+This key-based example assumes `COSMOS_KEY` is set. Omit the `key` entry to use Azure Identity.
 
 ### DynamoDB
 
@@ -210,9 +212,7 @@ Environment variables / system properties:
 ```java
 MulticloudDbClientConfig dynamoConfig = MulticloudDbClientConfig.builder()
 	.provider(ProviderId.DYNAMO)
-	.connection(Map.of(
-		"region", "us-west-2",
-		"table", "my-table"))
+	.connection("region", "us-west-2")
 	.auth(Map.of())  // uses AWS default credential chain
 	.build();
 ```
@@ -233,10 +233,9 @@ Environment variables / system properties:
 MulticloudDbClientConfig spannerConfig = MulticloudDbClientConfig.builder()
 	.provider(ProviderId.SPANNER)
 	.connection(Map.of(
-		"project", "my-project",
-		"instance", "my-instance",
-		"database", "my-db",
-		"table", "items"))
+		"projectId", "my-project",
+		"instanceId", "my-instance",
+		"databaseId", "my-db"))
 	.auth(Map.of())  // uses Google default credentials
 	.build();
 ```
