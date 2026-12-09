@@ -56,6 +56,15 @@ public final class MulticloudDbError {
         return operation;
     }
 
+    /**
+     * Indicates whether another attempt may succeed after backoff. The hint is
+     * specific to the failure, not a property of the category or a guarantee
+     * that replaying the operation is safe. A write may have committed even
+     * when its response was lost; verify the outcome or ensure idempotency
+     * before retrying.
+     *
+     * @return the retry hint for this failure
+     */
     public boolean retryable() {
         return retryable;
     }

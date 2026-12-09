@@ -8,6 +8,11 @@ import com.multiclouddb.api.MulticloudDbException;
 import com.google.cloud.spanner.ErrorCode;
 import com.google.cloud.spanner.SpannerException;
 import com.google.cloud.spanner.SpannerExceptionFactory;
+import com.google.protobuf.Duration;
+import com.google.rpc.RetryInfo;
+import io.grpc.Metadata;
+import io.grpc.Status;
+import io.grpc.protobuf.ProtoUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,6 +25,37 @@ import static org.junit.jupiter.api.Assertions.*;
  * to the correct portable error categories.
  */
 class SpannerErrorMappingTest {
+
+    @ParameterizedTest
+    @CsvSource({
+            "ordinary internal failure, PROVIDER_ERROR, false",
+            "stream terminated by RST_STREAM, TRANSIENT_FAILURE, true",
+            "Received unexpected EOS on DATA frame from server, TRANSIENT_FAILURE, true"
+    })
+    void internalClassificationUsesNativeTransportSignal(String description, String category, boolean retryable) {
+        var nativeError = SpannerExceptionFactory.newSpannerException(
+                Status.INTERNAL.withDescription(description).asRuntimeException());
+        var failure = SpannerErrorMapper.map(nativeError, "read");
+        assertEquals(MulticloudDbErrorCategory.fromString(category), failure.error().category());
+        assertEquals(retryable, failure.error().retryable());
+        assertEquals(13, failure.error().statusCode());
+        assertSame(nativeError, failure.getCause());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1, false", "0, false", "250, true"})
+    void resourceExhaustionPreservesNativeRetryHint(int delayMillis, boolean retryable) {
+        var trailers = new Metadata();
+        if (delayMillis >= 0) {
+            trailers.put(ProtoUtils.keyForProto(RetryInfo.getDefaultInstance()), RetryInfo.newBuilder()
+                    .setRetryDelay(Duration.newBuilder().setNanos(delayMillis * 1_000_000)).build());
+        }
+        var nativeError = SpannerExceptionFactory.newSpannerException(Status.RESOURCE_EXHAUSTED.asRuntimeException(trailers));
+        var error = SpannerErrorMapper.map(nativeError, "read").error();
+        assertEquals(MulticloudDbErrorCategory.THROTTLED, error.category());
+        assertEquals(retryable, error.retryable());
+        assertEquals(8, error.statusCode());
+    }
 
     @ParameterizedTest(name = "gRPC {0} -> {1}")
     @CsvSource({

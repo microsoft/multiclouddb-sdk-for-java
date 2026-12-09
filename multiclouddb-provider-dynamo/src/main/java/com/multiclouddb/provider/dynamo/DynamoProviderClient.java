@@ -30,6 +30,7 @@ import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.core.client.config.SdkAdvancedClientOption;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
@@ -170,6 +171,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             builder.credentialsProvider(
                     StaticCredentialsProvider.create(
                             AwsBasicCredentials.create(accessKey, secretKey)));
+        } else {
+            builder.addPlugin(DynamoDefaultCredentialsProvider::wrapDefaultChain);
         }
 
         this.dynamoClient = builder.build();
@@ -237,7 +240,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             logItemDiagnostics(OperationNames.CREATE, address, pointRequestId(response),
                     response.consumedCapacity());
             return new OperationResponse<>(null, pointDiagnostics(OperationNames.CREATE, response, response.consumedCapacity()));
-        } catch (DynamoDbException e) {
+        } catch (DynamoDbException | SdkClientException e) {
             throw DynamoErrorMapper.map(e, OperationNames.CREATE);
         }
     }
@@ -291,7 +294,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             }
             return new OperationResponse<>(new DocumentResult(doc, metadata),
                     pointDiagnostics(OperationNames.READ, response, response.consumedCapacity()));
-        } catch (DynamoDbException e) {
+        } catch (DynamoDbException | SdkClientException e) {
             throw DynamoErrorMapper.map(e, OperationNames.READ);
         }
     }
@@ -359,7 +362,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     false,
                     e.statusCode(),
                     details), e).withDiagnostics(DynamoDiagnosticsMapper.from(e, OperationNames.UPDATE));
-        } catch (DynamoDbException e) {
+        } catch (DynamoDbException | SdkClientException e) {
             throw DynamoErrorMapper.map(e, OperationNames.UPDATE);
         }
     }
@@ -400,7 +403,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             logItemDiagnostics(OperationNames.UPSERT, address, pointRequestId(response),
                     response.consumedCapacity());
             return new OperationResponse<>(null, pointDiagnostics(OperationNames.UPSERT, response, response.consumedCapacity()));
-        } catch (DynamoDbException e) {
+        } catch (DynamoDbException | SdkClientException e) {
             throw DynamoErrorMapper.map(e, OperationNames.UPSERT);
         }
     }
@@ -438,7 +441,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             logItemDiagnostics(OperationNames.DELETE, address, pointRequestId(response),
                     response.consumedCapacity());
             return new OperationResponse<>(null, pointDiagnostics(OperationNames.DELETE, response, response.consumedCapacity()));
-        } catch (DynamoDbException e) {
+        } catch (DynamoDbException | SdkClientException e) {
             throw DynamoErrorMapper.map(e, OperationNames.DELETE);
         }
     }
@@ -533,7 +536,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             }
             return executeScanWithFilter(tableName, query.expression(), query.parameters(),
                     pageSize, exclusiveStartKey);
-        } catch (DynamoDbException e) {
+        } catch (DynamoDbException | SdkClientException e) {
             throw DynamoErrorMapper.map(e, OperationNames.QUERY);
         }
     }
@@ -626,7 +629,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     java.time.Duration.between(queryStart, java.time.Instant.now()));
 
             return new OperationResponse<>(new QueryPage(items, response.nextToken()), diag);
-        } catch (DynamoDbException e) {
+        } catch (DynamoDbException | SdkClientException e) {
             throw DynamoErrorMapper.map(e, OperationNames.QUERY);
         }
     }

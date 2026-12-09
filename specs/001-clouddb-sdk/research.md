@@ -219,6 +219,10 @@ This appendix is **non-normative**. It records Java SDK behaviors that impact th
 
 ### Retries
 
+Keep failure classification separate from the retry hint: the same native
+status can describe a temporary transport error or a persistent condition.
+Neither signal establishes whether a timed-out write took effect.
+
 #### Cosmos: throttling and non-idempotent write retries
 
 - Throttling (HTTP 429) retries are first-class and configurable via `ThrottlingRetryOptions`.

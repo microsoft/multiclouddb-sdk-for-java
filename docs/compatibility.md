@@ -89,18 +89,37 @@ The raw HTTP or gRPC status code is also available via `error.statusCode()`.
 
 | Category  | Cosmos DB  | DynamoDB  | Spanner  |
 |-----------|------------|-----------|----------|
-| `INVALID_REQUEST`  | HTTP 400, 413  | ValidationException, HTTP 400  | INVALID_ARGUMENT, FAILED_PRECONDITION  |
-| `AUTHENTICATION_FAILED`  | HTTP 401  | UnrecognizedClientException, HTTP 401/403  | UNAUTHENTICATED  |
+| `INVALID_REQUEST`  | HTTP 400, 413  | ValidationException, HTTP 400 fallback  | INVALID_ARGUMENT, FAILED_PRECONDITION  |
+| `AUTHENTICATION_FAILED`  | HTTP 401  | Credential resolution failure, UnrecognizedClientException, known token/signature errors, HTTP 401/403 fallback  | UNAUTHENTICATED  |
 | `AUTHORIZATION_FAILED`  | HTTP 403  | AccessDeniedException  | PERMISSION_DENIED  |
 | `NOT_FOUND`  | HTTP 404  | ResourceNotFoundException, HTTP 404; update existence-condition failure | NOT_FOUND  |
 | `CONFLICT` (409 - duplicate key)  | HTTP 409  | `ConditionalCheckFailedException` from `create()` - `attribute_not_exists` guard fails when the item already exists  | ALREADY_EXISTS  |
 | `CONFLICT` (412 - precondition)  | HTTP 412  | Other native conditional failures¹ | ABORTED  |
 | `THROTTLED`  | HTTP 429  | ProvisionedThroughputExceededException, ThrottlingException  | RESOURCE_EXHAUSTED  |
-| `TRANSIENT_FAILURE`  | HTTP 449, 500, 502, 503  | HTTP 500–5xx  | UNAVAILABLE  |
+| `TRANSIENT_FAILURE`  | HTTP 449, 500, 502, 503  | Socket timeouts/connection failures, HTTP 500/502/503  | UNAVAILABLE, natively retryable INTERNAL transport failures  |
 | `PERMANENT_FAILURE`  | -  | ItemCollectionSizeLimitExceededException  | -  |
 | `UNSUPPORTED_CAPABILITY`  | HTTP 400 with AVAD-not-enabled fingerprint (`providerDetails.reason="avad_not_enabled"`)  | `InvalidArgumentException` / `ResourceNotFoundException` for streams not enabled (`reason="stream_not_enabled"`)  | UNIMPLEMENTED, plus change-stream-not-provisioned (`reason="stream_not_enabled"`)  |
 | `CURSOR_EXPIRED` (change-feed) | HTTP 410 GONE (`reason="PROVIDER_TRIMMED"`)  | `TrimmedDataAccessException` (`reason="PROVIDER_TRIMMED"`), `ExpiredIteratorException` (`reason="ITERATOR_EXPIRED"`)  | `INVALID_ARGUMENT` / `OUT_OF_RANGE` / `NOT_FOUND` for partition outside retention (`reason="PROVIDER_TRIMMED"`)  |
-| `PROVIDER_ERROR`  | Other  | Other  | INTERNAL, Other  |
+| `PROVIDER_ERROR`  | Other  | Other  | Non-retryable INTERNAL, other unmapped errors  |
+
+`retryable()` is a per-failure hint, not a category lookup or a guarantee of
+safe replay. In particular, Spanner `RESOURCE_EXHAUSTED` remains `THROTTLED`:
+ordinary failures with no positive server retry delay have a false hint, while
+those with a positive delay have a true hint. A missing delay alone does not
+identify the cause. See [Error Handling](guide.md#error-handling) before retrying writes.
+
+**Behavior change for existing callers:** DynamoDB CRUD and query operations
+now classify socket timeouts and connection resets as `TRANSIENT_FAILURE` (true)
+and failures resolving the default AWS credentials as `AUTHENTICATION_FAILED`
+(false), instead of the undifferentiated `PROVIDER_ERROR` (false). Neither has
+an HTTP status. For service responses, `ExpiredTokenException`,
+`MissingAuthenticationTokenException`, `IncompleteSignatureException`, and
+`InvalidSignatureException` now select `AUTHENTICATION_FAILED` rather than
+`INVALID_REQUEST` on HTTP 400; the raw status and false hint are unchanged.
+Spanner `INTERNAL` failures that the native SDK marks retryable now select
+`TRANSIENT_FAILURE` instead of `PROVIDER_ERROR`, with the same true hint and
+gRPC status 13. Review application error handlers, retry policies, and metrics
+that branch on these values; no Java signature changed.
 
 Document size limits depend on the provider. The SDK does not check payload size before sending a write. If a write fails because the payload is too large, reduce the payload or split the data across multiple documents before retrying; retrying the same payload will not resolve the error.
 
@@ -109,7 +128,7 @@ Do not rely on the error category alone to identify size failures. Cosmos HTTP 4
 Cosmos HTTP 413 previously mapped to `PROVIDER_ERROR`. This category change can
 affect application switches, metrics and custom retry policies. The native
 status, message, cause, provider details and diagnostics are preserved, and
-`retryable` remains false. Other status mappings are unchanged.
+`retryable` remains false. Other Cosmos status mappings are unchanged.
 
 > ¹ The portable API does not expose ETag-based conditional writes.
 
