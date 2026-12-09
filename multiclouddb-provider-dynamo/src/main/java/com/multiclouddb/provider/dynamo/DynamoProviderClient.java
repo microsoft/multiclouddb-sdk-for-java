@@ -60,7 +60,6 @@ import software.amazon.awssdk.services.dynamodb.model.ScanRequest;
 import software.amazon.awssdk.services.dynamodb.model.ScanResponse;
 import software.amazon.awssdk.services.dynamodb.model.QueryResponse;
 import software.amazon.awssdk.services.dynamodb.model.TableStatus;
-import software.amazon.awssdk.services.dynamodb.waiters.DynamoDbWaiter;
 import software.amazon.awssdk.http.SdkHttpResponse;
 
 import java.math.BigDecimal;
@@ -92,7 +91,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
     private final DynamoDbClient dynamoClient;
     private final DynamoChangeFeedReader changeFeedReader;
     /**
-     * Lifecycle flag flipped by {@link #close()}. Public CRUD/query/provisioning
+     * Lifecycle flag flipped by {@link #close()}. Public CRUD/query/feed
      * entry points consult {@link #checkOpen(String)} first so a post-close call
      * always surfaces {@link MulticloudDbErrorCategory#CLIENT_CLOSED} instead of
      * leaking the {@code IllegalStateException} that the AWS SDK would throw
@@ -1041,140 +1040,6 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     ProviderId.DYNAMO, OperationNames.READ_CHANGES, false, java.util.Map.of()));
         }
         return changeFeedReader.readChanges(dynamoClient, address, resolveTableName(address), cursor, options);
-    }
-
-    // ── Provisioning ────────────────────────────────────────────────────────
-
-    /**
-     * No-op — DynamoDB has no native database concept.
-     * The database dimension is encoded into table names by
-     * {@link #resolveTableName(ResourceAddress)}.
-     */
-    @Override
-    public void ensureDatabase(String database) {
-        checkOpen(OperationNames.ENSURE_DATABASE);
-        LOG.debug("ensureDatabase is a no-op for DynamoDB (database={})", database);
-    }
-
-    /**
-     * Ensures the specified DynamoDB table exists and is {@code ACTIVE}, creating it if
-     * absent.
-     * <p>
-     * The table is created with:
-     * <ul>
-     *   <li>Hash key: {@code partitionKey} (STRING)</li>
-     *   <li>Range key: {@code sortKey} (STRING)</li>
-     *   <li>Billing mode: {@code PAY_PER_REQUEST} (on-demand)</li>
-     * </ul>
-     * The method handles all intermediate table states gracefully:
-     * <ul>
-     *   <li>{@code null} (does not exist) — creates the table and waits for ACTIVE.</li>
-     *   <li>{@code ACTIVE} — no-op.</li>
-     *   <li>{@code CREATING} / {@code UPDATING} — waits for ACTIVE.</li>
-     *   <li>{@code DELETING} — waits for deletion to complete, then creates.</li>
-     * </ul>
-     * Race conditions ({@link ResourceInUseException}) are silently ignored.
-     *
-     * @param address the logical database + collection; the physical table name is
-     *                resolved via {@link #resolveTableName}
-     * @throws com.multiclouddb.api.MulticloudDbException on any unrecoverable DynamoDB error
-     */
-    @Override
-    public void ensureContainer(ResourceAddress address) {
-        checkOpen(OperationNames.ENSURE_CONTAINER);
-        String tableName = resolveTableName(address);
-        try {
-            TableStatus status = describeTableStatus(tableName);
-
-            if (status == null) {
-                createTableAndWait(tableName);
-            } else if (status == TableStatus.ACTIVE) {
-                LOG.info("DynamoDB table already exists and is ACTIVE: {}", tableName);
-            } else if (status == TableStatus.CREATING || status == TableStatus.UPDATING) {
-                LOG.info("DynamoDB table {} is in {} state, waiting for ACTIVE", tableName, status);
-                waitForTableActive(tableName);
-            } else if (status == TableStatus.DELETING) {
-                LOG.info("DynamoDB table {} is DELETING, waiting for deletion to complete", tableName);
-                try (DynamoDbWaiter waiter = DynamoDbWaiter.builder().client(dynamoClient).build()) {
-                    waiter.waitUntilTableNotExists(DescribeTableRequest.builder()
-                            .tableName(tableName).build());
-                }
-                createTableAndWait(tableName);
-            }
-        } catch (ResourceInUseException e) {
-            // Table already exists (race condition) - safe to ignore
-            LOG.debug("DynamoDB table already exists (race): {}", tableName);
-        } catch (DynamoDbException e) {
-            throw DynamoErrorMapper.map(e, OperationNames.ENSURE_CONTAINER);
-        }
-    }
-
-    /**
-     * Describes the current status of the given DynamoDB table.
-     *
-     * @param tableName the physical DynamoDB table name
-     * @return the {@link TableStatus}, or {@code null} if the table does not exist
-     */
-    private TableStatus describeTableStatus(String tableName) {
-        try {
-            DescribeTableResponse response = dynamoClient.describeTable(
-                    DescribeTableRequest.builder().tableName(tableName).build());
-            return response.table().tableStatus();
-        } catch (ResourceNotFoundException e) {
-            return null;
-        }
-    }
-
-    /**
-     * Creates a DynamoDB table with the SDK's standard schema and waits until it is
-     * {@code ACTIVE}.
-     * <p>
-     * Schema: hash key {@code partitionKey} (STRING) + range key {@code sortKey}
-     * (STRING), billing mode {@code PAY_PER_REQUEST}.
-     *
-     * @param tableName the physical table name to create
-     */
-    private void createTableAndWait(String tableName) {
-        CreateTableRequest request = CreateTableRequest.builder()
-                .tableName(tableName)
-                .keySchema(
-                        KeySchemaElement.builder()
-                                .attributeName(DynamoConstants.ATTR_PARTITION_KEY)
-                                .keyType(KeyType.HASH)
-                                .build(),
-                        KeySchemaElement.builder()
-                                .attributeName(DynamoConstants.ATTR_SORT_KEY)
-                                .keyType(KeyType.RANGE)
-                                .build())
-                .attributeDefinitions(
-                        AttributeDefinition.builder()
-                                .attributeName(DynamoConstants.ATTR_PARTITION_KEY)
-                                .attributeType(DynamoConstants.KEY_ATTRIBUTE_TYPE)
-                                .build(),
-                        AttributeDefinition.builder()
-                                .attributeName(DynamoConstants.ATTR_SORT_KEY)
-                                .attributeType(DynamoConstants.KEY_ATTRIBUTE_TYPE)
-                                .build())
-                .billingMode(DynamoConstants.TABLE_BILLING_MODE)
-                .build();
-
-        dynamoClient.createTable(request);
-        LOG.info("Created DynamoDB table: {}, waiting for ACTIVE status", tableName);
-        waitForTableActive(tableName);
-    }
-
-    /**
-     * Blocks until the given DynamoDB table reaches {@code ACTIVE} status using the
-     * AWS SDK's built-in waiter.
-     *
-     * @param tableName the physical table name to wait on
-     */
-    private void waitForTableActive(String tableName) {
-        try (DynamoDbWaiter waiter = DynamoDbWaiter.builder().client(dynamoClient).build()) {
-            waiter.waitUntilTableExists(DescribeTableRequest.builder()
-                    .tableName(tableName).build());
-        }
-        LOG.info("DynamoDB table is ACTIVE: {}", tableName);
     }
 
     /**

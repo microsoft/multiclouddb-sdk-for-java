@@ -5,8 +5,6 @@ package com.multiclouddb.conformance;
 
 import com.azure.cosmos.CosmosClient;
 import com.azure.cosmos.CosmosClientBuilder;
-import com.azure.cosmos.CosmosDatabase;
-import com.azure.cosmos.models.CosmosContainerProperties;
 import com.google.cloud.spanner.*;
 import com.multiclouddb.api.*;
 import com.multiclouddb.api.changefeed.ChangeFeedConfig;
@@ -35,9 +33,21 @@ class ChangeFeedCapabilityGateTest {
     private static final ResourceAddress ADDRESS = new ResourceAddress("db", "items");
 
     @Test
+    void runtimeClientsDoNotExposeResourceManagement() {
+        for (Class<?> type : List.of(MulticloudDbClient.class, MulticloudDbProviderClient.class,
+                com.multiclouddb.api.internal.DefaultMulticloudDbClient.class,
+                CosmosProviderClient.class, DynamoProviderClient.class, SpannerProviderClient.class)) {
+            for (var method : type.getMethods()) {
+                assertFalse(List.of("ensureDatabase", "ensureContainer", "provisionSchema")
+                                .contains(method.getName()),
+                        () -> type.getName() + " exposes resource management: " + method.getName());
+            }
+        }
+    }
+
+    @Test
     void cosmosGatesPublicAndSpiCallsWithoutFeedProvisioning() throws Exception {
         var sdk = mock(CosmosClient.class);
-        var database = mock(CosmosDatabase.class);
         var config = MulticloudDbClientConfig.builder().provider(ProviderId.COSMOS)
                 .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
                 .build();
@@ -47,14 +57,7 @@ class ChangeFeedCapabilityGateTest {
              var provider = new CosmosProviderClient(config);
              var client = MulticloudDbClientFactory.create(config)) {
             assertFeedGated(provider, client);
-            verifyNoInteractions(sdk, database);
-            when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
-            provider.ensureContainer(ADDRESS);
-            var properties = org.mockito.ArgumentCaptor.forClass(CosmosContainerProperties.class);
-            verify(database).createContainerIfNotExists(properties.capture());
-            assertEquals(Duration.ZERO, properties.getValue().getChangeFeedPolicy()
-                    .getRetentionDurationForAllVersionsAndDeletesPolicy());
-            verifyNoMoreInteractions(database);
+            verifyNoInteractions(sdk);
         }
     }
 
@@ -82,8 +85,6 @@ class ChangeFeedCapabilityGateTest {
     void spannerGatesPublicAndSpiCallsWithoutCreatingChangeStream() throws Exception {
         var sdk = mock(Spanner.class);
         var database = mock(DatabaseClient.class);
-        var context = mock(ReadContext.class);
-        var rows = mock(ResultSet.class);
         var builder = mock(SpannerOptions.Builder.class, RETURNS_SELF);
         var options = mock(SpannerOptions.class);
         when(builder.build()).thenReturn(options);
@@ -99,12 +100,6 @@ class ChangeFeedCapabilityGateTest {
                 verify(sdk, times(2)).getDatabaseClient(any(DatabaseId.class));
                 verifyNoMoreInteractions(sdk);
                 verifyNoInteractions(database);
-                when(database.singleUse()).thenReturn(context);
-                when(context.executeQuery(any(Statement.class))).thenReturn(rows);
-                provider.ensureContainer(ADDRESS);
-                verify(sdk, never()).getDatabaseAdminClient();
-                verify(context).executeQuery(any(Statement.class));
-                verifyNoMoreInteractions(context);
             }
         }
     }

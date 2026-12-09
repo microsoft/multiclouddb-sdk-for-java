@@ -1,4 +1,4 @@
-# Implementation Plan: Multicloud DB SDK — Portable Query Expression Language, Resource Provisioning & Partition-Key-Scoped Queries
+# Implementation Plan: Multicloud DB SDK — Portable Query Expression Language, External Resource Provisioning & Partition-Key-Scoped Queries
 
 **Branch**: `001-clouddb-sdk` | **Date**: 2026-01-24 | **Spec**: [spec.md](spec.md)
 **Input**: Feature specification from `/specs/001-clouddb-sdk/spec.md` (FR-022 through FR-038, SC-006 through SC-012)
@@ -13,15 +13,12 @@ Add a portable query expression language to the Multicloud DB SDK. Developers wr
 
 A native expression mode allows provider-specific syntax to bypass the translator. Expression validation catches unsupported functions, missing parameters, and malformed syntax before execution.
 
-Additionally, the SDK provides portable resource provisioning via `ensureDatabase(String)`, `ensureContainer(ResourceAddress)`, and `provisionSchema(Map<String, List<String>>)`. The first two methods create individual database and collection resources. `provisionSchema` is a higher-level bulk API that creates all databases in parallel, waits for completion, then creates all containers in parallel using a bounded thread pool. Applications can provision their entire schema with a single call:
-
-- **Cosmos DB** → `createDatabaseIfNotExists` + `createContainerIfNotExists` (partition key: `/partitionKey`); in RBAC mode, uses Azure Resource Manager SDK for database creation
-- **DynamoDB** → No-op for database (no explicit concept); `CreateTable` with hash key (`partitionKey`) + sort key (`sortKey`), PAY_PER_REQUEST billing
-- **Spanner** → No-op for database; DDL `CREATE TABLE` with `partitionKey STRING(MAX)`, `sortKey STRING(MAX)`, `data STRING(MAX)`, primary key `(partitionKey, sortKey)`
-
-The Cosmos DB provider also supports `DefaultAzureCredential` as a fallback when no account key is provided, enabling Managed Identity, Azure CLI, and environment variable authentication. When using RBAC credentials, the provider uses `azure-resourcemanager-cosmos` (Azure Resource Manager SDK) for database creation because Cosmos data-plane RBAC does not support control-plane operations.
-
-Provisioning methods are idempotent and handle concurrent creation race conditions gracefully.
+Resource provisioning is outside the SDK. The former `ensureDatabase`,
+`ensureContainer`, and `provisionSchema` APIs, provider implementations, and
+parallel provisioning executor are removed. Deployment tooling creates resources
+and verifies schema/readiness using the [external provisioning guide](../../docs/guide.md#provisioning-resources-outside-the-sdk).
+The Cosmos provider retains DefaultAzureCredential fallback for runtime data
+access; no ARM SDK or runtime management permissions are required.
 
 Finally, the SDK supports **partition-key-scoped queries** via an optional `partitionKey` field on `QueryRequest`. When set, each provider uses its native efficient mechanism to scope the query to items sharing that partition key value:
 
@@ -59,9 +56,9 @@ The SDK is fully implemented with CRUD + query + paging + conformance tests (47 
 4. DynamoDB backend switches from Scan + FilterExpression to PartiQL `executeStatement`
 5. New `Capability` constants for query DSL features
 6. Conformance tests for expression translation across all providers
-7. `ensureDatabase` and `ensureContainer` methods on `MulticloudDbClient` (public API) and `MulticloudDbProviderClient` (SPI with default no-ops)
-8. Per-provider provisioning implementations (Cosmos, DynamoDB, Spanner)
-9. Provisioning delegation with diagnostics/timing in `DefaultMulticloudDbClient`
+7. Remove resource-management methods from the public client, wrapper, SPI, and built-in providers
+8. Move test setup to native SDK fixtures; E2E resources are deployment prerequisites
+9. Document external schemas, readiness, and migration rather than provisioning delegation
 10. `QueryRequest` gains optional `partitionKey` field for partition-scoped queries
 11. Provider query methods use native partition-scoping when `partitionKey` is set
 12. Sample app data model updated to use `Key.of(partitionKey, sortKey)` for co-location
@@ -76,7 +73,7 @@ The SDK is fully implemented with CRUD + query + paging + conformance tests (47 
 **Project Type**: Multi-module Maven library (7 modules)
 **Performance Goals**: Expression translation overhead < 1ms per query (thin wrapper principle)
 **Constraints**: Map/Object public payloads and application-owned mapping. Cursor JSON callbacks use JDK Function/BiFunction with neutral Object targets, distinct from POJO mapping and Spanner's internal Gson processing. Preserve JSON cursor tokens using the [application-owned compatibility profile](../../docs/guide.md#application-owned-json-processing); no binary codec or API-selected JSON fallback. Spanner retains its storage formats and legacy corruption handling. Write validation checks neutral values and at most 32 nested Map/List levels below the root, without a common byte estimate; native SDKs/services decide size acceptance. Cursor/read parser limits remain separate. The query-expression parser remains hand-written (no ANTLR/grammar-generator dependency). See [current data contracts](data-model.md#document).
-**Scale/Scope**: ~25 new/modified Java source files, ~30 new test cases for expression translation, provisioning API across 7 files, cloud authentication (DefaultAzureCredential + ARM management SDK) in Cosmos provider
+**Scale/Scope**: ~25 new/modified Java source files, ~30 new test cases for expression translation, resource-management API removal across the client and providers, native test-only resource setup, and external provisioning guidance. Cosmos runtime authentication retains DefaultAzureCredential without an ARM management SDK.
 
 ## Constitution Check
 
@@ -117,7 +114,7 @@ specs/001-clouddb-sdk/
 
 ```text
 multiclouddb-api/src/main/java/com/multiclouddb/api/
-├── MulticloudDbClient.java              # MODIFIED: add ensureDatabase + ensureContainer + provisionSchema
+├── MulticloudDbClient.java              # Data-access API only; resource management removed
 ├── QueryRequest.java               # MODIFIED: add nativeExpression field + partitionKey field
 ├── QueryPage.java                  # Data-only page inside OperationResponse<QueryPage>
 ├── Capability.java                 # MODIFIED: add query DSL capabilities
@@ -141,23 +138,23 @@ multiclouddb-api/src/main/java/com/multiclouddb/api/
 │   └── ExpressionTranslator.java   # NEW: SPI — translate Expression AST → native string
 
 multiclouddb-api/src/main/java/com/multiclouddb/api/internal/
-└── DefaultMulticloudDbClient.java       # MODIFIED: provisioning delegation (ensureDatabase/ensureContainer/provisionSchema) with diagnostics/timing
+└── DefaultMulticloudDbClient.java       # Data-operation delegation and diagnostics
 
 multiclouddb-api/src/main/java/com/multiclouddb/api/spi/  (NOTE: SPI interface lives in multiclouddb-api)
-└── MulticloudDbProviderClient.java      # MODIFIED: add default no-op ensureDatabase + ensureContainer; add default parallel provisionSchema
+└── MulticloudDbProviderClient.java      # Data-access SPI; provisioning methods removed
 
 multiclouddb-provider-cosmos/src/main/java/com/multiclouddb/provider/cosmos/
-├── CosmosProviderClient.java       # MODIFIED: use translator for portable expressions + provisioning + DefaultAzureCredential + ARM management SDK
+├── CosmosProviderClient.java       # MODIFIED: portable expressions + DefaultAzureCredential for data access; no resource management
 ├── CosmosExpressionTranslator.java # NEW: AST → Cosmos SQL
 └── CosmosCapabilities.java         # MODIFIED: add query DSL capabilities
 
 multiclouddb-provider-dynamo/src/main/java/com/multiclouddb/provider/dynamo/
-├── DynamoProviderClient.java       # MODIFIED: switch to PartiQL + provisioning (CreateTable)
+├── DynamoProviderClient.java       # MODIFIED: switch to PartiQL; tables provisioned externally
 ├── DynamoExpressionTranslator.java # NEW: AST → DynamoDB PartiQL
 └── DynamoCapabilities.java         # MODIFIED: add query DSL capabilities
 
 multiclouddb-provider-spanner/src/main/java/com/multiclouddb/provider/spanner/
-├── SpannerProviderClient.java      # MODIFIED: implement query with translator + provisioning (DDL)
+├── SpannerProviderClient.java      # MODIFIED: query with translator; instance/database/schema provisioned externally
 ├── SpannerExpressionTranslator.java# NEW: AST → Spanner GoogleSQL
 └── SpannerCapabilities.java        # MODIFIED: add query DSL capabilities
 
@@ -171,7 +168,7 @@ multiclouddb-conformance/src/test/java/com/multiclouddb/conformance/
 
 ## Complexity Tracking
 
-No constitution violations to justify. The design adds ~15 new types to `multiclouddb-api`, which is consistent with the thin wrapper principle (lightweight data types and a single parser, not a re-implementation of database query processing). The provisioning API (`ensureDatabase`/`ensureContainer`/`provisionSchema`) adds 3 methods to the public client and SPI with default implementations (no-op for ensureDatabase/ensureContainer, parallel executor for provisionSchema), maintaining the thin wrapper principle by delegating directly to each provider's native idempotent creation calls. The Cosmos provider has additional complexity for `DefaultAzureCredential` support and ARM management SDK integration for RBAC-mode provisioning, but this is provider-internal and does not affect the portable surface.
+No constitution violations to justify. Resource creation, DDL, readiness waits, and provisioning executors are removed from the runtime SDK. Keep native test fixtures separate and document required schemas for external deployment tooling; authentication and data-access paths remain unchanged.
 
 
 
@@ -192,15 +189,15 @@ Three primitives on `MulticloudDbClient`:
 
 Plus two cursor factories: `ChangeFeedCursor.now()` (live-tip sentinel) and `ChangeFeedCursor.fromToken(token, deserialize)` (resume from a previously persisted token). Tokens are opaque Base64URL JSON carrying provider id, resource binding, anchor, partition list, and an `issuedAt` epoch-ms with a 24h portable age cap (CursorTokenCodec.MAX_TOKEN_AGE_MILLIS).
 
-**Response migration amendment:** public point, query, cursor-discovery and management
+**Response migration amendment:** public point, query and cursor-discovery
 calls now return `OperationResponse<T>`; query and cursor results are unwrapped with
 `.result()`. Query returns `OperationResponse<QueryPage>` with diagnostics only
 on the response. QueryPage retains items, continuationToken and hasMore; its
 diagnostics accessor, three-argument constructor and withDiagnostics helper are removed.
 ChangeFeedPage retains its direct common wrapper timing/outcome diagnostics.
 Point and query SPI return types change; cursor SPI still
-returns `List<ChangeFeedCursor>` and management SPI remains void. Cursor/feed/
-management summaries do not introduce native detail collectors or aggregation.
+returns `List<ChangeFeedCursor>`. Resource-management APIs and SPI methods have
+been removed. Cursor/feed summaries do not introduce native detail collectors or aggregation.
 Recompile callers and providers; see [response migration](../../docs/guide.md#response-migration).
 
 **Native metadata completion amendment:** query responses and change-feed pages retain
@@ -216,9 +213,9 @@ changes are introduced.
 
 | Provider | Native API | Notes |
 |---|---|---|
-| Cosmos | `CosmosContainer.queryChangeFeed(CosmosChangeFeedRequestOptions, Object.class)` + `getFeedRanges()` | Always reads in All-Versions-and-Deletes (AVAD) mode and unwraps the AVAD envelope (`{current, previous, metadata}`) so `ChangeEvent.type()` and `ChangeEvent.data()` match the Dynamo / Spanner contract. The Cosmos container the caller targets must be provisioned with an AVAD change-feed policy (`ChangeFeedPolicy.createAllVersionsAndDeletesPolicy`); a non-AVAD container surfaces a Cosmos 400 BadRequest through the SDK's normalised error envelope on the first read. 410 GONE → `CursorExpiredException(PROVIDER_TRIMMED)`. Under the opt-in path (`ChangeFeedConfig.extendedRetention`), `ensureContainer(...)` drives provisioning end-to-end — creating the container with the AVAD `ChangeFeedPolicy` carrying the requested retention — and the Continuous-Backup-required failure is re-mapped into `UNSUPPORTED_CAPABILITY(continuous_backup_required)`. |
+| Cosmos | `CosmosContainer.queryChangeFeed(CosmosChangeFeedRequestOptions, Object.class)` + `getFeedRanges()` | Always reads in All-Versions-and-Deletes (AVAD) mode and unwraps the AVAD envelope (`{current, previous, metadata}`) so `ChangeEvent.type()` and `ChangeEvent.data()` match the Dynamo / Spanner contract. The Cosmos container the caller targets must be provisioned with an AVAD change-feed policy (`ChangeFeedPolicy.createAllVersionsAndDeletesPolicy`); a non-AVAD container surfaces a Cosmos 400 BadRequest through the SDK's normalised error envelope on the first read. 410 GONE → `CursorExpiredException(PROVIDER_TRIMMED)`. Capture mode and retention must be configured and verified outside the SDK. |
 | Dynamo | `DynamoDbStreams.getRecords(GetRecordsRequest)` with `ShardIteratorType=AT_SEQUENCE_NUMBER`/`LATEST` | Requires the table to have a stream enabled (`StreamSpecification` with `NEW_AND_OLD_IMAGES`). `TrimmedDataAccessException` → `CursorExpiredException(PROVIDER_TRIMMED)`. |
-| Spanner | `READ_<stream>(start_timestamp, end_timestamp, partition_token, heartbeat_milliseconds)` TVF in single-use read-only TX | Each `data_change_record.mod` → one `ChangeEvent`. `child_partitions_record` rows rotate the partition set in place (no cursor re-bootstrap required). `OUT_OF_RANGE` → `CursorExpiredException(PROVIDER_TRIMMED)`. Requires `CREATE CHANGE STREAM <name> FOR <collection> OPTIONS (value_capture_type='NEW_ROW')` provisioned out-of-band by default; under the opt-in path (`ChangeFeedConfig.extendedRetention`), `ensureContainer(...)` drives the SDK to emit the DDL itself, including the requested `OPTIONS (retention_period = '…')` clause, and the stream name honours the `changeStream.<collection>` connection-key override so the producer and reader resolve the same stream. |
+| Spanner | `READ_<stream>(start_timestamp, end_timestamp, partition_token, heartbeat_milliseconds)` TVF in single-use read-only TX | Each `data_change_record.mod` → one `ChangeEvent`. `child_partitions_record` rows rotate the partition set in place (no cursor re-bootstrap required). `OUT_OF_RANGE` → `CursorExpiredException(PROVIDER_TRIMMED)`. Requires an externally provisioned change stream with `value_capture_type='NEW_ROW'` and operator-managed retention. Match the `changeStream.<collection>` override or default name. |
 
 ### Conformance coverage
 
@@ -259,17 +256,10 @@ substrates" policy along a narrow, opt-in path:
   leaking control-plane channels. A defence-in-depth mirror gate fires in
   the Dynamo SPI constructor so direct-instantiation paths cannot bypass
   the factory.
-- Cosmos: `CosmosProviderClient.ensureContainer(...)` provisions the
-  container with `ChangeFeedPolicy.createAllVersionsAndDeletesPolicy(d)`;
-  Continuous-Backup-required errors are re-mapped to
-  `UNSUPPORTED_CAPABILITY(continuous_backup_required)` — but only when
-  the caller opted in, preserving the bit-for-bit v1 default-path
-  behaviour.
-- Spanner: `SpannerProviderClient.ensureContainer(...)` emits
-  `CREATE CHANGE STREAM <name> FOR <collection> OPTIONS (...,
-  retention_period = '…')` using a `Duration → 'Nd' / 'Nh' / 'Nm' / 'Ns'`
-  formatter that rounds sub-second residue *up* so 24h+1ms never
-  silently collapses to the 24h baseline.
+- Server-side feed capture and retention are provisioned and verified outside
+  the SDK. No container policy creation, change-stream DDL, or provisioning-time
+  retention drift checks remain. Built-in feed and extended-retention capability
+  gates remain disabled.
 
 **Deferred work tracked here (new)**:
 

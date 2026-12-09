@@ -35,7 +35,7 @@ The SDK's documentation checks do not validate this external application's build
 | **Executive Dashboard** | Professional dark-themed financial UI with charts and data tables |
 | **Provider Portability** | Zero code changes to switch between Cosmos DB and DynamoDB |
 | **Partition-Scoped Queries** | Uses `QueryRequest.partitionKey()` to scope queries efficiently |
-| **Auto-Provisioning** | Databases, containers, and tables created automatically on startup |
+| **External Provisioning** | For this SDK revision, prepare tenant resources in deployment/onboarding; migrate older startup provisioning calls as described [below](#external-resource-provisioning) |
 
 ---
 
@@ -182,14 +182,12 @@ QueryRequest query = QueryRequest.builder()
     .build();
 ```
 
-### Auto-Provisioning
+### External Resource Provisioning
 
-```java
-Map<String, List<String>> schema = Map.of(
-    "acme-risk-db", List.of("portfolios", "positions", "risk_metrics", "alerts")
-);
-client.provisionSchema(schema);
-```
+Prepare each tenant database and collection/table in your deployment or onboarding
+workflow, not through the portable client. See [required schemas and migration](../guide.md#provisioning-resources-outside-the-sdk).
+Older sample revisions that call the removed provisioning APIs must be migrated
+before using this SDK revision.
 
 For complete setup instructions including emulator installation and cloud
 provider configuration, see the

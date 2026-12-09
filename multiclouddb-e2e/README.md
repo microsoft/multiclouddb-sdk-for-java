@@ -22,6 +22,11 @@ Running `exec:java` contacts the configured provider and is not a unit/snippet c
    ```
 3. **Set up credentials** for the provider(s) you want to test (see
    [Configuration](#configuration) below).
+4. **Provision the database and `products` container/table outside the SDK.**
+   This app no longer creates resources. Use the configured database/collection
+   names and [required provider schemas](../docs/guide.md#provisioning-resources-outside-the-sdk),
+   then verify readiness before running. For DynamoDB the physical table name
+   is `<database>__<collection>`; for Cosmos use `/partitionKey`.
 
 ---
 
@@ -97,7 +102,7 @@ the app starts.
 3. The `products` table needs `partitionKey`, `sortKey`, and `data`. Provide
    these nullable columns too: `id STRING(MAX)`, `name STRING(MAX)`,
    `category STRING(MAX)`, `price FLOAT64`, and `inStock BOOL`.
-   `ensureContainer()` does not add product columns.
+   Apply these schema changes outside the SDK before running.
 
 4. Run:
    ```bash

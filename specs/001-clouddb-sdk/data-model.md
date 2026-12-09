@@ -261,7 +261,7 @@ null with NOT_FOUND outcome on absence. `.result().document()` returns a Map.
 
 ### OperationResponse and portable diagnostics
 
-Point writes and public management methods return `OperationResponse<Void>`;
+Point writes return `OperationResponse<Void>`;
 cursor discovery returns `OperationResponse<List<ChangeFeedCursor>>`.
 Queries return `OperationResponse<QueryPage>` in both the public API and provider
 SPI (`query` and `queryWithTranslation`). QueryPage is data-only; ChangeFeedPage
@@ -286,9 +286,10 @@ serialization contract.
 
 Legacy requestCharge remains numeric with zero/unavailable ambiguity. Existing
 query metadata is preserved without inferring new typed consumption from a
-sentinel. Management/cursor summaries do not add native collectors. All public
-return changes require recompilation; point SPI returns also migrate, while
-management/cursor SPI methods retain their existing flow.
+sentinel. Cursor summaries do not add native collectors. All public
+return changes require recompilation; point/query SPI returns also migrate,
+while cursor SPI methods retain their existing flow. Resource-management APIs
+and SPI methods have been removed.
 
 ### OperationOptions (modified)
 

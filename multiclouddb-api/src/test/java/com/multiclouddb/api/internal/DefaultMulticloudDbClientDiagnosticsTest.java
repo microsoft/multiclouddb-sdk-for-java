@@ -316,15 +316,6 @@ class DefaultMulticloudDbClientDiagnosticsTest {
         assertFalse(feed.hasMore());
         assertNotNull(feed.diagnostics());
         assertEquals(List.of(cursor), client.listCursors(ADDRESS).result());
-        for (var management : List.of(client.ensureDatabase("db"), client.ensureContainer(ADDRESS),
-                client.provisionSchema(Map.of()))) {
-            assertEquals(OperationOutcome.SUCCESS, management.diagnostics().outcome());
-            assertNull(management.diagnostics().consumption());
-            assertNull(management.diagnostics().statusCode());
-        }
-        verify(provider).ensureDatabase("db");
-        verify(provider).ensureContainer(ADDRESS);
-        verify(provider).provisionSchema(Map.of());
         verify(provider).query(ADDRESS, query, OPTIONS);
         verify(provider).readChanges(ADDRESS, cursor, OPTIONS);
         verify(provider).listCursors(ADDRESS);

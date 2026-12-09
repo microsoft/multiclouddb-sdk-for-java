@@ -37,8 +37,6 @@ public class SpannerDiagnosticsTest extends DiagnosticsConformanceTest {
     void pointCrudRetainsUnavailableNativeDiagnostics() {
         ResourceAddress address = ConformanceHarness.defaultAddress(providerId());
         MulticloudDbKey key = ConformanceHarness.uniqueKey("diag-spanner");
-        client.ensureDatabase(address.database());
-        client.ensureContainer(address);
         try {
             assertPointDiagnostics(client.create(address, key, Map.of("value", 1)), OperationNames.CREATE);
             var read = client.read(address, key);

@@ -76,13 +76,6 @@ public class Main {
         }
         System.out.println();
 
-        // ── Schema provisioning ───────────────────────────────────────
-        System.out.println("── Schema provisioning ────────────────────────────────────────");
-        checkResponse(client.ensureDatabase(address.database()), "ensureDatabase", OperationOutcome.SUCCESS);
-        checkResponse(client.ensureContainer(address), "ensureContainer", OperationOutcome.SUCCESS);
-        System.out.println("  Database and collection are ready.");
-        System.out.println();
-
         // ── SDK warm-up ───────────────────────────────────────────────
         // Prime both the read-path and write-path metadata caches before the
         // timed test operations begin. A query alone only warms the read path;

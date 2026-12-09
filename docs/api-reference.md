@@ -19,7 +19,7 @@ only when your own mapping or cursor JSON callbacks use them.
 
 | Type | Description |
 |------|-------------|
-| `MulticloudDbClient` | The main client interface - CRUD, query, provisioning, and capabilities |
+| `MulticloudDbClient` | The main client interface - CRUD, query, change feeds, and capabilities |
 | `MulticloudDbClientFactory` | Creates a client by discovering providers via `ServiceLoader` |
 | `MulticloudDbClientConfig` | Builder-pattern configuration for provider, connection, and auth |
 | `ResourceAddress` | A `(database, collection)` pair targeting a container/table |
@@ -34,6 +34,9 @@ only when your own mapping or cursor JSON callbacks use them.
 | `OperationOptions` | Per-operation timeout, TTL, and metadata controls |
 | `OperationDiagnostics` | Wrapper start/end, monotonic duration, outcome, native status/domain and available resource consumption |
 | `ResourceConsumption` | Observed amount with resource unit and coverage; absent is distinct from measured zero |
+
+Resource management is outside the client and provider SPI. See
+[external provisioning and migration](guide.md#provisioning-resources-outside-the-sdk).
 
 ### Query Expression Types
 
@@ -115,5 +118,5 @@ import from this package.
 | Type | Description |
 |------|-------------|
 | `MulticloudDbProviderAdapter` | Factory SPI - creates a provider client from config |
-| `MulticloudDbProviderClient` | Implementation SPI - CRUD + query + provisioning |
+| `MulticloudDbProviderClient` | Implementation SPI - CRUD + query + change feeds |
 | `SdkUserAgent` | Builds the canonical user-agent header token |

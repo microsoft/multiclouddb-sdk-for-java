@@ -51,8 +51,9 @@ updating, and deleting TODO items.
 ### :material-chart-line:{ .card-icon } Risk Analysis Platform
 
 A multi-tenant portfolio risk analytics platform with an executive dashboard.
-Demonstrates database-per-tenant isolation, partition-scoped queries, and
-auto-provisioning.
+Demonstrates database-per-tenant isolation and partition-scoped queries.
+Provision resources outside the SDK before running; migrate older sample
+revisions that use the removed provisioning APIs.
 
 **Port:** `8090`
 
@@ -86,7 +87,7 @@ Then see the individual guides above for per-sample instructions.
 | Portable query DSL | ✅ | ✅ | ✅ |
 | Partition-scoped queries | — | — | ✅ |
 | Database-per-tenant isolation | — | — | ✅ |
-| Auto-provisioning (`provisionSchema`) | — | — | ✅ |
+| External provisioning required | ✅ | ✅ | ✅ |
 | Provider portability (zero code changes) | ✅ | ✅ | ✅ |
 | Embedded HTTP server + browser UI | — | ✅ | ✅ |
 | Cosmos DB support | ✅ | ✅ | ✅ |
