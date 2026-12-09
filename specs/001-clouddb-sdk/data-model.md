@@ -303,8 +303,16 @@ Builder methods added:
 - `OperationOptions.builder()` — entry point for full builder pattern
 
 Backward-compatible factory methods retained:
-- `OperationOptions.defaults()` — no timeout, no TTL, no metadata
+- `OperationOptions.defaults()` — no request overrides; without client settings, no timeout, no TTL, no metadata
 - `OperationOptions.withTimeout(Duration)` — timeout only shortcut
+
+The client's `defaultOptions` are the baseline. Omitting request options or
+passing empty options inherits the baseline; a non-null timeout, positive TTL,
+or explicitly specified metadata flag overrides only that field on that call.
+An explicit `false` disables metadata even if the client requested it.
+Only `create` and `upsert` inherit a configured TTL. `update` rejects an
+explicit TTL before provider I/O. Explicitly passing a null options argument
+continues to pass null through for CRUD/query and is rejected by `readChanges`.
 
 ### Capability (modified — new constants)
 

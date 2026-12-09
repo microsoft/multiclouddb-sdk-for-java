@@ -4,6 +4,7 @@
 package com.multiclouddb.api;
 
 import java.time.Duration;
+import java.util.Objects;
 
 /**
  * Portable operation options: timeout, TTL, and metadata controls.
@@ -11,32 +12,32 @@ import java.time.Duration;
  * All options are hints and may be honoured on a best-effort basis by provider
  * adapters. Use {@link #builder()} for the full set of options; the static
  * factory methods {@link #defaults()} and {@link #withTimeout(Duration)} are
- * backward-compatible shortcuts.
+ * backward-compatible shortcuts. A request inherits client defaults for fields
+ * it does not set. An explicit {@code includeMetadata(false)} overrides a
+ * client default of {@code true}.
  */
 public final class OperationOptions {
 
-    private static final OperationOptions DEFAULTS = new OperationOptions(null, null, false);
+    private static final OperationOptions DEFAULTS = new OperationOptions(null, null, null);
 
     private final Duration timeout;
-    /** TTL in seconds for create/upsert operations; {@code null} means no TTL (FR-054). */
     private final Integer ttlSeconds;
-    /** When {@code true}, providers that support {@link Capability#WRITE_TIMESTAMP} return {@link DocumentMetadata} (FR-058). */
-    private final boolean includeMetadata;
+    private final Boolean includeMetadata;
 
-    private OperationOptions(Duration timeout, Integer ttlSeconds, boolean includeMetadata) {
+    private OperationOptions(Duration timeout, Integer ttlSeconds, Boolean includeMetadata) {
         this.timeout = timeout;
         this.ttlSeconds = ttlSeconds;
         this.includeMetadata = includeMetadata;
     }
 
-    /** Returns the shared defaults instance (no timeout, no TTL, no metadata). */
+    /** Returns shared empty options. As request options, these inherit the client's defaults. */
     public static OperationOptions defaults() {
         return DEFAULTS;
     }
 
     /** Backward-compatible shortcut for setting only a timeout. */
     public static OperationOptions withTimeout(Duration timeout) {
-        return new OperationOptions(timeout, null, false);
+        return new OperationOptions(timeout, null, null);
     }
 
     /** Returns a new {@link Builder} for constructing options with full control. */
@@ -45,14 +46,34 @@ public final class OperationOptions {
     }
 
     /**
-     * Returns the caller-specified timeout, or {@code null} if not set (use provider defaults).
+     * Fills unset fields from {@code defaults}, without modifying either options object.
+     * A non-null timeout or TTL and an explicitly set metadata flag take precedence.
+     *
+     * @param defaults fallback values for unspecified fields
+     * @return the combined options
+     */
+    public OperationOptions withDefaults(OperationOptions defaults) {
+        Objects.requireNonNull(defaults, "defaults");
+        if (defaults == DEFAULTS) {
+            return this;
+        }
+        if (timeout == null && ttlSeconds == null && includeMetadata == null) {
+            return defaults;
+        }
+        return new OperationOptions(timeout != null ? timeout : defaults.timeout,
+                ttlSeconds != null ? ttlSeconds : defaults.ttlSeconds,
+                includeMetadata != null ? includeMetadata : defaults.includeMetadata);
+    }
+
+    /**
+     * Returns the specified timeout, or {@code null} if not set.
      */
     public Duration timeout() {
         return timeout;
     }
 
     /**
-     * Document TTL in seconds for create/upsert operations, or {@code null} if no TTL.
+     * Document TTL in seconds for create/upsert operations, or {@code null} if not set.
      * Providers that do not support {@link Capability#ROW_LEVEL_TTL} will ignore this field.
      */
     public Integer ttlSeconds() {
@@ -60,18 +81,18 @@ public final class OperationOptions {
     }
 
     /**
-     * When {@code true}, the provider will attempt to populate {@link DocumentResult#metadata()}
-     * on read responses. Providers that do not support {@link Capability#WRITE_TIMESTAMP} will
-     * return {@code null} metadata regardless.
+     * Whether to request {@link DocumentResult#metadata()} on reads. Returns
+     * {@code false} for an unset flag; as a request override, an unset flag
+     * inherits the client setting. Available metadata fields depend on the provider.
      */
     public boolean includeMetadata() {
-        return includeMetadata;
+        return Boolean.TRUE.equals(includeMetadata);
     }
 
     public static final class Builder {
         private Duration timeout;
         private Integer ttlSeconds;
-        private boolean includeMetadata = false;
+        private Boolean includeMetadata;
 
         private Builder() {
         }
@@ -102,9 +123,8 @@ public final class OperationOptions {
         }
 
         /**
-         * Requests write-metadata (last modified timestamp, TTL expiry, version) on read.
-         * Providers that do not support {@link Capability#WRITE_TIMESTAMP} return {@code null}
-         * metadata regardless.
+         * Requests or suppresses write metadata on read, overriding the client
+         * setting even when {@code false}. Available fields depend on the provider.
          *
          * @param includeMetadata whether to request metadata
          * @return this builder

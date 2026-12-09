@@ -25,6 +25,11 @@ import java.util.Map;
  * Completed operations expose common diagnostics through {@link OperationResponse},
  * {@link ChangeFeedPage}, or a typed {@link MulticloudDbException}.
  * Existing ordinary Java validation exceptions retain their behavior.
+ * <p>
+ * Overloads without options and requests with {@link OperationOptions#defaults()}
+ * use the configured {@link MulticloudDbClientConfig#defaultOptions()}. Other
+ * non-null request options override only the fields they specify. A configured
+ * TTL applies only to create/upsert, never to a partial update.
  *
  * <h2>Document values and ownership</h2>
  * The document Map passed to create, update, or upsert may contain supported

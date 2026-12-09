@@ -2209,13 +2209,15 @@ if (client.capabilities().isSupported(Capability.ROW_LEVEL_TTL)) {
 
 Cosmos DB can restart an existing TTL on update; DynamoDB keeps the original
 expiry ([issue #113](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113)).
-Pass `ttlSeconds` again on `upsert()` if the replacement needs a TTL.
+An `upsert()` uses the [configured default TTL](configuration.md#operation-defaults-and-request-overrides)
+unless the request supplies a different positive value. If there is no client
+TTL, pass `ttlSeconds` again if the replacement needs one.
 
 ---
 
 ## Document Metadata
 
-Read write-metadata (last-modified timestamp, TTL expiry, version/ETag) by setting `includeMetadata(true)` on read operations. Metadata is **null by default** to avoid unnecessary overhead.
+Read write-metadata (last-modified timestamp, TTL expiry, version/ETag) by setting `includeMetadata(true)` on the client or on an individual read. Metadata is **null by default**; use `includeMetadata(false)` to turn it off for a single read even if the client requests it.
 
 ### Reading Metadata
 

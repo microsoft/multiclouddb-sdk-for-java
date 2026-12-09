@@ -16,6 +16,39 @@ on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need non
 | `multiclouddb.provider` | Provider ID | `cosmos`, `dynamo`, `spanner` |
 | `multiclouddb.feature.*` | Feature flags | Provider-specific opt-ins |
 
+### Operation defaults and request overrides
+
+Set common operation options once with the Java builder's `defaultOptions(...)`.
+An omitted options argument, `OperationOptions.defaults()`, and an empty options
+builder all inherit the client's settings. A request changes only the fields
+it specifies, and only for that call:
+
+```java
+var config = MulticloudDbClientConfig.builder()
+        .provider(ProviderId.DYNAMO)
+        .connection("region", "us-east-1")
+        .defaultOptions(OperationOptions.builder()
+                .timeout(Duration.ofSeconds(2)).includeMetadata(true).build())
+        .build();
+try (var client = MulticloudDbClientFactory.create(config)) {
+    client.read(address, key);  // requests metadata and a two-second timeout
+    client.read(address, key, OperationOptions.withTimeout(Duration.ofSeconds(5))); // still requests metadata
+    client.read(address, key, OperationOptions.builder().includeMetadata(false).build()); // still two seconds
+}
+```
+
+Timeouts are hints, not portable deadlines. A `null` options **argument** is
+not the same as omitting it: CRUD and query pass it through unchanged, while
+`readChanges` rejects it.
+
+**Upgrade note:** previously configured defaults were ignored. A configured
+`ttlSeconds` now applies to every `create` and `upsert`, even when the request
+only overrides its timeout. Replacing an existing item can therefore make it
+expire on a [TTL-enabled store](guide.md#document-ttl-time-to-live). If only
+some items should receive an SDK TTL, leave the client TTL unset and specify
+a positive TTL on those writes. A partial `update` never inherits the TTL and
+still rejects an explicitly supplied TTL.
+
 ### Native diagnostics logging
 
 The Java builder's `nativeDiagnosticsEnabled(true)` logs available native details.
