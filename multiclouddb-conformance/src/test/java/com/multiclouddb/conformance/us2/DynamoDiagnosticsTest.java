@@ -5,6 +5,7 @@ package com.multiclouddb.conformance.us2;
 
 import com.multiclouddb.api.*;
 import com.multiclouddb.conformance.ConformanceHarness;
+import com.multiclouddb.conformance.ConformanceResources;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Tag;
@@ -26,11 +27,10 @@ public class DynamoDiagnosticsTest extends DiagnosticsConformanceTest {
     @Test
     @Order(6)
     @DisplayName("Point CRUD preserves DynamoDB Local's HTTP status and consumed capacity")
-    void pointCrudPreservesHttpStatusAndConsumedCapacity() throws InterruptedException {
+    void pointCrudPreservesHttpStatusAndConsumedCapacity() throws Exception {
         ResourceAddress address = ConformanceHarness.defaultAddress(providerId());
         MulticloudDbKey key = ConformanceHarness.uniqueKey("diag-dynamo");
-        client.ensureDatabase(address.database());
-        client.ensureContainer(address);
+        ConformanceResources.prepare(providerId());
         try {
             assertPointDiagnostics(client.create(address, key, Map.of("value", 1)), OperationNames.CREATE);
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);

@@ -7,6 +7,13 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Remove `ensureDatabase`, `ensureContainer`, and `provisionSchema`
+  from the client/SPI and their operation constants. Provision resources externally;
+  see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
+  ([PR #160](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/160))
+
 ### Added
 
 - Operation diagnostics with timing, outcomes and available provider metadata/consumption.
@@ -14,12 +21,14 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Query API/SPI returns `OperationResponse<QueryPage>`; remove diagnostics from `QueryPage`.
+  ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed across built-in providers via capability gates; APIs remain available.
   ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
 - **Breaking:** `update()` requires `Capability.PARTIAL_UPDATE` and preserves omitted fields.
   See [update migration](../docs/guide.md#update-migration).
   ([PR #136](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/136))
-- **Breaking:** Point, cursor-discovery and management calls now return
+- **Breaking:** Point and cursor-discovery calls now return
   `OperationResponse<T>`. Missing reads return a null result with `NOT_FOUND`.
   See [response migration](../docs/guide.md#response-migration).
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))

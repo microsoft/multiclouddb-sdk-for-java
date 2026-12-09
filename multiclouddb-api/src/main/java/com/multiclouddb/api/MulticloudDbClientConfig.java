@@ -95,7 +95,7 @@ public final class MulticloudDbClientConfig {
      * DynamoDB logs consumed capacity for point responses, and consumed capacity
      * plus HTTP response headers for query responses. Spanner exposes no
      * comparable native diagnostics object. This option does not enable native
-     * logging for change-feed, cursor-discovery or management calls.
+     * logging for change-feed or cursor-discovery calls.
      * <p>
      * Disabled by default; enable via {@link Builder#nativeDiagnosticsEnabled(boolean)}.
      * Logging remains subject to the application's log levels. Existing Cosmos

@@ -68,18 +68,6 @@ class OperationNamesTest {
     }
 
     @Test
-    @DisplayName("ENSURE_DATABASE has correct value")
-    void ensureDatabaseValue() {
-        assertEquals("ensureDatabase", OperationNames.ENSURE_DATABASE);
-    }
-
-    @Test
-    @DisplayName("ENSURE_CONTAINER has correct value")
-    void ensureContainerValue() {
-        assertEquals("ensureContainer", OperationNames.ENSURE_CONTAINER);
-    }
-
-    @Test
     @DisplayName("All operation name constants are non-null and non-blank")
     void allNonNullAndNonBlank() {
         List<String> all = allNamesReflective();

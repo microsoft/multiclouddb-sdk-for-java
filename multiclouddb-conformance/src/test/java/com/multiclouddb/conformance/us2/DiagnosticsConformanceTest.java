@@ -118,7 +118,7 @@ public abstract class DiagnosticsConformanceTest {
                 OperationNames.CREATE, OperationNames.READ, OperationNames.UPDATE,
                 OperationNames.UPSERT, OperationNames.DELETE, OperationNames.QUERY,
                 OperationNames.QUERY_WITH_TRANSLATION,
-                OperationNames.ENSURE_DATABASE, OperationNames.ENSURE_CONTAINER
+                OperationNames.LIST_CURSORS, OperationNames.READ_CHANGES
         );
         for (String name : all) {
             assertNotNull(name);

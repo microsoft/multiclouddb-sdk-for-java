@@ -25,7 +25,7 @@ It is disabled by default and has no `.properties` key.
 - DynamoDB point responses: consumed capacity; query responses also include HTTP headers.
 - Spanner: no comparable native diagnostics object.
 
-Change-feed, cursor-discovery and management calls do not support this opt-in.
+Change-feed and cursor-discovery calls do not support this opt-in.
 
 Application log levels still apply. Cosmos point details use INFO, or WARN when
 slow/high-RU thresholds are exceeded, without duplication. Existing slow/error
@@ -340,7 +340,7 @@ and [Spanner reads](https://docs.cloud.google.com/spanner/docs/reads).
 | `multiclouddb.connection.instanceId` | Spanner instance ID |
 | `multiclouddb.connection.databaseId` | Spanner database ID |
 | `multiclouddb.connection.emulatorHost` | Emulator host:port (omit for GCP) |
-| `multiclouddb.connection.changeStream.<collection>` | Per-collection change-stream name override (optional). Defaults to `<collection>_changes`. **By default** the change stream must be provisioned out of band with `CREATE CHANGE STREAM <name> FOR <collection> OPTIONS (value_capture_type='NEW_ROW')` — the SDK does not create change streams. **Exception:** when the caller opts in via `MulticloudDbClientConfig.changeFeed(ChangeFeedConfig.builder().extendedRetention(d).build())`, `ensureContainer(...)` emits the DDL itself (including `OPTIONS (value_capture_type = 'NEW_ROW', retention_period = '…')`) and resolves the stream name through this override so producer and reader stay in sync. See `docs/guide.md` → *"Extending change-feed history beyond 24 hours"*. |
+| `multiclouddb.connection.changeStream.<collection>` | Per-collection change-stream name override (optional). Defaults to `<collection>_changes`. Provision the stream outside the SDK with `CREATE CHANGE STREAM <name> FOR <collection> OPTIONS (value_capture_type='NEW_ROW')`. Retention settings are also operator-managed; client configuration never emits DDL. See [retention guidance](guide.md#extending-change-feed-history-beyond-24-hours). |
 
 ---
 
@@ -370,8 +370,7 @@ MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
 |---|---|---|
 | `ChangeFeedConfig.Builder.extendedRetention(Duration)` | unset | Requests server-side change-feed history beyond 24 h. Must be strictly > 24 h. Currently fails fast at client-build time with `UNSUPPORTED_CAPABILITY(reason="extended_retention_unavailable")` on all built-in providers. |
 
-Callers that never invoke `changeFeed(...)` can continue CRUD, queries and
-ordinary provisioning without initializing feed readers. The default does not
+Callers that never invoke `changeFeed(...)` can continue CRUD and queries without initializing feed readers. The default does not
 enable Change Feed or its 24-hour read path while the capability is disabled.
 
 ---
@@ -393,27 +392,13 @@ MulticloudDbClient client = MulticloudDbClientFactory.create(config);
 
 ## Resource Provisioning
 
-The SDK can provision databases and containers/tables automatically:
+Provision databases, containers/tables, and any feed infrastructure **outside
+the SDK**, before starting the application. Use provider CLIs, native management
+SDKs, or infrastructure-as-code, and verify schema and readiness in deployment.
+The portable runtime client does not create or alter resources.
 
-```java
-// Define your schema: database name → list of collection/table names
-Map<String, List<String>> schema = Map.of(
-    "admin-db",    List.of("tenants"),
-    "acme-risk-db", List.of("portfolios", "positions", "risk_metrics")
-);
-
-// Single call - SDK handles parallel creation internally
-client.provisionSchema(schema);
-```
-
-| Provider | Database Phase | Container/Table Phase |
-|----------|---------------|----------------------|
-| **Cosmos DB** | Creates databases in parallel | Creates containers in parallel |
-| **DynamoDB** | No-op (no native database concept) | Creates tables in parallel, waits for ACTIVE |
-| **Spanner** | No-op (database set at client construction) | Creates tables in parallel |
-
-See the [Developer Guide](guide.md#provisioning-resources-with-provisionschema)
-for the full provisioning reference.
+See [external provisioning and migration](guide.md#provisioning-resources-outside-the-sdk)
+for required schemas and CLI/DDL examples.
 
 ---
 

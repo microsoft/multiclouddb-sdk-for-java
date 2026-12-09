@@ -7,6 +7,12 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Remove database/container provisioning and AVAD policy setup/checks.
+  Provision resources externally; see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
+  ([PR #160](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/160))
+
 ### Added
 
 - Operation diagnostics with available RU and native metadata.
@@ -14,6 +20,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Query SPI returns `OperationResponse<QueryPage>`, retaining RU and metadata on the response.
+  ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
   ([PR #144](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/144); [re-enablement issue](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/145))
 - **Breaking:** `update()` now patches an existing document instead of replacing it.

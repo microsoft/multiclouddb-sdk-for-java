@@ -111,7 +111,7 @@ class DefaultMulticloudDbClientReadChangesTimeoutTest {
             @Override public OperationResponse<Void> update(ResourceAddress a, MulticloudDbKey k, Map<String, Object> d, OperationOptions o) { throw new UnsupportedOperationException(); }
             @Override public OperationResponse<Void> upsert(ResourceAddress a, MulticloudDbKey k, Map<String, Object> d, OperationOptions o) { throw new UnsupportedOperationException(); }
             @Override public OperationResponse<Void> delete(ResourceAddress a, MulticloudDbKey k, OperationOptions o) { throw new UnsupportedOperationException(); }
-            @Override public QueryPage query(ResourceAddress a, QueryRequest q, OperationOptions o) { return null; }
+            @Override public OperationResponse<QueryPage> query(ResourceAddress a, QueryRequest q, OperationOptions o) { return null; }
             @Override public CapabilitySet capabilities() { return CAPS; }
             @Override public ProviderId providerId() { return ProviderId.COSMOS; }
             @Override public void close() {}

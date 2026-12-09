@@ -87,7 +87,7 @@ public abstract class ResultSetControlConformanceTest {
         seedDocuments();
 
         QueryRequest q = QueryRequest.builder().limit(2).build();
-        QueryPage page = client.query(getAddress(), q);
+        QueryPage page = client.query(getAddress(), q).result();
 
         assertTrue(page.items().size() <= 2,
                 "Provider must return at most 2 items when limit=2, got " + page.items().size());
@@ -157,8 +157,8 @@ public abstract class ResultSetControlConformanceTest {
                 .limit(1)
                 .build();
 
-        List<?> ascItems = client.query(getAddress(), asc).items();
-        List<?> descItems = client.query(getAddress(), desc).items();
+        List<?> ascItems = client.query(getAddress(), asc).result().items();
+        List<?> descItems = client.query(getAddress(), desc).result().items();
 
         assertFalse(ascItems.isEmpty(), "ASC query must return at least one item");
         assertFalse(descItems.isEmpty(), "DESC query must return at least one item");

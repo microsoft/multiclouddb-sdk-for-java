@@ -146,7 +146,6 @@ class CosmosErrorMappingTest {
     @ValueSource(strings = {
             OperationNames.CREATE, OperationNames.READ, OperationNames.UPDATE,
             OperationNames.UPSERT, OperationNames.DELETE, OperationNames.QUERY,
-            OperationNames.ENSURE_DATABASE, OperationNames.ENSURE_CONTAINER,
             OperationNames.LIST_CURSORS, OperationNames.READ_CHANGES
     })
     @DisplayName("HTTP 413 is an invalid request with native error context preserved")

@@ -9,25 +9,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A single page of query results. Public client results include common
- * diagnostics; manually constructed legacy pages may omit them.
+ * A single page of query data and its optional continuation token.
+ * Operation diagnostics are carried by {@link OperationResponse}, not this page.
  */
 public final class QueryPage {
 
     private final List<Map<String, Object>> items;
     private final String continuationToken;
 
-    /**
-     * Diagnostics for this query page; null when diagnostics are not available.
-     */
-    private final OperationDiagnostics diagnostics;
-
     public QueryPage(List<Map<String, Object>> items, String continuationToken) {
-        this(items, continuationToken, null);
-    }
-
-    public QueryPage(List<Map<String, Object>> items, String continuationToken,
-                     OperationDiagnostics diagnostics) {
         // Copy the list and row maps; nested values retain their mutability.
         // Map.copyOf() and List.copyOf() reject null entries, but schemaless
         // stores (Cosmos / Dynamo) and the Spanner provider round-trip
@@ -41,24 +31,6 @@ public final class QueryPage {
                 : Collections.emptyList();
         this.continuationToken = (continuationToken != null && !continuationToken.isEmpty())
                 ? continuationToken : null;
-        this.diagnostics = diagnostics;
-    }
-
-    private QueryPage(QueryPage source, OperationDiagnostics diagnostics) {
-        this.items = source.items;
-        this.continuationToken = source.continuationToken;
-        this.diagnostics = diagnostics;
-    }
-
-    /**
-     * Return a page with replacement diagnostics, reusing the already-owned
-     * unmodifiable list and row maps. Nested values retain their existing ownership.
-     *
-     * @param diagnostics replacement diagnostics, or null if unavailable
-     * @return a new page sharing this page's items and continuation token
-     */
-    public QueryPage withDiagnostics(OperationDiagnostics diagnostics) {
-        return new QueryPage(this, diagnostics);
     }
 
 
@@ -83,14 +55,6 @@ public final class QueryPage {
      */
     public String continuationToken() {
         return continuationToken;
-    }
-
-    /**
-     * Diagnostics for this query page (duration, requestCharge, itemCount, etc.),
-     * or null if diagnostics are not available.
-     */
-    public OperationDiagnostics diagnostics() {
-        return diagnostics;
     }
 
     public boolean hasMore() {

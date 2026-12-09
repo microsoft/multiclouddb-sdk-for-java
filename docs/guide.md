@@ -30,7 +30,7 @@ for the existing per-provider schema and numeric limitations.
 - [Resource Addressing](#resource-addressing)
   - [Provider Physical Mapping](#provider-physical-mapping)
   - [Database-per-Tenant Pattern](#database-per-tenant-pattern)
-  - [Provisioning Resources with provisionSchema()](#provisioning-resources-with-provisionschema)
+  - [Provisioning Resources Outside the SDK](#provisioning-resources-outside-the-sdk)
 - [CRUD Semantics](#crud-semantics)
   - [Application-owned mapping](#application-owned-mapping)
   - [create - Insert Only](#create---insert-only)
@@ -460,56 +460,65 @@ This pattern provides **complete data isolation** at the database level for
 Cosmos DB and at the table level for DynamoDB - without any provider-specific
 code.
 
-### Provisioning Resources with `provisionSchema()`
+### Provisioning Resources Outside the SDK
 
-When your application starts, it typically needs to ensure that all required
-databases and containers/tables exist. The SDK provides `provisionSchema()` to
-do this efficiently in a single call - with internal parallelism so that
-application code does not need to manage threading.
+The SDK is a data-access client, not a resource-management SDK.
+**Breaking migration:** `ensureDatabase`, `ensureContainer`, and `provisionSchema`
+have been removed from the public client, SPI, and built-in providers. Remove
+these startup calls and recompile callers and custom providers. Document
+`create()` still inserts a document; it does not create a database or table.
 
-```java
-import java.util.*;
+Provision resources in your deployment or tenant-onboarding workflow using
+Terraform, Bicep, CloudFormation, provider CLIs, or native management SDKs.
+Wait for provisioning to complete and check the readiness needed by your
+application before starting it. A completed create request does not guarantee
+cross-region readiness. The runtime client never creates, alters, or repairs
+resources, and constructing a client does not validate resource existence.
+Keep deployment management permissions separate from runtime data permissions.
 
-// Define the full schema: database name → list of collections
-Map<String, List<String>> schema = new LinkedHashMap<>();
-schema.put("admin-db",    List.of("tenants"));
-schema.put("acme-risk-db", List.of("portfolios", "positions", "risk_metrics", "alerts"));
-schema.put("shared-db",    List.of("market_data"));
+| Provider | Required resource and schema |
+|---|---|
+| **Cosmos DB** | Database named by `ResourceAddress.database()` and container named by `collection()`, with partition key path `/partitionKey`. The adapter supplies string `id` and `partitionKey` fields; `id` is `key.sortKey()` when non-null, otherwise `key.partitionKey()`. A separate `sortKey` field is application-owned, not synthesized or used as the stored key. Choose throughput and indexing for your workload. |
+| **DynamoDB** | Table named exactly `<database>__<collection>` with String hash key `partitionKey` and String range key `sortKey`. There is no separate database. Choose billing mode and wait for `ACTIVE`; if using TTL, enable it on `ttlExpiry`. |
+| **Spanner** | Pre-existing instance and configured `databaseId`; table named by `collection()` with primary key `(partitionKey, sortKey)`, both `STRING(MAX) NOT NULL`, and `data STRING(MAX)` for internal field-set metadata. Declare nullable, correctly typed columns for application fields; nested Maps/Lists use JSON text in `STRING(MAX)` columns. The address's database component does not select a different Spanner database. |
 
-// Provision everything - databases then containers, both phases in parallel
-client.provisionSchema(schema);
+For example, provision Cosmos resources using Azure CLI (substitute your
+resource group and existing account):
+
+```sh
+az cosmosdb sql database create --resource-group <group> --account-name <account> --name appdb
+az cosmosdb sql container create --resource-group <group> --account-name <account> --database-name appdb --name orders --partition-key-path /partitionKey
 ```
 
-**How it works internally:**
+For DynamoDB, create the physical table and wait for it:
 
-1. **Phase 1 - Databases**: All databases are created concurrently using a
-   bounded thread pool (max 10 threads). The SDK waits for all database
-   creations to complete before proceeding.
-2. **Phase 2 - Containers**: All containers/tables are created concurrently
-   using the same thread pool.
+```sh
+aws dynamodb create-table --table-name appdb__orders --attribute-definitions AttributeName=partitionKey,AttributeType=S AttributeName=sortKey,AttributeType=S --key-schema AttributeName=partitionKey,KeyType=HASH AttributeName=sortKey,KeyType=RANGE --billing-mode PAY_PER_REQUEST
+aws dynamodb wait table-exists --table-name appdb__orders
+```
 
-This two-phase approach ensures that databases exist before their containers
-are created, while maximising throughput within each phase.
+For Spanner, apply schema migrations to your configured database. This example
+supports documents with `title` and `value` fields (add columns for other fields):
 
-**Provider behavior:**
+```sql
+CREATE TABLE orders (
+    partitionKey STRING(MAX) NOT NULL,
+    sortKey STRING(MAX) NOT NULL,
+    data STRING(MAX),
+    title STRING(MAX),
+    value INT64
+) PRIMARY KEY (partitionKey, sortKey);
+```
 
-| Provider | Database Phase | Container/Table Phase |
-|----------|---------------|----------------------|
-| **Cosmos DB** (cloud) | Creates via Azure Resource Manager SDK (parallel) | Creates via data-plane `createContainerIfNotExists` (parallel) |
-| **Cosmos DB** (emulator) | Creates via data-plane `createDatabaseIfNotExists` (parallel) | Creates via data-plane `createContainerIfNotExists` (parallel) |
-| **DynamoDB** | No-op (no native database concept) | Creates tables named `database__collection` (parallel), waits for ACTIVE |
-| **Spanner** | No-op (database configured at client construction) | Creates tables with DDL (parallel) |
+Apply the DDL with `gcloud spanner databases ddl update <database> --instance=<instance> --ddl-file=<file>`
+or your migration tooling, after explicitly creating the instance and database.
+Emulators also require explicit setup; conformance fixtures use native SDKs.
+Reconcile existing schemas through migrations, not drop-and-recreate.
 
-**When to use `provisionSchema()` vs individual calls:**
-
-| Approach | Use When |
-|----------|----------|
-| `provisionSchema(schema)` | Provisioning multiple databases/containers at startup - the SDK handles all parallelism |
-| `ensureDatabase(name)` | Creating a single database on demand (e.g., new tenant onboarding) |
-| `ensureContainer(address)` | Creating a single container on demand |
-
-Providers may override `provisionSchema()` with provider-specific optimisations,
-but the default SPI implementation works correctly for all providers.
+When Change Feed is enabled in a future release, provision the additional
+[feed infrastructure](#provider-provisioning-prerequisites) and verify capture
+mode and retention outside the SDK as well. The built-in Change Feed capability
+gates remain disabled; provisioning alone does not enable them.
 
 ---
 
@@ -1231,7 +1240,7 @@ QueryRequest query = QueryRequest.builder()
     .maxPageSize(25)
     .build();
 
-QueryPage page = client.query(addr, query);
+QueryPage page = client.query(addr, query).result();
 for (Map<String, Object> item : page.items()) {
     System.out.println(item);
 }
@@ -1324,7 +1333,7 @@ QueryRequest firstPage = QueryRequest.builder()
     .maxPageSize(25)
     .build();
 
-QueryPage page = client.query(addr, firstPage);
+QueryPage page = client.query(addr, firstPage).result();
 processItems(page.items());
 
 // Subsequent pages
@@ -1335,7 +1344,7 @@ while (page.continuationToken() != null) {
         .maxPageSize(25)
         .continuationToken(page.continuationToken())
         .build();
-    page = client.query(addr, nextPage);
+    page = client.query(addr, nextPage).result();
     processItems(page.items());
 }
 ```
@@ -1353,7 +1362,7 @@ QueryRequest scanAll = QueryRequest.builder()
     .maxPageSize(100)
     .build();
 
-QueryPage page = client.query(addr, scanAll);
+QueryPage page = client.query(addr, scanAll).result();
 ```
 
 > **Warning**: Full scans read every document in the collection. For large
@@ -1530,7 +1539,7 @@ filtering**. Example: positions within a portfolio.
 // Query: fetch ALL positions, filter in Java
 List<Map<String, Object>> allPositions = client.query(addr,
     QueryRequest.builder().maxPageSize(200).build()
-).items();
+).result().items();
 
 List<Map<String, Object>> filtered = allPositions.stream()
     .filter(p -> "portfolio-alpha".equals(p.get("portfolioId")))
@@ -1553,7 +1562,7 @@ QueryRequest query = QueryRequest.builder()
     .maxPageSize(50)
     .build();
 
-List<Map<String, Object>> positions = client.query(addr, query).items();
+List<Map<String, Object>> positions = client.query(addr, query).result().items();
 ```
 
 **Better**: The database applies the filter - you only receive matching
@@ -1572,7 +1581,7 @@ QueryRequest query = QueryRequest.builder()
     .maxPageSize(50)
     .build();
 
-List<Map<String, Object>> positions = client.query(addr, query).items();
+List<Map<String, Object>> positions = client.query(addr, query).result().items();
 ```
 
 **Best**: By using `portfolioId` as the partition key (first argument to
@@ -1611,7 +1620,7 @@ QueryRequest query = QueryRequest.builder()
     .build();
 
 // Only returns positions within "portfolio-alpha" that match sector = Technology
-QueryPage page = client.query(positionsAddr, query);
+QueryPage page = client.query(positionsAddr, query).result();
 ```
 
 #### Full Scan Within a Partition
@@ -1625,7 +1634,7 @@ QueryRequest allInPartition = QueryRequest.builder()
     .maxPageSize(100)
     .build();
 
-QueryPage page = client.query(positionsAddr, allInPartition);
+QueryPage page = client.query(positionsAddr, allInPartition).result();
 ```
 
 This is far more efficient than a full cross-partition scan - it reads only
@@ -1803,7 +1812,7 @@ QueryRequest q = QueryRequest.builder()
         .limit(10)                        // top 10 results
         .build();
 
-QueryPage page = client.query(address, q);
+QueryPage page = client.query(address, q).result();
 System.out.println("Got " + page.items().size() + " items");
 ```
 
@@ -1897,8 +1906,8 @@ if (!caps.isSupported(Capability.CHANGE_FEED)) {
 
 ### Provider provisioning prerequisites
 
-The SDK does **not** auto-provision change-stream infrastructure on
-`provisionSchema()` — you must configure it once per collection so that
+The SDK does **not** provision change-stream infrastructure.
+Configure it outside the SDK for each collection so that
 CREATE / UPDATE / DELETE distinctions are preserved.
 
 | Provider | What you must provision | How |
@@ -2048,7 +2057,7 @@ worker continues without re-listing.
 
 | Concern | Cosmos DB | DynamoDB | Spanner |
 |---|---|---|---|
-| Maximum history horizon | 24 h baseline; up to 30 d via opt-in (`ChangeFeedConfig.extendedRetention`) provisioning an AVAD `ChangeFeedPolicy` (Continuous Backup tier–capped) | **24 h fixed** (DynamoDB Streams is service-bounded) | 24 h baseline; up to 7 d via opt-in (`ChangeFeedConfig.extendedRetention`) emitted as `CREATE CHANGE STREAM ... OPTIONS(retention_period)` |
+| Maximum history horizon (when feed capability is enabled) | 24 h baseline; extended history requires an externally provisioned AVAD policy and Continuous Backup tier, plus SDK capability support | **24 h fixed** (DynamoDB Streams is service-bounded) | 24 h baseline; extended history requires externally configured change-stream retention, plus SDK capability support |
 | `commitTimestamp` source | AVAD `metadata.crts`, falling back to `_ts` (second resolution) | `ApproximateCreationDateTime` (sub-second, approximate) | True commit timestamp (microsecond) |
 | Emits `DELETE`? | Yes (AVAD policy required) | Yes (with `NEW_AND_OLD_IMAGES`) | Yes |
 | CREATE vs UPDATE distinguishable? | Yes (via AVAD `metadata.operationType`) | Yes (via `OperationType`) | Yes (via `mod_type`) |
@@ -2085,8 +2094,7 @@ MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
         .build();
 
 try (MulticloudDbClient client = MulticloudDbClientFactory.create(config)) {
-    client.ensureContainer(ResourceAddress.of("orders", "events"));
-    // ...
+    // Resources and retention must already be configured outside the SDK.
 }
 ```
 
@@ -2110,15 +2118,20 @@ reject the opt-in before opening native clients, including direct SPI constructi
 The factory also retains its post-construction gate for external providers and
 closes a rejected provider client on that path.
 
-### How the opt-in is honoured
+### Server-side retention is operator-managed
 
-| Provider | `ensureContainer()` behaviour | Failure → portable mapping |
-|---|---|---|
-| Cosmos DB | Sets an AVAD `ChangeFeedPolicy` on the container properties carrying the requested retention. | If the account lacks Continuous Backup, returns `UNSUPPORTED_CAPABILITY` (`reason=continuous_backup_required`). |
-| Spanner | Emits `CREATE CHANGE STREAM <table>_changes FOR <table> OPTIONS (value_capture_type = 'NEW_ROW', retention_period = '<value>')` after the table-create (`NEW_ROW` requests new non-key column values; the reader still applies FIELD_DATA filtering). If a stream of the same name already exists with a different retention, `ensureContainer()` reads back the active retention via `INFORMATION_SCHEMA.CHANGE_STREAM_OPTIONS` and refuses to silently honour the mismatch — it throws `UNSUPPORTED_CAPABILITY` (`reason=extended_retention_not_enacted`, with both `requestedRetention` and `activeRetention` in `providerDetails`) so the divergence is loud rather than a silent retention drop. The stream name matches the reader's default convention so `listCursors()` / `readChanges()` transparently pick it up. | If the requested retention exceeds the database's native maximum, returns `UNSUPPORTED_CAPABILITY` (`reason=retention_exceeds_native_max`). |
+`ChangeFeedConfig` does not create, alter, or verify retention settings.
+If a provider supports the opt-in in a future release, operators must provision
+and verify the requested window before using it. Cosmos requires an appropriate
+AVAD policy and Continuous Backup tier. Spanner requires a change stream with
+`value_capture_type = 'NEW_ROW'` and the desired `retention_period`; use
+`ALTER CHANGE STREAM` for an existing stream and verify its options through
+`INFORMATION_SCHEMA.CHANGE_STREAM_OPTIONS`. Match the stream name to
+`changeStream.<collection>` or the default `<collection>_changes`.
 
-`ChangeFeedConfig` defaults (`ChangeFeedConfig.defaults()`) leave behaviour
-**bit-for-bit identical to v1** — the opt-in surface is purely additive.
+The old provisioning-time drift checks and provisioning-error mappings no
+longer exist. Default configuration does not request extended retention, and
+the current built-in capability gates still reject the opt-in.
 
 ### Cost callout — read before opting in
 
@@ -2318,9 +2331,9 @@ It does not change cursor validation or provider read/query/feed parser limits.
 
 ## Provider Diagnostics
 
-Point, cursor-discovery and management calls return `OperationResponse<T>` with
-`result()` and `diagnostics()`. Query and change-feed pages expose the same
-`OperationDiagnostics` type. Typed database failures carry available diagnostics
+Point, query and cursor-discovery calls return `OperationResponse<T>`
+with `result()` and `diagnostics()`. Query pages are data-only; change-feed pages
+still expose the same `OperationDiagnostics` type directly. Typed database failures carry available diagnostics
 on `MulticloudDbException`; ordinary Java validation exceptions are unchanged.
 
 ### Point Diagnostics
@@ -2366,16 +2379,19 @@ visible. Treat this as diagnostic text, not a stable serialization format.
 ### Query Diagnostics
 
 ```java
-QueryPage page = client.query(address, q);
-OperationDiagnostics diag = page.diagnostics();
+OperationResponse<QueryPage> response = client.query(address, q);
+QueryPage page = response.result();
+OperationDiagnostics diag = response.diagnostics();
 System.out.printf("%s: %d items in %d ms%n",
         diag.outcome(), diag.itemCount(), diag.duration().toMillis());
 ```
 
-The common summary is guaranteed for results completed by the public client,
-not manually constructed legacy pages.
+Both query overloads return a non-null response with a non-null page, even for
+empty results. An empty page may still carry a continuation token. Items and
+pagination belong to `response.result()`; diagnostics belong only to the response.
+The common summary is guaranteed for responses completed by the public client.
 
-Change-feed pages use the same access pattern:
+Change-feed pages retain their direct diagnostics accessor:
 
 ```java
 // Use a previously acquired cursor on a provider with CHANGE_FEED support.
@@ -2392,9 +2408,9 @@ cursor = page.nextCursor(); // Preserve the cursor separately from diagnostics.
 | Common summary | Start/end, monotonic duration, outcome, provider/operation | Same | Same |
 | Point native metadata | HTTP status/Activity ID, ETag/session token, RU when returned | HTTP status/request ID, capacity when returned | No synthesized success status, ID, ETag or consumption |
 | Typed provider failure | Available HTTP status/ID and RU | Available HTTP status/ID; consumption generally unavailable | Available gRPC error code; consumption unavailable |
-| Query page | Activity/correlation ID, session token/response ETag, typed RU when returned, item count; native success status unavailable | HTTP/request ID, typed capacity when returned (Query/Scan and both PartiQL routes), item count | Wrapper summary/item count only |
+| Query response | Activity/correlation ID, session token/response ETag, typed RU when returned, item count; native success status unavailable | HTTP/request ID, typed capacity when returned (Query/Scan and both PartiQL routes), item count | Wrapper summary/item count only |
 | Feed page | Observed page ID/tokens/RU and event count; native success status unavailable | GetRecords HTTP/request ID and event count; no capacity value | Wrapper summary/event count only |
-| Cursor/management | Wrapper summary only; no native aggregation | Same; ensureDatabase is a local no-op | Same |
+| Cursor discovery | Wrapper summary only; no native aggregation | Same | Same |
 
 Native fields are optional. Interpret `statusCode()` with `statusCodeDomain()`;
 `requestId()` identifies a provider request, not the whole operation or its retries.
@@ -2416,10 +2432,20 @@ external providers, even when ignoring a write's return value.
 
 - Unwrap reads and cursor lists with `.result()`. A missing read returns a
   non-null response with null result and `NOT_FOUND`.
-- Public management calls return `OperationResponse<Void>`. Query/feed page
-  types and document ownership are unchanged.
-- Point SPI methods return response carriers; management/cursor SPI signatures
-  are unchanged.
+- Both public query overloads now return `OperationResponse<QueryPage>`.
+  Replace `QueryPage page = client.query(...)` with
+  `QueryPage page = client.query(...).result()`. Keep the response when diagnostics
+  are needed and replace `page.diagnostics()` with `response.diagnostics()`.
+- `QueryPage` is data-only: `diagnostics()`, the three-argument constructor, and
+  `withDiagnostics()` are removed. Construct a page with `new QueryPage(items, token)`
+  and, in provider implementations, return `new OperationResponse<>(page, diagnostics)`.
+- Query SPI methods `query` and `queryWithTranslation`, like point SPI methods,
+  return response carriers. Providers must supply a non-null page and diagnostics,
+  including for empty results; no-match queries are `SUCCESS`, not `NOT_FOUND`.
+- Public resource-management calls have been removed; see
+  [external provisioning migration](#provisioning-resources-outside-the-sdk).
+- Cursor SPI signatures and Change Feed remain unchanged. Query item ownership,
+  continuation token formats, routing and prefetch behavior are unchanged.
 - `duration()` now measures the public call rather than adapter-only query time;
   `operation()` names the public method.
 

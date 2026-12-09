@@ -119,9 +119,10 @@ class DefaultMulticloudDbClientPartialUpdateTest {
             var page = new QueryPage(List.of(legacy), null);
             when(boundary.read(eq(ADDRESS), eq(KEY), any())).thenReturn(new OperationResponse<>(result,
                     OperationDiagnostics.builder(ProviderId.DYNAMO, "read").build()));
-            when(boundary.query(eq(ADDRESS), same(request), any())).thenReturn(page);
+            when(boundary.query(eq(ADDRESS), same(request), any())).thenReturn(new OperationResponse<>(page,
+                    OperationDiagnostics.builder(ProviderId.DYNAMO, "query").build()));
             assertSame(result, client.read(ADDRESS, KEY).result());
-            assertSame(page.items(), client.query(ADDRESS, request).items());
+            assertSame(page.items(), client.query(ADDRESS, request).result().items());
             assertEquals(legacy, result.document());
             client.close();
             clearInvocations(boundary);

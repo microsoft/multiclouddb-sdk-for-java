@@ -45,7 +45,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CompletionException;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 
@@ -188,16 +187,16 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     }
 
     @Override
-    public QueryPage query(ResourceAddress address, QueryRequest query, OperationOptions options) {
+    public OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         return observe(OperationNames.QUERY, start -> {
             checkOpen(OperationNames.QUERY);
             try {
-                QueryPage page;
+                OperationResponse<QueryPage> response;
 
                 // Native expression passthrough (T069)
                 if (query.nativeExpression() != null && !query.nativeExpression().isBlank()) {
                     LOG.debug("query using native expression passthrough: address={}", address);
-                    page = providerClient.query(address, query, options);
+                    response = providerClient.query(address, query, options);
                 }
                 // Portable expression pipeline: parse → validate → translate → execute
                 else if (query.expression() != null && !query.expression().isBlank()
@@ -217,18 +216,23 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
                     TranslatedQuery translated = expressionTranslator.translate(
                             ast, query.parameters(), address.collection());
                     LOG.debug("query translated: address={}, native={}", address, translated.queryString());
-                    page = providerClient.queryWithTranslation(address, translated, query, options);
+                    response = providerClient.queryWithTranslation(address, translated, query, options);
                 }
                 // Legacy/opaque expression or no translator — pass through directly
                 else {
-                    page = providerClient.query(address, query, options);
+                    response = providerClient.query(address, query, options);
                 }
 
+                QueryPage page = response.result();
                 LOG.debug("query completed: address={}, items={}, hasMore={}, duration={}ms",
                         address, page.items().size(), page.continuationToken() != null,
                         start.elapsed().toMillis());
-                return page.withDiagnostics(
-                        completeDiagnostics(page.diagnostics(), OperationNames.QUERY, OperationOutcome.SUCCESS, start)
+                // Finalize diagnostics at the public-call boundary, including parsing/translation
+                // time, public operation/outcome and returned item count, preserving native metadata.
+                // The response and diagnostics are immutable, so replace only those objects;
+                // reuse the provider's page and its already-owned rows without copying them.
+                return new OperationResponse<>(page,
+                        completeDiagnostics(response.diagnostics(), OperationNames.QUERY, OperationOutcome.SUCCESS, start)
                                 .itemCount(page.items().size()).build());
             } catch (ExpressionParseException | ExpressionValidationException e) {
                 throw new MulticloudDbException(
@@ -236,14 +240,14 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
                                 MulticloudDbErrorCategory.INVALID_REQUEST,
                                 e.getMessage(),
                                 config.provider(),
-                                "query",
+                                OperationNames.QUERY,
                                 false,
                                 Map.of()),
                         e);
             } catch (MulticloudDbException e) {
                 throw e;
             } catch (Exception e) {
-                throw wrapUnexpected(e, "query");
+                throw wrapUnexpected(e, OperationNames.QUERY);
             }
         });
     }
@@ -264,70 +268,6 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     @Override
     public CapabilitySet capabilities() {
         return providerClient.capabilities();
-    }
-
-    @Override
-    public OperationResponse<Void> ensureDatabase(String database) {
-        return observe(OperationNames.ENSURE_DATABASE, start -> {
-            checkOpen(OperationNames.ENSURE_DATABASE);
-            try {
-                providerClient.ensureDatabase(database);
-                LOG.debug("ensureDatabase completed: database={}, duration={}ms",
-                        database, start.elapsed().toMillis());
-                return new OperationResponse<>(null,
-                        completeDiagnostics(null, OperationNames.ENSURE_DATABASE, OperationOutcome.SUCCESS, start).build());
-            } catch (MulticloudDbException e) {
-                throw e;
-            } catch (Exception e) {
-                throw wrapUnexpected(e, "ensureDatabase");
-            }
-        });
-    }
-
-    @Override
-    public OperationResponse<Void> ensureContainer(ResourceAddress address) {
-        return observe(OperationNames.ENSURE_CONTAINER, start -> {
-            checkOpen(OperationNames.ENSURE_CONTAINER);
-            try {
-                providerClient.ensureContainer(address);
-                LOG.debug("ensureContainer completed: address={}, duration={}ms",
-                        address, start.elapsed().toMillis());
-                return new OperationResponse<>(null,
-                        completeDiagnostics(null, OperationNames.ENSURE_CONTAINER, OperationOutcome.SUCCESS, start).build());
-            } catch (MulticloudDbException e) {
-                throw e;
-            } catch (Exception e) {
-                throw wrapUnexpected(e, "ensureContainer");
-            }
-        });
-    }
-
-    @Override
-    public OperationResponse<Void> provisionSchema(Map<String, java.util.List<String>> schema) {
-        return observe(OperationNames.PROVISION_SCHEMA, start -> {
-            checkOpen(OperationNames.PROVISION_SCHEMA);
-            try {
-                providerClient.provisionSchema(schema);
-                LOG.debug("provisionSchema completed: databases={}, duration={}ms",
-                        schema.size(), start.elapsed().toMillis());
-                return new OperationResponse<>(null,
-                        completeDiagnostics(null, OperationNames.PROVISION_SCHEMA, OperationOutcome.SUCCESS, start).build());
-            } catch (MulticloudDbException e) {
-                throw e;
-            } catch (Exception e) {
-                // A provider's provisionSchema may run tasks via CompletableFuture internally.
-                // Peel all CompletionException layers so a MulticloudDbException thrown
-                // inside an async task is not misclassified as PROVIDER_ERROR.
-                Throwable cause = e;
-                while (cause instanceof CompletionException && cause.getCause() != null) {
-                    cause = cause.getCause();
-                }
-                if (cause instanceof MulticloudDbException) {
-                    throw (MulticloudDbException) cause;
-                }
-                throw wrapUnexpected(cause instanceof Exception ? (Exception) cause : e, "provisionSchema");
-            }
-        });
     }
 
     @Override

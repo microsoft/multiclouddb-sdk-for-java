@@ -6,6 +6,12 @@
 
 ## Current document contract
 
+**Resource-management boundary:** `ensureDatabase`, `ensureContainer`, and
+`provisionSchema` are removed from the API, SPI, and built-in providers.
+Resource creation, DDL, readiness, and retention verification belong to deployment
+or tenant-onboarding tooling outside the SDK. No replacement management API is
+introduced. See [migration and schemas](../../docs/guide.md#provisioning-resources-outside-the-sdk).
+
 **Current release override (FR-068):** Change Feed is temporarily disabled through
 `CapabilitySet` pending the finalized cursor contract in
 [microsoft/multiclouddb-sdk-for-java#134](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/134).
@@ -23,7 +29,13 @@ Object: null means no available payload, while a non-null empty Map is a payload
 with no included fields. Applications check `data() != null`; top-level explicit
 null is not a separate state. Null-valued Map fields and event metadata remain
 preserved. No separate presence accessor, field or constructor argument is used.
-QueryPage retains Map rows.
+Queries return `OperationResponse<QueryPage>` in both public overloads and the
+provider query SPI. QueryPage retains Map rows, continuationToken and hasMore
+only; diagnostics live exclusively on OperationResponse. Empty results have a
+non-null page and SUCCESS outcome. QueryPage's diagnostics accessor,
+three-argument diagnostics constructor and withDiagnostics helper are removed.
+This is a source/binary breaking API/SPI change; pagination, token formats,
+item ownership, routing, errors and prefetch behavior are unchanged.
 Applications own Java object mapping; no SDK mapper interface or serializer
 module is introduced. Supported values, presence and synchronous ownership
 follow [the data model](data-model.md#document), with migration and native
@@ -97,21 +109,25 @@ As an application developer, I can use provider-specific query features (e.g., `
 
 ---
 
-### User Story 1d - Portable Resource Provisioning (Priority: P2)
+### User Story 1d - Externally Provisioned Resources (Priority: P2)
 
-As an application developer, I can use the SDK to ensure that the required database and collection/container/table resources exist before performing data operations, without writing any provider-specific provisioning code or using provider SDKs directly.
+As an application developer, I use the same portable CRUD/query code against
+resources prepared by deployment tooling, without granting runtime resource-
+management permissions.
 
-**Why this priority**: Applications need database and collection resources to exist before CRUD/query operations can succeed. Without portable provisioning, developers must write provider-specific setup code (Cosmos SDK, DynamoDB SDK, Spanner Admin API), which defeats the "write once, run anywhere" goal and leaks provider details into application code.
-
-**Independent Test**: A sample application can call `provisionSchema` (or individual `ensureDatabase` and `ensureContainer`) to set up its resources, then perform CRUD operations, switching providers by configuration only. No provider-specific provisioning code is needed.
+**Independent Test**: Native test fixtures or deployment tools prepare each
+provider's schema before the portable client performs CRUD/query operations.
 
 **Acceptance Scenarios**:
 
-1. **Given** a valid configuration for any supported provider, **When** the application calls `ensureDatabase(databaseName)`, **Then** the database/namespace is created if it does not exist, or the call succeeds silently if it already exists.
-2. **Given** a valid configuration for any supported provider, **When** the application calls `ensureContainer(resourceAddress)`, **Then** the collection/container/table is created with the SDK's standard schema (partition key, sort key, data column) if it does not exist, or the call succeeds silently if it already exists.
-3. **Given** a provider where databases are implicit (e.g., DynamoDB has no explicit database concept), **When** the application calls `ensureDatabase(databaseName)`, **Then** the call succeeds as a no-op without error.
-4. **Given** a race condition where two processes simultaneously provision the same resource, **When** both call `ensureContainer`, **Then** both succeed without error (idempotent behavior).
-5. **Given** a schema map of multiple databases and collections, **When** the application calls `provisionSchema(schema)`, **Then** all databases and containers are created in parallel without provider-specific code, and the call is equivalent to calling `ensureDatabase` and `ensureContainer` individually for each entry.
+1. **Given** compatible resources prepared outside the SDK, **When** the application
+   uses CRUD/query, **Then** the SDK accesses those resources without issuing DDL
+   or resource-creation calls.
+2. **Given** an absent or incompatible resource, **When** a data operation fails,
+   **Then** the existing data-operation error semantics apply; the SDK does not
+   silently create or repair the resource.
+3. **Given** a runtime client or provider SPI, **When** its public API is inspected,
+   **Then** no database/container/schema provisioning entry point is exposed.
 
 ---
 
@@ -417,7 +433,6 @@ unavailable; unavailable Spanner consumption is not a failure.
 2. **Given** a query/feed page, **When** it is returned, **Then** it keeps its existing carrier and paging behavior and receives a common outer summary. Existing native metadata is retained without claiming complete cumulative cost.
 3. **Given** a provider that does not expose cost metrics for a specific operation type, **When** the response is returned, **Then** the cost metric field is empty/null (not an error) and the capability is documented as unavailable.
 4. **Given** a read miss, **When** the call completes, **Then** a non-null response contains null result, NOT_FOUND outcome and diagnostics. Ordinary Java validation exception types remain unchanged; typed SDK errors carry diagnostics.
-5. **Given** management/provisioning calls, **When** they complete, **Then** their response includes basic outer diagnostics only. Child/request aggregation, verbose details and exporters are separately approved follow-ups.
 
 ---
 
@@ -614,8 +629,8 @@ As an application developer, I can perform portable secondary lookups and, separ
   preferred portable contract is the `EVENTUAL` / `LOCAL_QUORUM` / `GLOBAL_STRONG`
   enumeration in FR-163–FR-168, selectable through `OperationOptions` when implemented.
 - How does the SDK handle throttling, quota exhaustion, and rate limits across providers?
-- What happens when a collection/database does not exist, or exists with incompatible settings? The SDK provides `ensureDatabase` and `ensureContainer` methods that create resources idempotently, but does not handle incompatible settings (e.g., different partition key paths on an existing container).
-- What happens when `ensureContainer` is called concurrently from multiple processes? Each provider implementation must handle race conditions gracefully (e.g., catching "already exists" exceptions).
+- What happens when a collection/database does not exist, or exists with incompatible settings? The SDK never creates or repairs resources; preserve existing data-operation errors and remediate through deployment tooling.
+- What happens when multiple processes provision concurrently? Creation races are handled by external deployment tooling, not the runtime SDK.
 - What happens when a portable query expression uses a function not supported by the target provider (e.g., `ends_with` on DynamoDB)? The SDK must raise a clear error at translation time, before executing the query.
 - What happens when a parameter referenced in the expression is missing from the parameters map? The SDK must raise a validation error before sending the query.
 - What happens when the query expression is empty or null? The SDK must return all items (no filter), equivalent to a full scan.
@@ -659,7 +674,7 @@ Portability is the default mode of the SDK.
 
 The initial SDK version exposes **synchronous (blocking) APIs only**.
 
-- All operations (`read`, `upsert`, `delete`, `query`, `ensureDatabase`, `ensureContainer`, `provisionSchema`) return results synchronously.
+- All data operations (`create`, `read`, `update`, `upsert`, `delete`, `query`) return results synchronously.
 - **Async APIs are explicitly out of scope for v1.** Reactive or non-blocking variants introduce cross-provider incompatibilities (e.g., Reactor vs. CompletableFuture vs. ListenableFuture) that cannot be abstracted without leaking provider-specific execution models.
 - Applications that require async behavior may wrap SDK calls using their own executor or async framework.
 
@@ -705,27 +720,22 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
 - **TTL exception:** Cosmos DB can restart a relative TTL; DynamoDB preserves absolute expiry. Callers requiring fixed expiry MUST NOT update TTL-bearing items ([issue #113](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113)).
 - Atomic writes do not guarantee immediate read visibility. Native size limits apply to the resulting item (FR-060). [Replace-if-present](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115) is out of scope.
 
-#### Portable Resource Provisioning Requirements
+#### External Resource Provisioning Requirements
 
-- **FR-033**: The SDK MUST provide `ensureDatabase(String database)` and `ensureContainer(ResourceAddress address)` methods on the public client interface, enabling applications to create required database and collection/container/table resources without provider-specific code.
-- **FR-034**: `ensureDatabase` and `ensureContainer` MUST be idempotent: calling them when the resource already exists MUST succeed silently without error.
-- **FR-035**: When a provider does not have an explicit concept of a database/namespace (e.g., DynamoDB), `ensureDatabase` MUST succeed as a no-op.
-- **FR-036**: `ensureContainer` MUST create the collection/container/table with the SDK's standard schema conventions (partition key, sort key, data column) appropriate for each provider.
-- **FR-037**: Provisioning methods MUST handle concurrent creation race conditions gracefully (e.g., catching "resource already exists" exceptions from the underlying provider SDK).
-- **FR-038**: Provisioning methods MUST be exposed in the SPI as default no-op methods, allowing providers to override with their specific implementation while maintaining backward compatibility.
-
-#### Bulk Schema Provisioning Requirements
-
-- **FR-043**: The SDK MUST provide `provisionSchema(Map<String, List<String>> schema)` on both the public client and SPI interfaces, enabling applications to provision all databases and containers in a single call.
-- **FR-044**: The default SPI implementation of `provisionSchema` MUST create databases in parallel (Phase 1), wait for all to complete, then create containers in parallel (Phase 2), using a bounded thread pool (max 10 threads).
-- **FR-045**: Providers MAY override `provisionSchema` for provider-specific optimizations while maintaining the same contract.
+- **FR-033**: The SDK MUST NOT expose resource-management methods on its public client, SPI, or built-in providers.
+- **FR-034**: Resources MUST be provisioned outside the SDK using provider tools or IaC before runtime use.
+- **FR-035**: DynamoDB physical tables MUST follow the existing `<database>__<collection>` naming convention.
+- **FR-036**: Documentation MUST specify Cosmos `/partitionKey`, Dynamo String `partitionKey`/`sortKey` keys, and Spanner primary keys, internal `data STRING(MAX)` metadata, and typed application columns.
+- **FR-037**: Deployment tooling, not the SDK, owns creation races, schema migration, readiness checks, and retention/capture-mode verification.
+- **FR-038**: Neither client construction nor data operations may create or alter databases, containers/tables, or change streams.
+- **FR-043**, **FR-044**, **FR-045**: Withdrawn; bulk schema provisioning and its parallel executor are removed, without a replacement management API.
 
 #### Cloud Authentication Requirements
 
 - **FR-046**: The Cosmos DB provider MUST support `DefaultAzureCredential` as a fallback when no account key is provided, enabling Managed Identity, Azure CLI, environment variable, and other credential types in the DefaultAzureCredential chain.
-- **FR-047**: The SDK MUST NOT introduce a required dependency on management or ARM SDKs (e.g., `azure-resourcemanager-cosmos`). Database and container creation is performed through each provider's standard data-plane SDK and is subject to the caller's runtime permissions (e.g., RBAC role assignments).
-- **FR-047a**: When `ensureDatabase` or `ensureContainer` is called and the caller lacks sufficient permissions to create the resource, the SDK MUST fail with a clear, structured authorization error. The operation MUST NOT silently succeed or perform a no-op when the resource does not exist and cannot be created.
-- **FR-048**: Advanced provisioning support (e.g., custom throughput, indexing policies, ARM-based control-plane operations) is a **future consideration** and is not part of v1. Applications requiring advanced provisioning should use provider SDKs or infrastructure-as-code tools directly.
+- **FR-047**: The SDK MUST NOT introduce a required dependency on management or ARM SDKs. Deployment management permissions are separate from runtime data-access permissions.
+- **FR-047a**: Withdrawn; there are no runtime resource-provisioning calls or provisioning-specific authorization errors.
+- **FR-048**: All provisioning, including throughput, indexing, schema, and feed configuration, is outside the runtime SDK contract.
 
 #### Partition-Key-Scoped Query Requirements
 
@@ -805,13 +815,11 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
     user opts in against a provider that does not declare the capability —
     no change-feed-substrate I/O is issued (`adapter.createClient(...)` may
     have already opened a control-plane channel; the gate `close()`-s the
-    provider client on throw). On supported providers, `ensureContainer(...)`
-    auto-provisions the substrate (Cosmos: AVAD `ChangeFeedPolicy` carrying
-    the requested retention; Spanner: `CREATE CHANGE STREAM
-    <table>_changes FOR <table> OPTIONS (value_capture_type = 'NEW_ROW',
-    retention_period = '<value>')` — `NEW_ROW` is required so UPDATE events
-    carry the full post-update row, matching Cosmos AVAD and Dynamo
-    `NEW_AND_OLD_IMAGES`).
+    provider client on throw). Server-side capture mode and retention
+    are operator-managed. Client configuration does not provision, alter, or
+    verify them. Spanner streams require `value_capture_type = 'NEW_ROW'`
+    so UPDATE events carry the full post-update row.
+
     The portable 24-hour history floor (`ChangeFeedConfig.BASELINE_RETENTION`)
     is unchanged and is what every provider honours when the opt-in is not
     set. Cost is provider-shaped (price drivers and ceilings differ across
@@ -1092,7 +1100,7 @@ The following operators and functions form the portable query subset, available 
 - **Expression Parameters**: A map of named parameter values (`@paramName` → value) that are bound to the expression before execution.
 - **Expression Translator**: A component within each provider adapter that converts a portable expression into the provider's native query format.
 - **Native Expression**: A text string using provider-specific syntax, passed through without translation. Tagged to prevent cross-provider misuse.
-- **Resource Provisioning**: The ability to create database and collection resources portably using the provider's data-plane SDK. `ensureDatabase` creates a database/namespace; `ensureContainer` creates a collection/container/table with the SDK's standard schema. `provisionSchema` bulk-creates multiple databases and containers in parallel via a single call. All operations are subject to the caller's runtime permissions; insufficient permissions result in a clear authorization failure. The SDK does not depend on management or ARM SDKs for provisioning.
+- **Resource Provisioning**: Deployment or tenant-onboarding tooling creates resources outside the SDK and verifies schemas, capture modes, retention, and readiness before runtime data access.
 - **Query Page**: A single page of results and an optional continuation token.
 - **Capability**: A named feature/behavior that can be supported or unsupported by a provider.
 - **Error**: A provider-neutral categorization of failures with retryability and provider details.
@@ -1136,10 +1144,10 @@ The following operators and functions form the portable query subset, available 
 - **SC-008**: Attempting to use an unsupported capability-gated query feature on a provider that lacks it produces a clear, descriptive error message before executing the query.
 - **SC-009**: Native expression mode allows full access to each provider's proprietary query features without interference from the portable expression translator.
 - **SC-010**: Complex expressions combining 3 or more conditions with mixed boolean logic (`AND`, `OR`, `NOT`, parentheses) produce correct results on all providers.
-- **SC-011**: A developer can provision database and collection resources using `ensureDatabase` and `ensureContainer` without any provider-specific code, and the same provisioning code works across all providers by changing configuration only.
-- **SC-012**: Calling `ensureDatabase` and `ensureContainer` on resources that already exist succeeds idempotently without error on all providers.
-- **SC-015**: `provisionSchema` creates all specified databases and containers in parallel, equivalent to individual `ensureDatabase`/`ensureContainer` calls, on all supported providers.
-- **SC-016**: The Cosmos DB provider authenticates via `DefaultAzureCredential` when no account key is provided. When the caller holds sufficient RBAC permissions for control-plane operations, `ensureDatabase` succeeds; when permissions are insufficient, the SDK returns a clear, structured authorization failure rather than silently succeeding or hanging.
+- **SC-011**: The same application data-access code works against compatible resources provisioned externally for each provider.
+- **SC-012**: The public client, SPI, and built-in providers expose no resource-management entry points.
+- **SC-015**: No SDK operation emits resource-creation calls or DDL; conformance fixtures provision through native test-only clients.
+- **SC-016**: Cosmos authenticates via DefaultAzureCredential without an account key; runtime use does not require resource-creation permissions.
 - **SC-013**: A query with `partitionKey` set returns only items within that partition on all supported providers.
 - **SC-014**: A query with both `partitionKey` and a filter expression correctly scopes to the partition first, then applies the filter, on all supported providers.
 - **SC-017**: All operation name strings used in diagnostics, error context, and log lines across all provider adapters are sourced from `OperationNames` in `multiclouddb-api`. No provider adapter re-declares a shared operation name string locally; duplicates that would cause log-correlation ambiguity are caught by `OperationNamesTest` at compile/test time.
@@ -1196,8 +1204,8 @@ The following operators and functions form the portable query subset, available 
 - The portable query subset targets WHERE-clause filtering only. Projections (SELECT specific fields), aggregations (COUNT, SUM, etc.), and joins are outside the current scope.
 - `field_exists` maps to `IS_DEFINED` on Cosmos DB, `IS NOT MISSING` on DynamoDB PartiQL, and `IS NOT NULL` on Spanner. This is a semantic approximation: on Spanner, a column always exists in the schema, so the check tests for non-null values.
 - Queries MUST support partition-key-scoped execution. When a partition key value is specified on a query request, the SDK MUST use each provider's native efficient mechanism to scope the query to that partition only (e.g., Cosmos DB `setPartitionKey()` on query options, DynamoDB PartiQL WHERE condition on the partition key column). Queries without a partition key scope may still result in cross-partition scans. Applications SHOULD use `Key.of(partitionKey, sortKey)` to co-locate related documents and then scope queries by partition key for efficient retrieval.
-- `ensureDatabase`, `ensureContainer`, and `provisionSchema` are convenience methods for development and startup scenarios. They create resources with the SDK's standard schema defaults using the provider's data-plane SDK, and are subject to the caller's runtime permissions (e.g., RBAC role assignments). They are not intended for advanced provisioning (e.g., custom throughput, indexing policies, ARM-based control-plane operations). For production provisioning with fine-grained control, developers should use provider SDKs or infrastructure-as-code tools directly. Advanced provisioning support is a future consideration outside v1 scope.
-- The SDK does not introduce a dependency on management or ARM SDKs (e.g., `azure-resourcemanager-cosmos`). Provisioning operations (`ensureDatabase`, `ensureContainer`) use the provider's standard data-plane SDK and succeed only when the caller holds sufficient runtime permissions. When operating in RBAC/`DefaultAzureCredential` mode, `ensureDatabase` requires the caller to hold an appropriate control-plane role (e.g., Cosmos DB Operator). If the required role is not assigned, the SDK returns a clear authorization failure. Advanced provisioning requiring ARM access is a future consideration outside v1 scope.
+- Resources, schema migrations, and readiness are deployment concerns. Remove former SDK provisioning calls and recompile; no renamed management API replaces them.
+- The SDK does not introduce a management or ARM dependency. Operators use separate provisioning identities and tools; runtime credentials need only the permissions required by data operations.
 - **SDK versions (current)**: Azure Cosmos DB SDK 4.82.0, AWS SDK v2 2.34.0, Azure Identity 1.18.2. Minimum Java version is 17. These versions represent the latest stable releases validated against this SDK; newer versions may be adopted as long as the portable contract is preserved. Management and ARM SDK dependencies (e.g., `azure-resourcemanager-cosmos`, `azure-core-management`) are not part of the SDK's required dependency set.
 - **Dependency security**: Verify the provider source build's resolved dependencies and applicable security advisories with `mvn dependency:tree`; use supported native SDK/BOM versions rather than reintroducing direct production Jackson declarations. The reduced consumer POM/tree omits embedded SDK/JSON libraries and is not a complete security inventory. Correlate the provider build graph, an SBOM generated from that graph, and final JAR contents (including component Maven metadata and relocated classes/native resources). An SBOM generated only from the reduced consumer graph is insufficient. Embedded fixes require a provider rebuild/release; application overrides affect only external dependencies such as JNA/Conscrypt. Scanner suppressions do not establish that a resolved dependency is safe.
 - **Test infrastructure**: Mockito's Byte Buddy instrumentation engine does not officially support Java versions beyond 22. Provider test modules that mock SDK exception classes (e.g., `CosmosException`, `DynamoDbException`) MUST configure `maven-surefire-plugin` with `-Dnet.bytebuddy.experimental=true` in `argLine` to enable mocking on Java 23+. This is set in the `multiclouddb-provider-cosmos` and `multiclouddb-provider-dynamo` poms.
@@ -1361,17 +1369,16 @@ This checklist is used to accept the feature as “done” at the spec level.
 
 ### Resource Provisioning
 
-- [ ] `ensureDatabase` creates a database/namespace if it does not exist, or succeeds silently if it already exists, on all supported providers.
-- [ ] `ensureContainer` creates a collection/container/table with the SDK's standard schema if it does not exist, or succeeds silently if it already exists, on all supported providers.
-- [ ] Provisioning requires no provider-specific code in the application; the same calls work for Cosmos DB, DynamoDB, and Spanner.
-- [ ] Providers where a concept does not apply (e.g., DynamoDB has no explicit database) handle the call as a no-op without error.
-- [ ] `provisionSchema` bulk-provisions multiple databases and containers in parallel via a single call, equivalent to individual `ensureDatabase`/`ensureContainer` calls.
+- [ ] Public clients, SPI, and built-in providers expose no resource-management methods.
+- [ ] Resources and readiness are prepared outside the SDK; startup/data access issues no DDL.
+- [ ] External provisioning guidance specifies physical names, schemas, and change-feed prerequisites.
+- [ ] Document creation remains a data operation, not resource provisioning.
 
 ### Cloud Authentication
 
 - [ ] The Cosmos DB provider authenticates via `DefaultAzureCredential` when no account key is configured, supporting Managed Identity, Azure CLI, and environment variable credentials.
-- [ ] The SDK does not depend on management or ARM SDKs. Provisioning operations are executed through the provider's standard data-plane SDK.
-- [ ] When `ensureDatabase` or `ensureContainer` is called and the caller lacks sufficient RBAC permissions, the SDK returns a clear, structured authorization failure error.
+- [ ] The SDK does not depend on management or ARM SDKs or require runtime resource-creation privileges.
+- [ ] Missing or incompatible resources are not silently provisioned or repaired.
 
 ### Code Quality & Developer Experience
 
@@ -1464,7 +1471,7 @@ This checklist is used to accept the feature as “done” at the spec level.
 - [ ] Point consumption is populated only from actually observed Cosmos RU or DynamoDB capacity, with explicit unit and coverage.
 - [ ] Unavailable consumption is null, distinct from an observed zero. Spanner consumption stays unavailable; no per-call monetary estimate or PROFILE collection is required.
 - [ ] Initial point coverage is `UNKNOWN`; no total across hidden retries/internal requests is asserted.
-- [ ] Query/feed retain their existing metadata without new cost collectors. Bulk/per-item and provisioning-child aggregation are deferred follow-ups, not acceptance requirements for this response migration.
+- [ ] Query/feed retain their existing metadata without new cost collectors. Bulk/per-item aggregation is a deferred follow-up, not an acceptance requirement for this response migration. Resource management is outside the SDK contract.
 - [ ] Existing logging behavior is preserved and documented by operation; no always-on aggregation or universal full-native logging is implied.
 - [ ] The same availability-aware consumption-reading code works across providers by configuration only.
 

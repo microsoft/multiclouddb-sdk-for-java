@@ -52,7 +52,7 @@ QueryRequest query = QueryRequest.builder()
     .maxPageSize(50)
     .build();
 
-QueryPage page = client.query(address, query);
+QueryPage page = client.query(address, query).result();
 ```
 
 ### Pagination
@@ -66,7 +66,7 @@ QueryPage page = client.query(address, query);
 
 | Feature | Description |
 |---------|-------------|
-| **Schema provisioning** | `provisionSchema()` creates databases, containers, and tables portably |
+| **Schema provisioning** | Outside the SDK: use provider CLIs, native SDKs, or IaC before runtime; see [required schemas](guide.md#provisioning-resources-outside-the-sdk) |
 | **Transactions** | Multi-document transactional operations |
 | **Batch operations** | Batch read/write for throughput efficiency |
 | **Strong consistency** | Strongly-consistent reads |
@@ -172,8 +172,8 @@ available; no source/binary API is removed by this gate. Existing feed consumers
 must stop calling the disabled operations or remain on the earlier release.
 An extended-retention opt-in fails at client construction with
 `reason=extended_retention_unavailable`, including direct provider construction.
-No feed reader/Streams client is initialized, and ordinary provisioning does not
-enable AVAD policies or create change streams. Existing native resources are
+No feed reader/Streams client is initialized. All resources and feed settings
+must be provisioned outside the SDK. Existing native resources are
 untouched. The [guide](guide.md#change-feeds) retains the implementation details
 for future re-enablement; its retention examples are not currently executable.
 

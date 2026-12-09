@@ -93,7 +93,7 @@ class DynamoScanSortOrderTest {
         QueryPage page = client.query(
                 new ResourceAddress("testdb", "items"),
                 QueryRequest.builder().build(), // no expression, no partitionKey → executeScan
-                null);
+                null).result();
 
         List<String> sortKeys = page.items().stream()
                 .map(item -> (String) item.get(DynamoConstants.ATTR_SORT_KEY))
@@ -116,7 +116,7 @@ class DynamoScanSortOrderTest {
         QueryPage page = client.query(
                 new ResourceAddress("testdb", "items"),
                 QueryRequest.builder().build(),
-                null);
+                null).result();
 
         List<String> sortKeys = page.items().stream()
                 .map(item -> (String) item.get(DynamoConstants.ATTR_SORT_KEY))
@@ -147,7 +147,7 @@ class DynamoScanSortOrderTest {
                         .expression("category = :cat")
                         .parameters(Map.of(":cat", "fruit"))
                         .build(),
-                null);
+                null).result();
 
         List<String> sortKeys = page.items().stream()
                 .map(item -> (String) item.get(DynamoConstants.ATTR_SORT_KEY))
@@ -177,7 +177,7 @@ class DynamoScanSortOrderTest {
                 new ResourceAddress("testdb", "items"),
                 translated,
                 QueryRequest.builder().build(),
-                null);
+                null).result();
 
         List<String> sortKeys = page.items().stream()
                 .map(item -> (String) item.get(DynamoConstants.ATTR_SORT_KEY))
@@ -200,7 +200,7 @@ class DynamoScanSortOrderTest {
         QueryPage page = client.query(
                 new ResourceAddress("testdb", "items"),
                 QueryRequest.builder().build(),
-                null);
+                null).result();
 
         List<Object> sortKeys = page.items().stream()
                 .map(item -> item.get(DynamoConstants.ATTR_SORT_KEY))

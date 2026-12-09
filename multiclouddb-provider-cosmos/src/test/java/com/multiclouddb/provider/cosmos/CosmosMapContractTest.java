@@ -13,7 +13,6 @@ import com.azure.cosmos.models.CosmosItemResponse;
 import com.azure.cosmos.models.CosmosPatchOperations;
 import com.azure.cosmos.models.CosmosPatchItemRequestOptions;
 import com.azure.cosmos.models.CosmosQueryRequestOptions;
-import com.azure.cosmos.models.CosmosContainerProperties;
 import com.azure.cosmos.models.FeedResponse;
 import com.azure.cosmos.models.PartitionKey;
 import com.azure.cosmos.models.SqlQuerySpec;
@@ -26,8 +25,6 @@ import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.multiclouddb.api.*;
-import com.multiclouddb.api.changefeed.ChangeFeedConfig;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -38,7 +35,6 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Instant;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -66,40 +62,6 @@ class CosmosMapContractTest {
     // The application, not the adapter, chooses how provider root metadata is handled.
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Batch<T>(String batchName, LocalDate createdOn, List<T> items, int quantity, double ratio) {}
-
-    @Test
-    void managementCapabilityFailureRetainsNativeDiagnostics() throws Exception {
-        Assumptions.assumeTrue(CosmosCapabilities.CAPABILITIES.isSupported(
-                Capability.EXTENDED_CHANGE_FEED_HISTORY), "Change Feed is temporarily disabled");
-        CosmosClient sdk = mock(CosmosClient.class);
-        CosmosDatabase database = mock(CosmosDatabase.class);
-        when(sdk.getDatabase(ADDRESS.database())).thenReturn(database);
-        CosmosException nativeError = mock(CosmosException.class);
-        when(nativeError.getStatusCode()).thenReturn(400);
-        when(nativeError.getMessage()).thenReturn("Continuous Backup is required");
-        when(nativeError.getActivityId()).thenReturn("management-id");
-        when(nativeError.getRequestCharge()).thenReturn(1d);
-        when(nativeError.getResponseHeaders()).thenReturn(Map.of("x-ms-request-charge", "1"));
-        when(database.createContainerIfNotExists(any(CosmosContainerProperties.class))).thenThrow(nativeError);
-        try (MockedConstruction<CosmosClientBuilder> ignored = mockConstruction(CosmosClientBuilder.class,
-                withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
-             MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
-                     .provider(ProviderId.COSMOS)
-                     .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
-                     .changeFeed(ChangeFeedConfig.builder().extendedRetention(Duration.ofDays(7)).build())
-                     .build())) {
-            var failure = assertThrows(MulticloudDbException.class, () -> client.ensureContainer(ADDRESS));
-            assertEquals(MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY, failure.error().category());
-            assertEquals("continuous_backup_required", failure.error().providerDetails().get("reason"));
-            assertSame(nativeError, failure.getCause());
-            assertEquals("management-id", failure.diagnostics().requestId());
-            assertEquals(400, failure.diagnostics().statusCode());
-            assertEquals(StatusCodeDomain.HTTP, failure.diagnostics().statusCodeDomain());
-            assertEquals(1, failure.diagnostics().consumption().amount());
-            assertEquals(OperationOutcome.FAILURE, failure.diagnostics().outcome());
-        }
-    }
 
     @Test
     @SuppressWarnings("unchecked")
@@ -132,8 +94,8 @@ class CosmosMapContractTest {
                     QueryRequest.builder().nativeExpression("SELECT * FROM c").build(),
                     QueryRequest.builder().expression("name = @name").parameters(Map.of("name", "Ada")).build())) {
                 var result = client.query(ADDRESS, query);
-                assertEquals(List.of(Map.of("name", "Ada")), result.items());
-                assertEquals("next-page", result.continuationToken());
+                assertEquals(List.of(Map.of("name", "Ada")), result.result().items());
+                assertEquals("next-page", result.result().continuationToken());
                 var diag = result.diagnostics();
                 assertEquals("query-activity", diag.requestId());
                 assertEquals("session", diag.sessionToken());
@@ -166,8 +128,8 @@ class CosmosMapContractTest {
                 when(page.getRequestCharge()).thenReturn(invalid);
                 when(page.getResponseHeaders()).thenReturn(Map.of("x-ms-request-charge", Double.toString(invalid)));
                 var result = client.query(ADDRESS, QueryRequest.builder().build());
-                assertEquals(List.of(), result.items());
-                assertEquals("next-page", result.continuationToken());
+                assertEquals(List.of(), result.result().items());
+                assertEquals("next-page", result.result().continuationToken());
                 var diagnostics = result.diagnostics();
                 assertEquals(OperationOutcome.SUCCESS, diagnostics.outcome());
                 assertEquals(correlation.toString(), diagnostics.requestId());

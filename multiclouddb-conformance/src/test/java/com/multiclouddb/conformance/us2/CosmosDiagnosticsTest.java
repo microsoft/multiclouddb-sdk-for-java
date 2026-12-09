@@ -5,6 +5,7 @@ package com.multiclouddb.conformance.us2;
 
 import com.multiclouddb.api.*;
 import com.multiclouddb.conformance.ConformanceHarness;
+import com.multiclouddb.conformance.ConformanceResources;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Tag;
@@ -25,11 +26,10 @@ public class CosmosDiagnosticsTest extends DiagnosticsConformanceTest {
     @Test
     @Order(6)
     @DisplayName("Point CRUD preserves the emulator's HTTP status and request units")
-    void pointCrudPreservesHttpStatusAndRequestUnits() {
+    void pointCrudPreservesHttpStatusAndRequestUnits() throws Exception {
         ResourceAddress address = ConformanceHarness.defaultAddress(providerId());
         MulticloudDbKey key = ConformanceHarness.uniqueKey("diag-cosmos");
-        client.ensureDatabase(address.database());
-        client.ensureContainer(address);
+        ConformanceResources.prepare(providerId());
         try {
             assertPointDiagnostics(client.create(address, key, Map.of("value", 1)),
                     OperationNames.CREATE, 201);

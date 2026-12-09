@@ -19,14 +19,14 @@ only when your own mapping or cursor JSON callbacks use them.
 
 | Type | Description |
 |------|-------------|
-| `MulticloudDbClient` | The main client interface - CRUD, query, provisioning, and capabilities |
+| `MulticloudDbClient` | The main client interface - CRUD, query, change feeds, and capabilities |
 | `MulticloudDbClientFactory` | Creates a client by discovering providers via `ServiceLoader` |
 | `MulticloudDbClientConfig` | Builder-pattern configuration for provider, connection, and auth |
 | `ResourceAddress` | A `(database, collection)` pair targeting a container/table |
 | `MulticloudDbKey` | A `(partitionKey, sortKey)` identity for every document |
 | `QueryRequest` | Query input with expression, parameters, pagination, and partition scoping |
-| `QueryPage` | Query result: items, continuation token, and diagnostics |
-| `OperationResponse<T>` | Non-page result plus common diagnostics; read absence has null result and `NOT_FOUND` outcome |
+| `QueryPage` | Data-only query result: items, continuation token, and `hasMore()` |
+| `OperationResponse<T>` | Operation result plus common diagnostics; queries contain `QueryPage`, read absence has null result and `NOT_FOUND` outcome |
 | `DocumentResult` | Point-read payload inside the response: mutable detached `Map<String, Object>` and optional metadata |
 | `DocumentMetadata` | Write timestamps, TTL expiry, and version/ETag |
 | `CapabilitySet` | Runtime introspection of supported provider capabilities |
@@ -34,6 +34,9 @@ only when your own mapping or cursor JSON callbacks use them.
 | `OperationOptions` | Per-operation timeout, TTL, and metadata controls |
 | `OperationDiagnostics` | Wrapper start/end, monotonic duration, outcome, native status/domain and available resource consumption |
 | `ResourceConsumption` | Observed amount with resource unit and coverage; absent is distinct from measured zero |
+
+Resource management is outside the client and provider SPI. See
+[external provisioning and migration](guide.md#provisioning-resources-outside-the-sdk).
 
 ### Query Expression Types
 
@@ -71,6 +74,10 @@ provisioning prerequisites, and multi-thread pattern.
 - `QueryPage.items()` is `List<Map<String, Object>>`. Its list and row Maps are
   shallow read-only copies; nested containers remain mutable. Query parameter
   coercion is not the document-write validation contract.
+- Both `query()` overloads return `OperationResponse<QueryPage>`. Use `.result()`
+  for the non-null page, including empty results, and `.diagnostics()` for the
+  operation summary and available provider metadata. `QueryPage` has no
+  diagnostics accessor, diagnostics constructor, or `withDiagnostics()` helper.
 - `ChangeEvent.data()` returns Object. Null means unavailable, while a supplied
   empty Map remains a payload. There is no `hasData()` member or completeness
   guarantee. Provider-returned payload containers are detached and mutable.
@@ -111,5 +118,5 @@ import from this package.
 | Type | Description |
 |------|-------------|
 | `MulticloudDbProviderAdapter` | Factory SPI - creates a provider client from config |
-| `MulticloudDbProviderClient` | Implementation SPI - CRUD + query + provisioning |
+| `MulticloudDbProviderClient` | Implementation SPI - CRUD + query + change feeds |
 | `SdkUserAgent` | Builds the canonical user-agent header token |
