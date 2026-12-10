@@ -10,7 +10,11 @@ module com.multiclouddb.provider.spanner {
     requires google.cloud.core;
     requires io.grpc;
     requires org.threeten.bp;
-    // The native Spanner signatures also reference GAX and API Common types.
+    // gax and com.google.api.apicommon are not directly imported by this module's
+    // source, but google.cloud.spanner exposes types from both in its public API
+    // surface (method return/parameter types). Without these requires directives the
+    // JPMS compiler reports "module not in scope" errors when it resolves the
+    // signatures of google.cloud.spanner methods we call.
     requires gax;
     requires com.google.api.apicommon;
     requires com.google.gson;

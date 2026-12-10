@@ -18,9 +18,8 @@ on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need non
 
 ### Request timeout
 
-Set a timeout in the Java client configuration to bound each supported CRUD
-operation or `query()` page. A timeout on an individual request overrides it
-for that call only.
+Set the default timeout that the adapters pass to the native SDK for supported
+CRUD and query requests. A per-request timeout overrides it for that call only.
 
 ```java
 var config = MulticloudDbClientConfig.builder()

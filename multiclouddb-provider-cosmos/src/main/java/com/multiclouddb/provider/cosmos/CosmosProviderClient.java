@@ -11,7 +11,6 @@ import com.multiclouddb.api.*;
 import com.multiclouddb.api.OperationNames;
 import com.multiclouddb.api.query.TranslatedQuery;
 import com.multiclouddb.spi.MulticloudDbProviderClient;
-import com.multiclouddb.spi.OperationDeadline;
 import com.multiclouddb.spi.SdkUserAgent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -215,7 +214,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 doc.put(CosmosConstants.FIELD_TTL, options.ttlSeconds());
             }
             PartitionKey pk = resolvePartitionKey(key);
-            var response = container.createItem(doc, pk, itemOptions(new CosmosItemRequestOptions()));
+            CosmosItemResponse<Map<String, Object>> response = container.createItem(doc, pk, itemOptions(options));
             logItemDiagnostics(OperationNames.CREATE, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.CREATE));
         } catch (CosmosException e) {
@@ -245,7 +244,8 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             CosmosContainer container = getContainer(address);
             PartitionKey pk = resolvePartitionKey(key);
             String cosmosId = key.sortKey() != null ? key.sortKey() : key.partitionKey();
-            var response = container.readItem(cosmosId, pk, itemOptions(new CosmosItemRequestOptions()), Map.class);
+            CosmosItemRequestOptions readOpts = itemOptions(options);
+            var response = container.readItem(cosmosId, pk, readOpts, Map.class);
             logItemDiagnostics(OperationNames.READ, address, response);
             Map<?, ?> raw = response.getItem();
             if (raw == null) {
@@ -300,8 +300,10 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             }
             PartitionKey pk = resolvePartitionKey(key);
             CosmosPatchItemRequestOptions patchOptions = new CosmosPatchItemRequestOptions();
+            patchOptions.setCosmosEndToEndOperationLatencyPolicyConfig(timeoutPolicy(options));
             patchOptions.setContentResponseOnWriteEnabled(false);
-            CosmosItemResponse<?> response = container.patchItem(cosmosId, pk, patch, itemOptions(patchOptions), Map.class);
+            CosmosItemResponse<?> response = container.patchItem(
+                    cosmosId, pk, patch, patchOptions, Map.class);
             logItemDiagnostics(OperationNames.UPDATE, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.UPDATE));
         } catch (CosmosException e) {
@@ -335,7 +337,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 doc.put(CosmosConstants.FIELD_TTL, options.ttlSeconds());
             }
             PartitionKey pk = resolvePartitionKey(key);
-            var response = container.upsertItem(doc, pk, itemOptions(new CosmosItemRequestOptions()));
+            CosmosItemResponse<Map<String, Object>> response = container.upsertItem(doc, pk, itemOptions(options));
             logItemDiagnostics(OperationNames.UPSERT, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.UPSERT));
         } catch (CosmosException e) {
@@ -365,7 +367,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             CosmosContainer container = getContainer(address);
             PartitionKey pk = resolvePartitionKey(key);
             String cosmosId = key.sortKey() != null ? key.sortKey() : key.partitionKey();
-            var response = container.deleteItem(cosmosId, pk, itemOptions(new CosmosItemRequestOptions()));
+            CosmosItemResponse<Object> response = container.deleteItem(cosmosId, pk, itemOptions(options));
             logItemDiagnostics(OperationNames.DELETE, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.DELETE));
         } catch (CosmosException e) {
@@ -412,6 +414,15 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         checkOpen(OperationNames.QUERY);
         try {
             CosmosContainer container = getContainer(address);
+            CosmosQueryRequestOptions queryOptions = new CosmosQueryRequestOptions()
+                    .setCosmosEndToEndOperationLatencyPolicyConfig(timeoutPolicy(options));
+            if (query.partitionKey() != null) {
+                queryOptions.setPartitionKey(new PartitionKey(query.partitionKey()));
+            }
+            if (query.maxPageSize() != null) {
+                queryOptions.setMaxBufferedItemCount(query.maxPageSize());
+            }
+
             String expression = query.nativeExpression() != null ? query.nativeExpression() : query.expression();
             if (expression == null || expression.isBlank()) {
                 expression = CosmosConstants.QUERY_SELECT_ALL;
@@ -432,7 +443,36 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 }
             }
 
-            return fetchPage(container, new SqlQuerySpec(expression, sqlParams), query, address, OperationNames.QUERY);
+            SqlQuerySpec sqlQuery = new SqlQuerySpec(expression, sqlParams);
+            int pageSize = query.maxPageSize() != null ? query.maxPageSize() : CosmosConstants.PAGE_SIZE_DEFAULT;
+            List<Map<String, Object>> items = new ArrayList<>();
+            String continuationToken = null;
+            java.time.Instant queryStart = java.time.Instant.now();
+
+            Iterable<FeedResponse<Object>> pages;
+            if (query.continuationToken() != null) {
+                pages = container.queryItems(sqlQuery, queryOptions, Object.class)
+                        .iterableByPage(query.continuationToken(), pageSize);
+            } else {
+                pages = container.queryItems(sqlQuery, queryOptions, Object.class)
+                        .iterableByPage(pageSize);
+            }
+
+            for (FeedResponse<Object> page : pages) {
+                for (Object item : page.getResults()) {
+                    items.add(toMap(item));
+                }
+                continuationToken = page.getContinuationToken();
+                OperationDiagnostics diag = buildFeedDiagnostics(OperationNames.QUERY, address, page,
+                        items.size(), java.time.Duration.between(queryStart, java.time.Instant.now()));
+                return new OperationResponse<>(new QueryPage(items, continuationToken), diag);
+            }
+
+            OperationDiagnostics emptyDiag = OperationDiagnostics
+                    .builder(ProviderId.COSMOS, OperationNames.QUERY,
+                            java.time.Duration.between(queryStart, java.time.Instant.now()))
+                    .itemCount(0).build();
+            return new OperationResponse<>(new QueryPage(items, continuationToken), emptyDiag);
         } catch (CosmosException e) {
             logExceptionDiagnostics(OperationNames.QUERY, address, e);
             throw CosmosErrorMapper.map(e, OperationNames.QUERY);
@@ -466,58 +506,55 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         checkOpen(OperationNames.QUERY_WITH_TRANSLATION);
         try {
             CosmosContainer container = getContainer(address);
+            CosmosQueryRequestOptions queryOptions = new CosmosQueryRequestOptions()
+                    .setCosmosEndToEndOperationLatencyPolicyConfig(timeoutPolicy(options));
+            if (query.partitionKey() != null) {
+                queryOptions.setPartitionKey(new PartitionKey(query.partitionKey()));
+            }
+            if (query.maxPageSize() != null) {
+                queryOptions.setMaxBufferedItemCount(query.maxPageSize());
+            }
+
             List<SqlParameter> sqlParams = new ArrayList<>();
             for (Map.Entry<String, Object> entry : translated.namedParameters().entrySet()) {
                 sqlParams.add(new SqlParameter(entry.getKey(), entry.getValue()));
             }
 
             String sql = applyResultSetControl(translated.queryString(), query);
-            return fetchPage(container, new SqlQuerySpec(sql, sqlParams), query, address, OperationNames.QUERY_WITH_TRANSLATION);
+            SqlQuerySpec sqlQuery = new SqlQuerySpec(sql, sqlParams);
+            int pageSize = query.maxPageSize() != null ? query.maxPageSize() : CosmosConstants.PAGE_SIZE_DEFAULT;
+            List<Map<String, Object>> items = new ArrayList<>();
+            String continuationToken = null;
+            java.time.Instant queryStart = java.time.Instant.now();
+
+            Iterable<FeedResponse<Object>> pages;
+            if (query.continuationToken() != null) {
+                pages = container.queryItems(sqlQuery, queryOptions, Object.class)
+                        .iterableByPage(query.continuationToken(), pageSize);
+            } else {
+                pages = container.queryItems(sqlQuery, queryOptions, Object.class)
+                        .iterableByPage(pageSize);
+            }
+
+            for (FeedResponse<Object> page : pages) {
+                for (Object item : page.getResults()) {
+                    items.add(toMap(item));
+                }
+                continuationToken = page.getContinuationToken();
+                OperationDiagnostics diag = buildFeedDiagnostics(OperationNames.QUERY_WITH_TRANSLATION, address,
+                        page, items.size(), java.time.Duration.between(queryStart, java.time.Instant.now()));
+                return new OperationResponse<>(new QueryPage(items, continuationToken), diag);
+            }
+
+            OperationDiagnostics emptyDiag = OperationDiagnostics
+                    .builder(ProviderId.COSMOS, OperationNames.QUERY,
+                            java.time.Duration.between(queryStart, java.time.Instant.now()))
+                    .itemCount(0).build();
+            return new OperationResponse<>(new QueryPage(items, continuationToken), emptyDiag);
         } catch (CosmosException e) {
             logExceptionDiagnostics(OperationNames.QUERY_WITH_TRANSLATION, address, e);
             throw CosmosErrorMapper.map(e, OperationNames.QUERY);
         }
-    }
-
-    private static <T extends CosmosItemRequestOptions> T itemOptions(T options) {
-        var deadline = OperationDeadline.current();
-        if (deadline != null) {
-            options.setCosmosEndToEndOperationLatencyPolicyConfig(
-                    new CosmosEndToEndOperationLatencyPolicyConfigBuilder(deadline.remaining()).build());
-        }
-        return options;
-    }
-
-    private OperationResponse<QueryPage> fetchPage(CosmosContainer container, SqlQuerySpec sqlQuery,
-                                                  QueryRequest query, ResourceAddress address, String operation) {
-        CosmosQueryRequestOptions queryOptions = new CosmosQueryRequestOptions();
-        if (query.partitionKey() != null) queryOptions.setPartitionKey(new PartitionKey(query.partitionKey()));
-        if (query.maxPageSize() != null) queryOptions.setMaxBufferedItemCount(query.maxPageSize());
-        int pageSize = query.maxPageSize() != null ? query.maxPageSize() : CosmosConstants.PAGE_SIZE_DEFAULT;
-        Instant start = Instant.now();
-        var deadline = OperationDeadline.current();
-        if (deadline != null) {
-            queryOptions.setCosmosEndToEndOperationLatencyPolicyConfig(
-                    new CosmosEndToEndOperationLatencyPolicyConfigBuilder(deadline.remaining()).build());
-        }
-        var result = container.queryItems(sqlQuery, queryOptions, Object.class);
-        FeedResponse<Object> page;
-        try (var pages = query.continuationToken() == null ? result.streamByPage(pageSize)
-                : result.streamByPage(query.continuationToken(), pageSize)) {
-            page = pages.findFirst().orElse(null);
-        }
-        if (page == null) {
-            return new OperationResponse<>(new QueryPage(List.of(), null),
-                    OperationDiagnostics.builder(ProviderId.COSMOS, OperationNames.QUERY, Duration.between(start, Instant.now()))
-                            .itemCount(0).build());
-        }
-        List<Map<String, Object>> items = new ArrayList<>();
-        for (Object item : page.getResults()) {
-            if (deadline != null) deadline.check();
-            items.add(toMap(item));
-        }
-        var diagnostics = buildFeedDiagnostics(operation, address, page, items.size(), Duration.between(start, Instant.now()));
-        return new OperationResponse<>(new QueryPage(items, page.getContinuationToken()), diagnostics);
     }
 
     @Override
@@ -596,6 +633,15 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     private CosmosContainer getContainer(ResourceAddress address) {
         CosmosDatabase database = cosmosClient.getDatabase(address.database());
         return database.getContainer(address.collection());
+    }
+
+    private CosmosItemRequestOptions itemOptions(OperationOptions options) {
+        return new CosmosItemRequestOptions().setCosmosEndToEndOperationLatencyPolicyConfig(timeoutPolicy(options));
+    }
+
+    private CosmosEndToEndOperationLatencyPolicyConfig timeoutPolicy(OperationOptions options) {
+        Duration timeout = MulticloudDbProviderClient.requestTimeout(config, options);
+        return timeout == null ? null : new CosmosEndToEndOperationLatencyPolicyConfigBuilder(timeout).build();
     }
 
     /**

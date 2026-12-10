@@ -535,15 +535,17 @@ Query Map/Object contracts are unchanged.
 On Cosmos DB, DynamoDB and Spanner, set a positive `Duration` in
 [`defaultOptions(...)`](configuration.md#request-timeout)
 or pass `OperationOptions.withTimeout(duration)` to override it for one call.
-Without either setting, the native SDK keeps its defaults. The timeout covers one
-supported `create`, `read`, `update`, `upsert`, `delete`, or `query` call. Native
-requests, time waiting to run, retries, backoff and page or stream reads share
-the same elapsed-time budget. A new `query` call using the continuation token
-gets a fresh budget. This timeout does not apply to Change Feed calls.
+Without either setting, the native SDK keeps its defaults. For supported CRUD
+and query requests, Cosmos DB uses its end-to-end request policy, DynamoDB uses
+`apiCallTimeout` (including retries of that AWS call), and Spanner sets timeouts
+on query and commit RPCs. Precision and retry behavior follow the native SDK.
+The portable client does not time the whole method:
+for example, waiting for a Spanner session is outside the RPC timeout. Change
+Feed calls do not use this option.
 
-If the deadline expires, the client throws `MulticloudDbException` with category
-`TIMEOUT` and failure diagnostics. A timed-out write may already have committed;
-check its outcome before retrying.
+If the native SDK reports a request timeout, the client surfaces it as
+`MulticloudDbException` with category `TIMEOUT`. A timed-out write may already
+have committed; check its outcome before retrying.
 
 ### Application-owned mapping
 

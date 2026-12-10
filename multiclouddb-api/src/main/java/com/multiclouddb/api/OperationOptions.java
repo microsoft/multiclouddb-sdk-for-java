@@ -8,9 +8,9 @@ import java.time.Duration;
 /**
  * Portable operation options: timeout, TTL, and metadata controls.
  * <p>
- * A positive timeout bounds one public CRUD call or one query page, including
- * retries and backoff. A per-call timeout overrides the client default;
- * an unset timeout at both levels keeps native defaults.
+ * A positive timeout is passed to the native SDK for supported CRUD and query
+ * requests. A per-call value overrides the client default; if neither is set,
+ * native defaults apply. It is not a wall-clock limit on the public method.
  * Change Feed is not covered. A timed-out write may already have committed.
  * Use {@link #builder()} for the full set of options; the static
  * factory methods {@link #defaults()} and {@link #withTimeout(Duration)} are
@@ -90,7 +90,7 @@ public final class OperationOptions {
         /**
          * Sets the operation timeout.
          *
-         * @param timeout positive elapsed-time budget, or null to leave it unset
+         * @param timeout positive native request timeout, or null to leave it unset
          * @return this builder
          */
         public Builder timeout(Duration timeout) {

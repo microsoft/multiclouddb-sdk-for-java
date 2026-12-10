@@ -6,7 +6,6 @@ package com.multiclouddb.api.internal;
 import com.multiclouddb.api.MulticloudDbError;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
 import com.multiclouddb.api.MulticloudDbException;
-import com.multiclouddb.spi.OperationDeadline;
 import java.util.ArrayDeque;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -41,12 +40,10 @@ final class DocumentValidator {
             throw invalid("Document root is null; expected a non-null Map<String, Object>.", operation);
         }
         Iterator<?> children = document.entrySet().iterator();
-        var deadline = OperationDeadline.current();
         while (children.hasNext()) {
-            if (deadline != null) deadline.check();
             Object value = entryValue((Map.Entry<?, ?>) children.next(), operation);
             if (value instanceof Map<?, ?> || value instanceof List<?>) {
-                validateNested(document, children, value, operation, deadline);
+                validateNested(document, children, value, operation);
                 return;
             }
             validateScalar(value, operation);
@@ -54,13 +51,12 @@ final class DocumentValidator {
     }
 
     private static void validateNested(Map<String, Object> document, Iterator<?> rootChildren,
-                                       Object value, String operation, OperationDeadline deadline) {
+                                       Object value, String operation) {
         var states = new IdentityHashMap<Object, Integer>();
         var stack = new ArrayDeque<Frame>();
         states.put(document, ACTIVE);
         stack.push(new Frame(document, rootChildren));
         while (true) {
-            if (deadline != null) deadline.check();
             if (value instanceof Map<?, ?> || value instanceof List<?>) {
                 Integer height = states.get(value);
                 if (height != null && height == ACTIVE) {

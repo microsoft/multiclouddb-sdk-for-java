@@ -162,9 +162,9 @@ This appendix is **non-normative**. It records Java SDK behaviors that impact th
   - Prefer configuring provider SDK retry knobs rather than wrapping everything in an additional retry loop.
   - If the portable SDK adds retries, it MUST only do so for operations the adapter can prove are idempotent under the request options.
 
-- **A caller deadline is not a rollback**
-  - For supported CRUD and query operations, the deadline bounds the caller's wait. Native cancellation may race a committed write.
-  - Stream iteration is part of the call; a timed-out query fails instead of returning a partial page. Caller cancellation is separate.
+- **Timeout and cancellation are best-effort**
+  - A portable “deadline” should be treated as best-effort cancellation: it may stop the *caller’s wait* before the provider stops work.
+  - Streaming operations can surface errors during iteration; cancellation can return partial results.
 
 ### Pagination / continuation tokens
 
@@ -203,7 +203,7 @@ This appendix is **non-normative**. It records Java SDK behaviors that impact th
   - **per-attempt timeout** (bounds each individual HTTP attempt)
 - This model is important for portability: “timeout” can mean either “deadline for the whole operation” or “cap each attempt so retries remain possible”.
 
-**Release scope**: apply the remaining portable budget as the AWS total API call timeout. No portable per-attempt setting is exposed.
+**Normalization implication**: a single portable timeout should map to a total-call deadline where possible, and adapters may optionally support a separate per-attempt timeout.
 
 #### Spanner
 
@@ -215,7 +215,7 @@ This appendix is **non-normative**. It records Java SDK behaviors that impact th
 #### Cosmos
 
 - Cosmos has explicit retry bounding for throttling via `ThrottlingRetryOptions` (see below), which effectively caps how long the client will wait and retry after 429s.
-- Item and query requests accept an end-to-end latency policy. Apply the remaining portable budget to that request; do not change the shared client.
+- Per-request deadlines don’t map 1:1 with Spanner RPC deadlines or AWS attempt/total timeouts; treat portable timeouts as best-effort.
 
 ### Retries
 

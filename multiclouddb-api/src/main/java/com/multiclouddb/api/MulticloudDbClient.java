@@ -27,10 +27,10 @@ import java.util.Map;
  * Existing ordinary Java validation exceptions retain their behavior.
  * <p>
  * A per-call timeout overrides the timeout in {@link MulticloudDbClientConfig#defaultOptions()}.
- * It bounds one supported CRUD operation or one query page, including retries and backoff.
- * If neither timeout is set, native defaults apply. On expiry the error category is
- * {@link MulticloudDbErrorCategory#TIMEOUT}; a write may already have committed.
- * A subsequent query with a continuation token has its own budget.
+ * For supported CRUD and query requests, the native SDK applies this timeout;
+ * the portable client does not impose a separate deadline. If neither timeout
+ * is set, native defaults apply. A write may have committed even if the native
+ * SDK reports a {@link MulticloudDbErrorCategory#TIMEOUT}.
  *
  * <h2>Document values and ownership</h2>
  * The document Map passed to create, update, or upsert may contain supported

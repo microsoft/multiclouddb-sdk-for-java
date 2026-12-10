@@ -7,6 +7,7 @@ import com.multiclouddb.api.MulticloudDbError;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
 import com.multiclouddb.api.MulticloudDbException;
 import com.multiclouddb.api.ProviderId;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.services.dynamodb.model.DynamoDbException;
 
 import java.util.LinkedHashMap;
@@ -18,6 +19,11 @@ import java.util.Map;
 public final class DynamoErrorMapper {
 
     private DynamoErrorMapper() {
+    }
+
+    static MulticloudDbException map(ApiCallTimeoutException e, String operation) {
+        return new MulticloudDbException(new MulticloudDbError(MulticloudDbErrorCategory.TIMEOUT,
+                e.getMessage(), ProviderId.DYNAMO, operation, false, Map.of()), e);
     }
 
     public static MulticloudDbException map(DynamoDbException e, String operation) {

@@ -6,6 +6,7 @@ package com.multiclouddb.spi;
 import com.multiclouddb.api.Capability;
 import com.multiclouddb.api.CapabilitySet;
 import com.multiclouddb.api.DocumentResult;
+import com.multiclouddb.api.MulticloudDbClientConfig;
 import com.multiclouddb.api.MulticloudDbError;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
 import com.multiclouddb.api.MulticloudDbException;
@@ -21,6 +22,7 @@ import com.multiclouddb.api.changefeed.ChangeFeedCursor;
 import com.multiclouddb.api.changefeed.ChangeFeedPage;
 import com.multiclouddb.api.query.TranslatedQuery;
 
+import java.time.Duration;
 import java.util.Map;
 
 /**
@@ -35,6 +37,11 @@ import java.util.Map;
  * Resources and their schemas must be provisioned outside the SDK before use.
  */
 public interface MulticloudDbProviderClient extends AutoCloseable {
+
+    /** Request timeout to pass to the native SDK, or null to leave its defaults unchanged. */
+    static Duration requestTimeout(MulticloudDbClientConfig config, OperationOptions options) {
+        return options != null && options.timeout() != null ? options.timeout() : config.defaultOptions().timeout();
+    }
 
     /**
      * Insert a new document. Fails if a document with the same key already exists.

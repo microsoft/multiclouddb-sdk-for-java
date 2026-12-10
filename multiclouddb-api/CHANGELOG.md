@@ -24,8 +24,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- CRUD and query calls now enforce previously ignored timeouts and report `TIMEOUT` on expiry.
-  Leave client and per-call timeouts unset to keep native defaults; zero and negative durations are rejected. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
+- Forward configured CRUD/query timeouts to native SDKs and report native expiry as `TIMEOUT`.
+  Leave both timeouts unset to keep native defaults; zero and negative durations are rejected. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
 - **Breaking:** Query API/SPI returns `OperationResponse<QueryPage>`; remove diagnostics from `QueryPage`.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed across built-in providers via capability gates; APIs remain available.

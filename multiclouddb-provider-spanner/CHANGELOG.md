@@ -31,7 +31,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- Bound Spanner writes and streamed reads/queries by one deadline across RPC retries. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
+- Pass CRUD/query timeouts to native Spanner query and commit RPCs. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>` with diagnostics on the response.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.

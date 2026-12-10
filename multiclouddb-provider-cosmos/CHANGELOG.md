@@ -22,7 +22,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- Apply the remaining CRUD/query time budget to Cosmos item requests and page fetches. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
+- Pass CRUD/query timeouts to the native Cosmos request latency policy. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>`, retaining RU and metadata on the response.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.

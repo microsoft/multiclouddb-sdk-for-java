@@ -25,7 +25,6 @@ import com.multiclouddb.spi.SdkUserAgent;
 import com.multiclouddb.api.SortOrder;
 import com.multiclouddb.api.query.TranslatedQuery;
 import com.multiclouddb.spi.MulticloudDbProviderClient;
-import com.multiclouddb.spi.OperationDeadline;
 import com.google.cloud.spanner.DatabaseClient;
 import com.google.cloud.spanner.DatabaseId;
 import com.google.cloud.spanner.ErrorCode;
@@ -34,24 +33,16 @@ import com.google.cloud.spanner.Mutation;
 import com.google.cloud.spanner.ResultSet;
 import com.google.cloud.spanner.Spanner;
 import com.google.cloud.spanner.SpannerException;
-import com.google.cloud.spanner.SpannerExceptionFactory;
 
 import java.util.Map;
 import com.google.cloud.spanner.SpannerOptions;
 import com.google.cloud.spanner.Statement;
-import com.google.api.gax.rpc.ApiCallContext;
 import com.google.api.gax.rpc.FixedHeaderProvider;
 import io.grpc.Context;
-import io.grpc.MethodDescriptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -177,6 +168,22 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     private final boolean emulatorMode;
     private volatile boolean closed = false;
 
+    private interface TimeoutScope extends AutoCloseable {
+        @Override void close();
+    }
+
+    // Spanner reads per-call RPC options from the gRPC context, including during result iteration.
+    private TimeoutScope nativeTimeout(OperationOptions options) {
+        var timeout = MulticloudDbProviderClient.requestTimeout(config, options);
+        if (timeout == null) return () -> {};
+        var duration = org.threeten.bp.Duration.ofSeconds(timeout.getSeconds(), timeout.getNano());
+        var rpcOptions = SpannerOptions.SpannerCallContextTimeoutConfigurator.create()
+                .withExecuteQueryTimeout(duration).withCommitTimeout(duration);
+        Context context = Context.current().withValue(SpannerOptions.CALL_CONTEXT_CONFIGURATOR_KEY, rpcOptions);
+        Context previous = context.attach();
+        return () -> context.detach(previous);
+    }
+
     /**
      * Constructs a Cloud Spanner provider client from the supplied configuration.
      * <p>
@@ -261,14 +268,14 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         checkOpen(OperationNames.CREATE);
         Map<String, Object> document = Objects.requireNonNull(payload, "document");
         validateNoReservedFields(document, OperationNames.CREATE);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             String table = address.collection();
             Mutation.WriteBuilder mutation = Mutation.newInsertBuilder(table)
                     .set(SpannerConstants.FIELD_PARTITION_KEY).to(key.partitionKey())
                     .set(SpannerConstants.FIELD_SORT_KEY).to(key.sortKey() != null ? key.sortKey() : key.partitionKey());
 
             writeFullDocument(mutation, document, OperationNames.CREATE);
-            write(mutation.build());
+            databaseClient.write(List.of(mutation.build()));
             logItemDiagnostics(OperationNames.CREATE, address);
             return new OperationResponse<>(null, OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.CREATE).build());
         } catch (SpannerException e) {
@@ -308,7 +315,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param key      the document key identifying the row to update
      * @param payload the document payload; fields present here become column values,
      *                 fields absent here keep their existing values
-     * @param options  legacy SPI options; portable partial update remains capability-gated
+     * @param options  operation options (currently unused by this provider)
      * @throws com.multiclouddb.api.MulticloudDbException category {@code NOT_FOUND} if
      *         the row does not exist, or any other Spanner error
      */
@@ -433,14 +440,14 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         checkOpen(OperationNames.UPSERT);
         Map<String, Object> document = Objects.requireNonNull(payload, "document");
         validateNoReservedFields(document, OperationNames.UPSERT);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             String table = address.collection();
             Mutation.WriteBuilder mutation = Mutation.newInsertOrUpdateBuilder(table)
                     .set(SpannerConstants.FIELD_PARTITION_KEY).to(key.partitionKey())
                     .set(SpannerConstants.FIELD_SORT_KEY).to(key.sortKey() != null ? key.sortKey() : key.partitionKey());
 
             writeFullDocument(mutation, document, OperationNames.UPSERT);
-            write(mutation.build());
+            databaseClient.write(List.of(mutation.build()));
             logItemDiagnostics(OperationNames.UPSERT, address);
             return new OperationResponse<>(null, OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.UPSERT).build());
         } catch (SpannerException e) {
@@ -593,7 +600,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     @Override
     public OperationResponse<DocumentResult> read(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         checkOpen(OperationNames.READ);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             String table = address.collection();
             String partitionKeyVal = key.partitionKey();
             String sortKeyVal = key.sortKey() != null ? key.sortKey() : key.partitionKey();
@@ -604,11 +611,21 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
                     .bind(SpannerConstants.FIELD_SORT_KEY).to(sortKeyVal)
                     .build();
 
-            var rows = readRows(statement, 1);
-            DocumentMetadata metadata = options != null && options.includeMetadata()
-                    ? DocumentMetadata.builder().build() : null;
-            return new OperationResponse<>(rows.isEmpty() ? null : new DocumentResult(rows.get(0), metadata),
-                    OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.READ).build());
+            try (ResultSet rs = databaseClient.singleUse().executeQuery(statement)) {
+                if (rs.next()) {
+                    Map<String, Object> item = SpannerRowMapper.toMap(rs);
+
+                    DocumentMetadata metadata = null;
+                    if (options != null && options.includeMetadata()) {
+                        // Spanner does not expose per-row commit timestamps via query unless
+                        // the table has allow_commit_timestamp=true. Return empty shell.
+                        metadata = DocumentMetadata.builder().build();
+                    }
+                    return new OperationResponse<>(new DocumentResult(item, metadata),
+                            OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.READ).build());
+                }
+                return new OperationResponse<>(null, OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.READ).build());
+            }
         } catch (SpannerException e) {
             throw SpannerErrorMapper.map(e, OperationNames.READ);
         }
@@ -630,12 +647,13 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     @Override
     public OperationResponse<Void> delete(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         checkOpen(OperationNames.DELETE);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             String table = address.collection();
             String partitionKeyVal = key.partitionKey();
             String sortKeyVal = key.sortKey() != null ? key.sortKey() : key.partitionKey();
 
-            write(Mutation.delete(table, Key.of(partitionKeyVal, sortKeyVal)));
+            databaseClient.write(List.of(
+                    Mutation.delete(table, Key.of(partitionKeyVal, sortKeyVal))));
             logItemDiagnostics(OperationNames.DELETE, address);
             return new OperationResponse<>(null, OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.DELETE).build());
         } catch (SpannerException e) {
@@ -674,7 +692,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     @Override
     public OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             String table = address.collection();
             long offset = SpannerContinuationToken.decode(query.continuationToken());
 
@@ -752,7 +770,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     public OperationResponse<QueryPage> queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
             QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY_WITH_TRANSLATION);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             long offset = SpannerContinuationToken.decode(query.continuationToken());
             int pageSize = query.maxPageSize() != null ? query.maxPageSize() : SpannerConstants.PAGE_SIZE_DEFAULT;
             // Respect Top N limit
@@ -791,7 +809,12 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
 
             Statement stmt = stmtBuilder.build();
 
-            List<Map<String, Object>> items = readRows(stmt, (long) pageSize + 1);
+            List<Map<String, Object>> items = new ArrayList<>();
+            try (ResultSet rs = databaseClient.singleUse().executeQuery(stmt)) {
+                while (rs.next() && items.size() < pageSize + 1) {
+                    items.add(SpannerRowMapper.toMap(rs));
+                }
+            }
 
             // If we got more than pageSize items, there are more pages
             boolean hasMore = items.size() > pageSize;
@@ -805,8 +828,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
             return new OperationResponse<>(new QueryPage(items, continuationToken),
                     OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.QUERY_WITH_TRANSLATION).build());
         } catch (SpannerException e) {
-            throw SpannerErrorMapper.map(e, e.getErrorCode() == ErrorCode.DEADLINE_EXCEEDED
-                    ? OperationNames.QUERY : OperationNames.QUERY_WITH_TRANSLATION);
+            throw SpannerErrorMapper.map(e, OperationNames.QUERY_WITH_TRANSLATION);
         }
     }
 
@@ -1011,7 +1033,13 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
             }
         }
 
-        List<Map<String, Object>> items = readRows(stmtBuilder.build(), (long) limit + 1);
+        List<Map<String, Object>> items = new ArrayList<>();
+
+        try (ResultSet rs = databaseClient.singleUse().executeQuery(stmtBuilder.build())) {
+            while (rs.next() && items.size() < limit + 1) {
+                items.add(SpannerRowMapper.toMap(rs));
+            }
+        }
 
         boolean hasMore = items.size() > limit;
         if (hasMore) {
@@ -1023,56 +1051,6 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         logQueryDiagnostics(OperationNames.QUERY, null, items.size(), hasMore);
         return new OperationResponse<>(new QueryPage(items, continuationToken),
                 OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.QUERY).build());
-    }
-
-    private void write(Mutation mutation) {
-        withDeadline(() -> databaseClient.write(List.of(mutation)));
-    }
-
-    private List<Map<String, Object>> readRows(Statement statement, long maximum) {
-        return withDeadline(() -> {
-            List<Map<String, Object>> rows = new ArrayList<>();
-            try (ResultSet rs = databaseClient.singleUse().executeQuery(statement)) {
-                while (rows.size() < maximum && rs.next()) rows.add(SpannerRowMapper.toMap(rs));
-            }
-            return rows;
-        });
-    }
-
-    private <T> T withDeadline(Supplier<T> request) {
-        var deadline = OperationDeadline.current();
-        if (deadline == null) return request.get();
-        var executor = spanner.getAsyncExecutorProvider().getExecutor();
-        var key = SpannerOptions.CALL_CONTEXT_CONFIGURATOR_KEY;
-        var rpcOptions = new RpcDeadline(deadline, key.get());
-        try (var context = Context.current().withValue(key, rpcOptions).withCancellation()) {
-            // Session checkout can block before any RPC sees the gRPC deadline.
-            Future<T> pending = executor.submit(context.wrap(request::get));
-            try {
-                return pending.get(deadline.remaining().toNanos(), TimeUnit.NANOSECONDS);
-            } catch (TimeoutException e) {
-                throw deadline.expired(e);
-            } catch (InterruptedException e) {
-                throw SpannerExceptionFactory.propagateInterrupt(e);
-            } catch (ExecutionException e) {
-                if (e.getCause() instanceof RuntimeException runtime) throw runtime;
-                if (e.getCause() instanceof Error error) throw error;
-                throw SpannerExceptionFactory.asSpannerException(e.getCause());
-            } finally {
-                pending.cancel(true);
-            }
-        }
-    }
-
-    private record RpcDeadline(OperationDeadline deadline, SpannerOptions.CallContextConfigurator inherited)
-            implements SpannerOptions.CallContextConfigurator {
-        @Override
-        public <ReqT, RespT> ApiCallContext configure(ApiCallContext base, ReqT request,
-                                                      MethodDescriptor<ReqT, RespT> method) {
-            ApiCallContext options = inherited == null ? null : inherited.configure(base, request, method);
-            return (options == null ? base : options).withTimeout(
-                    org.threeten.bp.Duration.ofNanos(deadline.remaining().toNanos()));
-        }
     }
 
     /**
