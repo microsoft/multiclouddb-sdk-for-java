@@ -10,25 +10,16 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * A named capability that may be supported (or not) by a provider.
+ * A named capability that a provider may support through this SDK.
  * <p>
  * <h3>Usage</h3>
- * Well-known capabilities are exposed as pre-built singleton pairs:
- * {@code Capability.TRANSACTIONS} (supported) and
- * {@code Capability.TRANSACTIONS_UNSUPPORTED} (unsupported).
- * Providers use these directly instead of constructing new instances:
+ * Use a pre-built {@code *_CAP} (supported) or {@code *_UNSUPPORTED}
+ * instance in a provider declaration when available. Use {@link #withNotes(String)}
+ * to add provider-specific details.
  *
  * <pre>{@code
- * // preferred — reuses singletons
  * new CapabilitySet(List.of(
- *     Capability.TRANSACTIONS,
- *     Capability.CONTINUATION_TOKEN_PAGING,
  *     Capability.CROSS_PARTITION_QUERY_UNSUPPORTED
- * ));
- *
- * // override notes when the provider-specific detail matters
- * new CapabilitySet(List.of(
- *     Capability.TRANSACTIONS.withNotes("TransactWriteItems up to 100 items")
  * ));
  * }</pre>
  *
@@ -53,8 +44,6 @@ public final class Capability {
 
     public static final String CONTINUATION_TOKEN_PAGING    = "continuation_token_paging";
     public static final String CROSS_PARTITION_QUERY        = "cross_partition_query";
-    public static final String TRANSACTIONS                 = "transactions";
-    public static final String BATCH_OPERATIONS             = "batch_operations";
     public static final String STRONG_CONSISTENCY           = "strong_consistency";
     public static final String NATIVE_SQL_QUERY             = "native_sql_query";
     public static final String CHANGE_FEED                  = "change_feed";
@@ -81,16 +70,6 @@ public final class Capability {
     public static final Capability CROSS_PARTITION_QUERY_CAP        = intern(CROSS_PARTITION_QUERY, true);
     /** Unsupported singleton — cross-partition query. */
     public static final Capability CROSS_PARTITION_QUERY_UNSUPPORTED = intern(CROSS_PARTITION_QUERY, false);
-
-    /** Supported singleton — multi-document transactions. */
-    public static final Capability TRANSACTIONS_CAP                 = intern(TRANSACTIONS, true);
-    /** Unsupported singleton — transactions. */
-    public static final Capability TRANSACTIONS_UNSUPPORTED         = intern(TRANSACTIONS, false);
-
-    /** Supported singleton — batch read/write operations. */
-    public static final Capability BATCH_OPERATIONS_CAP             = intern(BATCH_OPERATIONS, true);
-    /** Unsupported singleton — batch operations. */
-    public static final Capability BATCH_OPERATIONS_UNSUPPORTED     = intern(BATCH_OPERATIONS, false);
 
     /** Supported singleton — strongly-consistent reads. */
     public static final Capability STRONG_CONSISTENCY_CAP           = intern(STRONG_CONSISTENCY, true);
@@ -197,13 +176,8 @@ public final class Capability {
     }
 
     /**
-     * Return a copy of this capability with the given notes attached.
-     * <p>
-     * Use this to attach provider-specific context to a well-known singleton
-     * without losing the canonical name/supported semantics:
-     * <pre>{@code
-     * Capability.TRANSACTIONS_CAP.withNotes("TransactWriteItems up to 100 items")
-     * }</pre>
+     * Return a capability with the same name and support status and the given
+     * provider-specific notes.
      */
     public Capability withNotes(String notes) {
         return of(this.name, this.supported, notes);

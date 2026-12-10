@@ -1806,6 +1806,11 @@ The SDK supports portable `limit` (Top N) and `orderBy` on providers that declar
 
 ### Checking Capabilities
 
+`isSupported(name)` reports whether the provider supports a feature through this
+SDK, not whether the database offers it natively. Both an unsupported feature
+and an undeclared name return `false`. Only a declared feature appears in
+`all()` and returns a non-null `Capability` from `get(name)`.
+
 ```java
 CapabilitySet caps = client.capabilities();
 boolean canLimit  = caps.isSupported(Capability.RESULT_LIMIT);

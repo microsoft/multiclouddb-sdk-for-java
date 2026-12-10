@@ -20,6 +20,9 @@ public final class CosmosConstants {
 
     // ── Config property keys (match properties file / System property names) ─
 
+    static final String CONFIG_CONNECTION_SECTION = "connection";
+    static final String CONFIG_AUTH_SECTION = "auth";
+
     /** Connection config key for the Cosmos DB endpoint URL. */
     public static final String CONFIG_ENDPOINT = "endpoint";
 
@@ -160,7 +163,8 @@ public final class CosmosConstants {
     // ── Error / validation messages ───────────────────────────────────────────
 
     /** Error message thrown when the endpoint config key is missing or blank. */
-    public static final String ERR_ENDPOINT_REQUIRED = "Cosmos connection.endpoint is required";
+    public static final String ERR_ENDPOINT_REQUIRED =
+            "Cosmos " + CONFIG_CONNECTION_SECTION + "." + CONFIG_ENDPOINT + " is required";
 
     // ── Diagnostics thresholds (ms) ───────────────────────────────────────────
     // Mirrors the thresholds recommended by the Azure Cosmos DB Java SDK v4

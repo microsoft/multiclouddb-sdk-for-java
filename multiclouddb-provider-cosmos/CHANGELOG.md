@@ -9,6 +9,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Removed
 
+- `capabilities()` no longer lists `transactions` or `batch_operations`.
+  ([PR #164](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/164))
 - **Breaking:** Remove database/container provisioning and AVAD policy setup/checks.
   Provision resources externally; see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
   ([PR #160](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/160))
@@ -22,6 +24,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 - Reduce excessive Cosmos query read-ahead when returning one page; native SDK
   prefetch can still occur. ([PR #170](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/170))
+- **Breaking:** Client creation rejects unknown connection keys and any `auth` entries.
+  ([PR #165](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/165))
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>`, retaining RU and metadata on the response.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
