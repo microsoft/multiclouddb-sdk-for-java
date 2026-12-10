@@ -244,7 +244,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *                 a Spanner table name
      * @param key      the document key
      * @param payload the document payload; fields become column values
-     * @param options  resolved operation options
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
@@ -416,7 +416,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param address  the logical database + collection
      * @param key      the document key
      * @param payload the document payload
-     * @param options  resolved operation options
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
@@ -577,7 +577,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + collection
      * @param key     the document key
-     * @param options resolved operation options
+     * @param options per-call operation options
      * @return a response with document result, or null result when absent
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
@@ -615,7 +615,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + collection
      * @param key     the document key identifying the row to delete
-     * @param options resolved operation options
+     * @param options per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
@@ -657,7 +657,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param address the logical database + collection
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
-     * @param options resolved operation options
+     * @param options per-call operation options
      * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
@@ -735,7 +735,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *                   expression translator
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
-     * @param options    resolved operation options
+     * @param options    per-call operation options
      * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */

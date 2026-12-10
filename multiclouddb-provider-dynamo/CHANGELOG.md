@@ -22,7 +22,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- Bound DynamoDB CRUD and query requests, including AWS retries, by the remaining call budget. ([#169](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/169))
+- Bound DynamoDB CRUD and query requests, including AWS retries, by the remaining call budget. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>`, retaining capacity and metadata on the response.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.

@@ -214,7 +214,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param address  the logical database + collection (maps to a DynamoDB table)
      * @param key      the document key; {@code partitionKey} is required, {@code sortKey} is optional
      * @param document the document payload; all entries are stored as DynamoDB attributes
-     * @param options  resolved operation options
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException category {@code CONFLICT} if the
      *         item already exists, or any other mapped DynamoDB error
      */
@@ -256,7 +256,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + collection
      * @param key     the document key
-     * @param options resolved operation options
+     * @param options per-call operation options
      * @return a response with document result, or null result when absent
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
@@ -376,7 +376,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param address  the logical database + collection
      * @param key      the document key
      * @param document the document payload
-     * @param options  resolved operation options
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
     @Override
@@ -417,7 +417,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + collection
      * @param key     the document key identifying the item to delete
-     * @param options resolved operation options
+     * @param options per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
     @Override
@@ -475,7 +475,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param address the logical database + collection (maps to a DynamoDB table)
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
-     * @param options resolved operation options
+     * @param options per-call operation options
      * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
@@ -560,7 +560,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *                   expression translator
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
-     * @param options    resolved operation options
+     * @param options    per-call operation options
      * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */

@@ -199,7 +199,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param address the logical database + container to write to
      * @param key     the document key; {@code partitionKey} is required, {@code sortKey} is optional
      * @param document the document payload as a flat or nested map
-     * @param options  resolved operation options
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException mapped from {@link CosmosException} —
      *         category {@code CONFLICT} (409) if the key already exists
      */
@@ -234,7 +234,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + container to read from
      * @param key     the document key; {@code partitionKey} is required, {@code sortKey} is optional
-     * @param options resolved operation options
+     * @param options per-call operation options
      * @return a response with document result, or null result on HTTP 404
      * @throws com.multiclouddb.api.MulticloudDbException for any non-404 Cosmos error
      */
@@ -320,7 +320,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param address  the logical database + container
      * @param key      the document key
      * @param document the document payload
-     * @param options  resolved operation options
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Cosmos error
      */
     @Override
@@ -355,7 +355,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + container
      * @param key     the document key identifying the item to delete
-     * @param options resolved operation options
+     * @param options per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any non-404 Cosmos error
      */
     @Override
@@ -402,7 +402,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param address the logical database + container to query
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
-     * @param options resolved operation options
+     * @param options per-call operation options
      * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any Cosmos query error
@@ -456,7 +456,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      *                   expression translator
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
-     * @param options    resolved operation options
+     * @param options    per-call operation options
      * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any Cosmos query error
      */
