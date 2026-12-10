@@ -946,9 +946,9 @@ wait "$child"
   Assert-True ($null -ne $liveSurefire) 'Missing live Surefire configuration.'
   $liveIncludes = @($liveSurefire.SelectNodes(
     "./*[local-name()='includes']/*[local-name()='include']"))
-  Assert-True ($liveIncludes.Count -eq 1 -and
-    $liveIncludes[0].InnerText -ceq '**/LiveCosmosEntraAuthenticationTest.java') `
-    'The live profile must select only the real sentinel.'
+  Assert-True (Test-ExactStringArray -Actual @($liveIncludes | ForEach-Object { $_.InnerText }) `
+    -Expected @('**/LiveCosmosEntraAuthenticationTest.java', '**/LiveCosmosPointOperationsTest.java')) `
+    'The live profile must select only the sentinel and point-operation class.'
   Assert-True ($null -eq $liveSurefire.SelectSingleNode(
     "./*[local-name()='excludes']")) `
     'The live profile retained default test exclusions.'
@@ -961,19 +961,28 @@ wait "$child"
     $realArguments + '--no-transfer-progress') `
     -WorkingDirectory $RepositoryRoot -Environment $realEnvironment | Out-Null
 
-  # Withholding the credential selector makes the sentinel stop before client construction.
+  # Withholding the credential selector makes both classes stop before client construction.
   $probeSuffix = "classpath-probe-$([Guid]::NewGuid().ToString('N'))"
   $realTarget = Join-Path $RepositoryRoot 'multiclouddb-conformance/target'
   $probeReportBase = Join-Path $realTarget `
     "surefire-reports/com.multiclouddb.conformance.LiveCosmosEntraAuthenticationTest-$probeSuffix"
   $probeXml = Join-Path (Split-Path -Parent $probeReportBase) `
     "TEST-$(Split-Path -Leaf $probeReportBase).xml"
+  $pointProbeReportBase = Join-Path $realTarget `
+    "surefire-reports/com.multiclouddb.conformance.LiveCosmosPointOperationsTest-$probeSuffix"
+  $pointProbeXml = Join-Path (Split-Path -Parent $pointProbeReportBase) `
+    "TEST-$(Split-Path -Leaf $pointProbeReportBase).xml"
   try {
     $classpathProbe = Invoke-CheckedProcess -FilePath $realMaven -ArgumentList (
       @('test') + $realArguments + @("-Dsurefire.reportNameSuffix=$probeSuffix", '--no-transfer-progress')) `
       -WorkingDirectory $RepositoryRoot -Environment $realEnvironment -ExpectedExitCode 1
     Assert-Contains $classpathProbe "requires the pipeline's Azure CLI credential" `
       'The real sentinel did not terminate at the pre-client credential guard.'
+    [xml]$pointProbe = Get-Content -LiteralPath $pointProbeXml -Raw
+    $pointFailures = @($pointProbe.SelectNodes(
+      "/testsuite/testcase/failure[contains(@message, 'Live point operations require')]"))
+    Assert-True ($pointFailures.Count -eq 5) `
+      'All five inherited live CRUD methods must stop at the credential guard without Azure.'
     [xml]$probeReport = Get-Content -LiteralPath $probeXml -Raw
     $launchedClasspath = $probeReport.SelectSingleNode(
       "/testsuite/properties/property[@name='surefire.test.class.path']")
@@ -994,7 +1003,7 @@ wait "$child"
       'Surefire dependency paths or order differ from the audited reactor classpath.'
     Write-Host 'PASS real Surefire uses the audited dependency paths in order.'
   } finally {
-    foreach ($report in @($probeXml, "$probeReportBase.txt")) {
+    foreach ($report in @($probeXml, "$probeReportBase.txt", $pointProbeXml, "$pointProbeReportBase.txt")) {
       if (Test-Path -LiteralPath $report -PathType Leaf) {
         Remove-Item -LiteralPath $report -Force
       }
@@ -1011,18 +1020,20 @@ wait "$child"
     Invoke-CheckedProcess -FilePath $realMaven -ArgumentList $modelArguments `
       -WorkingDirectory $RepositoryRoot -Environment $realEnvironment | Out-Null
     [xml]$model = Get-Content -LiteralPath $modelPath -Raw
-    Assert-True ($null -ne $model.SelectSingleNode(
-      "//*[local-name()='build']/*[local-name()='plugins']/*[local-name()='plugin']" +
-      "[*[local-name()='artifactId']='maven-surefire-plugin']/*[local-name()='configuration']" +
-      "/*[local-name()='excludes']/*[local-name()='exclude']" +
-      "[text()='**/LiveCosmosEntraAuthenticationTest.java']")) `
-      "The $profile build no longer excludes the live sentinel."
+    foreach ($liveClass in @('LiveCosmosEntraAuthenticationTest', 'LiveCosmosPointOperationsTest')) {
+      Assert-True ($null -ne $model.SelectSingleNode(
+        "//*[local-name()='build']/*[local-name()='plugins']/*[local-name()='plugin']" +
+        "[*[local-name()='artifactId']='maven-surefire-plugin']/*[local-name()='configuration']" +
+        "/*[local-name()='excludes']/*[local-name()='exclude']" +
+        "[text()='**/$liveClass.java']")) `
+        "The $profile build no longer excludes $liveClass."
+    }
     Assert-True ($null -ne $model.SelectSingleNode(
       "//*[local-name()='build']/*[local-name()='plugins']/*[local-name()='plugin']" +
       "[*[local-name()='artifactId']='maven-surefire-plugin']/*[local-name()='configuration']" +
       "/*[local-name()='excludes']/*[local-name()='exclude'][text()='**/*$*']")) `
       "The $profile build lost Surefire's default nested-class exclusion."
-    Write-Host "PASS $profile build excludes the live sentinel."
+    Write-Host "PASS $profile build excludes both live classes."
   }
   foreach ($endpointCase in @(
       @{ Name = 'missing'; Arguments = @(); Expected = 'Pass the approved live account URI' },
@@ -1099,6 +1110,8 @@ wait "$child"
     'multiclouddb-conformance/target/surefire-reports'
   $fixtureReport = Join-Path $fixtureReportDirectory `
     'TEST-com.multiclouddb.conformance.LiveCosmosEntraAuthenticationTest.xml'
+  $pointReport = Join-Path $fixtureReportDirectory `
+    'TEST-com.multiclouddb.conformance.LiveCosmosPointOperationsTest.xml'
   New-Item -ItemType Directory -Path $fixtureReportDirectory `
     -Force | Out-Null
   Set-Content -LiteralPath $fixtureReport -Value 'STALE_REPORT' `
@@ -1555,8 +1568,8 @@ $tamperedOutput
   $resultOutput = Invoke-SourceScript -ScriptPath $fixtureResult `
     -SourceDirectory $fixtureRoot -Environment $environment
   Assert-Contains $resultOutput `
-    'total=1 passed=1 failed=0 skipped=0' `
-    'Result entry point did not accept the exact passing sentinel.'
+    'total=6 passed=6 failed=0 skipped=0' `
+    'Result entry point did not accept the exact passing suite.'
 
   $passingReport = [IO.File]::ReadAllBytes($fixtureReport)
   foreach ($marker in @('delete', 'close')) {
@@ -1588,7 +1601,7 @@ $tamperedOutput
       -ScriptPath $fixtureResult -SourceDirectory $fixtureRoot `
       -Environment $environment -ExpectedExitCode 1
     Assert-Contains $missingReportOutput `
-      'dedicated LiveCosmosEntraAuthenticationTest report was not produced' `
+      'required report was not produced:' `
       'Result entry point accepted a missing report.'
   } finally {
     New-Item -ItemType Directory -Path $fixtureReportDirectory `
@@ -1626,10 +1639,36 @@ $tamperedOutput
       -ScriptPath $fixtureResult -SourceDirectory $fixtureRoot `
       -Environment $environment -ExpectedExitCode 1
     Assert-Contains $invalidResultOutput `
-      'must have at least one passing case and no failed or skipped cases' `
+      'Every expected live Cosmos case must pass exactly once' `
       "Result entry point accepted the $($reportCase.Name) report."
   }
   [IO.File]::WriteAllBytes($fixtureReport, $passingReport)
+
+  $passingPointReport = [IO.File]::ReadAllBytes($pointReport)
+  try {
+    foreach ($pointCase in @('missing-report', 'missing-method', 'duplicate-method')) {
+      if ($pointCase -eq 'missing-report') {
+        Remove-Item -LiteralPath $pointReport
+      } else {
+        [xml]$pointResult = [Text.Encoding]::UTF8.GetString($passingPointReport)
+        $read = $pointResult.SelectSingleNode("/testsuite/testcase[@name='readNonExistent']")
+        if ($pointCase -eq 'missing-method') {
+          [void]$read.ParentNode.RemoveChild($read)
+        } else {
+          $delete = $pointResult.SelectSingleNode("/testsuite/testcase[@name='deleteDocument']")
+          $delete.SetAttribute('name', 'readNonExistent')
+        }
+        $pointResult.Save($pointReport)
+      }
+      $pointOutput = Invoke-SourceScript -ScriptPath $fixtureResult `
+        -SourceDirectory $fixtureRoot -Environment $environment -ExpectedExitCode 1
+      Assert-Contains $pointOutput `
+        'Every expected live Cosmos case must pass exactly once' `
+        "A passing sentinel masked the $pointCase result in the point suite."
+    }
+  } finally {
+    [IO.File]::WriteAllBytes($pointReport, $passingPointReport)
+  }
 
   $callLines = Get-Content -LiteralPath `
     $environment['LIVE_COSMOS_MAVEN_CALL_LOG']

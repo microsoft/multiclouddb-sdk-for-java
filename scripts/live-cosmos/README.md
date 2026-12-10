@@ -7,12 +7,12 @@ These scripts back `azure-pipelines-live-cosmos.yml`.
 - `Invoke-LiveCosmosTests.ps1` runs inside the same `AzureCLI@2` task that
   establishes the Workload Identity Federation session. It compiles and
   validates SDK-owned API, SPI, and provider class origins, then executes the
-  live sentinel with `mvn test`, before Maven replaces the audited reactor
+  live suite with `mvn test`, before Maven replaces the audited reactor
   classes with packaged artifacts.
-- `Remove-LiveCosmosTestResults.ps1` removes stale sentinel reports before the
+- `Remove-LiveCosmosTestResults.ps1` removes stale test reports before the
   build and fails if cleanup does not complete.
-- `Test-LiveCosmosResults.ps1` requires a passing, non-skipped sentinel result
-  after Azure DevOps publishes the JUnit report.
+- `Test-LiveCosmosResults.ps1` requires every named live case to pass exactly
+  once after Azure DevOps publishes both JUnit reports.
 - `LiveCosmos.Common.ps1` contains only shared output filtering and
   Maven/JVM-configuration guards. It performs no authentication or Maven work.
 
@@ -20,25 +20,30 @@ The preflight and test entry points require explicit `-SourceDirectory` and
 `-TempDirectory` arguments and fail if the common helper is unavailable. The
 report scripts require `-SourceDirectory`.
 
-## Real live sentinel
+## Live Cosmos suite
 
-The conformance module's `live-cosmos` Maven profile selects
-`LiveCosmosEntraAuthenticationTest#entraAuthenticationPerformsCreateReadDelete`.
-Default, unit, and emulator builds exclude this class. The live profile
+The conformance module's `live-cosmos` Maven profile selects the existing
+`LiveCosmosEntraAuthenticationTest#entraAuthenticationPerformsCreateReadDelete`
+and `LiveCosmosPointOperationsTest`. The latter runs five existing point CRUD
+cases also used by emulator conformance: a missing read returns `NOT_FOUND`,
+delete removes an item, delete of a missing item is a no-op, and duplicate
+create returns `CONFLICT`. The document-fidelity case checks nested values,
+nulls, arrays, and numeric precision, plus Cosmos read metadata and diagnostics.
+The pipeline's explicit test inventory in
+`LiveCosmos.Common.ps1` drives both Maven selection and result verification.
+Default, unit, and emulator builds exclude both live classes. The live profile
 replaces the emulator Surefire configuration entirely: it injects neither an
 emulator endpoint nor a key. Maven validation requires an explicit
 `-Dcosmos.endpoint` HTTPS Cosmos account URI. Preflight, Maven, and the
 sentinel all accept mixed-case DNS hostnames.
 
-The test checks `AZURE_TOKEN_CREDENTIALS=AzureCliCredential`, the live endpoint,
-and absence of the emulator key before constructing the endpoint-only client.
-It uses a full random UUID for the document key and checks that the point-read
-payload belongs to this run. Nested try-with-resources attempts deletion before
-closing the client and preserves the original create or read failure if cleanup
-also fails. Delete and close failures also fail the test on their own. The
-JUnit timeout is 60 seconds; the profile also bounds the fork lifetime to 120
-seconds. Process termination can prevent cleanup, so fixture operators must
-allow for leftover documents.
+Both classes check `AZURE_TOKEN_CREDENTIALS=AzureCliCredential`, the live
+endpoint, and absence of the emulator key before constructing an endpoint-only
+client. Cases use fresh UUIDs; the sentinel also verifies its point-read
+payload. Cleanup failures are reported without masking an earlier failure.
+The JUnit timeout is 60 seconds per case; the profile bounds each fork lifetime
+to 120 seconds. Process termination can prevent cleanup, so fixture operators
+must allow for leftover documents.
 
 The fixed, administrator-provisioned fixture contract is database
 `multiclouddb-live-ci`, container `sentinel`, partition key `/partitionKey`.
@@ -57,10 +62,10 @@ Adding the profile does not make an unconfigured pipeline live.
 
 Pipeline 86 runs a regular OneES job, like the .NET Entra job. It does not
 reference an ADO deployment environment. Main and nightly triggers are
-unchanged. The YAML disables automatic PR triggers until an ADO administrator
-enables a pipeline-level override.
+unchanged. The YAML sets `pr: none`; the ADO trigger override enables GitHub
+comment routing without automatically running PR validation.
 
-Before enabling that override, configure checks on the
+Before requesting a PR run, configure checks on the
 `multiclouddb-cosmos-live-ci` service connection itself. Authorize only pipeline
 86 to use it, grant that pipeline access to OneES, and restrict manual queues
 and variable edits to maintainers. Keep `COSMOS_ENDPOINT` fixed with no
@@ -75,14 +80,23 @@ approval also applies to `main` and nightly runs while it is enabled. A static
 condition and PR comment only route or queue work; neither authorizes PR code
 to use the live identity.
 
-In pipeline 86's **Triggers → Pull request validation**, override YAML,
-include only `main`, and match .NET's team-member comment requirement for PRs
-from non-team members. Leave fork secrets and full-access tokens disabled.
+In pipeline 86's **Triggers → Pull request validation**, override YAML, include
+only `main`, and require a team member's comment **On all pull requests**.
+This is stricter than .NET's non-team-member policy. Leave fork secrets and
+full-access tokens disabled.
 For the trial PR, a maintainer with GitHub write access can comment
 `/AzurePipelines run multicloud-db-live-tests`. Confirm the run uses the
-intended PR revision and that it publishes a passing, non-skipped sentinel
-result before merging. If a fork run cannot use WIF with secrets disabled,
+intended PR revision and that it publishes all six cases, passing without
+skips, before merging. If a fork run cannot use WIF with secrets disabled,
 leave it blocked rather than enabling fork secrets.
+
+If GitHub comment routing is unavailable, a maintainer can queue pipeline 86
+directly against `refs/pull/<number>/merge`. Select the merge ref rather than
+the feature branch. Azure DevOps records this as `Manual` and does not provide
+the PR target-branch variable. Verify in GitHub that the PR targets `main` and
+that the exact queued merge commit is the reviewed revision before approving
+workload identity access. This fallback does not verify GitHub comment routing
+or change the comment-only PR trigger policy.
 
 ## No-auth regression harness
 
@@ -102,8 +116,9 @@ origin checks are exercised without test-output API or SPI shadows. The
 harness uses fake Azure CLI authentication and an in-memory test client. It
 does not contact Azure or Cosmos DB, although Maven may download dependencies.
 It checks the real repository's preflight, Surefire dependency classpath, and
-default/emulator exclusions. It also tests a missing-profile fixture and runs
-the real sentinel source against the in-memory client to exercise payload
+default/emulator exclusions. It verifies that a passing sentinel cannot hide
+missing or duplicate point results and runs the real sentinel source against
+the in-memory client to exercise payload
 verification, cleanup, failure propagation, and pre-client guards. These
 simulations do not establish live Azure authentication or data-plane RBAC
 correctness.

@@ -9,6 +9,9 @@
 
 ### Changed
 
+- Live Cosmos validation reuses five existing point CRUD cases alongside the
+  Entra smoke test, including document fidelity, read metadata, and request
+  diagnostics without additional fixture permissions.
 - Tests check that `client.capabilities().all()` lists neither `transactions` nor `batch_operations`
   for Cosmos DB, DynamoDB, or Spanner.
   ([PR #164](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/164))
