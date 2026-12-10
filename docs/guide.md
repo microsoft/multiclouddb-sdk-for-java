@@ -539,6 +539,12 @@ Without either setting, the native SDK keeps its defaults. For supported CRUD
 and query requests, Cosmos DB uses its end-to-end request policy, DynamoDB uses
 `apiCallTimeout` (including retries of that AWS call), and Spanner sets timeouts
 on query and commit RPCs. Precision and retry behavior follow the native SDK.
+
+For DynamoDB, use **at least 1 ms** to enable the AWS API-call timer. The AWS SDK
+truncates to whole milliseconds: a positive timeout below 1 ms disables that
+timer, even when it overrides a longer client default. Other native timeouts
+still apply.
+
 The portable client does not time the whole method:
 for example, waiting for a Spanner session is outside the RPC timeout. Change
 Feed calls do not use this option.

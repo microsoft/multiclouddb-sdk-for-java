@@ -8,10 +8,16 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 class DynamoRequestTimeoutTest extends RequestTimeoutContract {
     private HttpServer server;
@@ -43,6 +49,35 @@ class DynamoRequestTimeoutTest extends RequestTimeoutContract {
     @AfterEach
     void stop() {
         server.stop(0);
+    }
+
+    @Test
+    void positiveSubMillisecondOverrideUsesAwsTimerPrecision() throws Exception {
+        try (var client = open(SHORT)) {
+            client.read(ADDRESS, KEY, LONG);
+            delayMillis = 250;
+            // AWS truncates this override to zero: its API-call timer is off, not the client default.
+            assertNotNull(client.read(ADDRESS, KEY, OperationOptions.withTimeout(Duration.ofNanos(999_999))).result());
+            var oneMillisecond = OperationOptions.withTimeout(Duration.ofMillis(1));
+            var failure = nativeTimeout(() -> client.read(ADDRESS, KEY, oneMillisecond));
+            assertInstanceOf(ApiCallTimeoutException.class, failure.getCause());
+            nativeTimeout(() -> client.read(ADDRESS, KEY));
+        }
+    }
+
+    @Test
+    void scanAndNativePartiQlAlsoForwardTheOverride() throws Exception {
+        var routes = List.of(QueryRequest.builder().build(),
+                QueryRequest.builder().expression("name = :n").parameter("n", "value").build(),
+                QueryRequest.builder().nativeExpression("SELECT * FROM \"db__items\"").build());
+        try (var client = open(LONG)) {
+            for (var route : routes) client.query(ADDRESS, route);
+            delayMillis = 250;
+            for (var route : routes) {
+                var failure = nativeTimeout(() -> client.query(ADDRESS, route, SHORT));
+                assertInstanceOf(ApiCallTimeoutException.class, failure.getCause());
+            }
+        }
     }
 
     @Override

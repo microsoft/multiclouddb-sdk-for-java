@@ -20,6 +20,8 @@ abstract class RequestTimeoutContract {
     static final MulticloudDbKey KEY = MulticloudDbKey.of("tenant", "id");
     static final Map<String, Object> DOC = Map.of("name", "value");
     static final QueryRequest PAGE = QueryRequest.builder().partitionKey("tenant").maxPageSize(1).build();
+    static final QueryRequest FILTERED_PAGE = QueryRequest.builder().partitionKey("tenant").maxPageSize(1)
+            .expression("name = @p").parameter("p", "value").build();
     static final OperationOptions SHORT = OperationOptions.withTimeout(Duration.ofMillis(25));
     static final OperationOptions LONG = OperationOptions.withTimeout(Duration.ofSeconds(8));
 
@@ -27,7 +29,7 @@ abstract class RequestTimeoutContract {
     abstract MulticloudDbClient open(OperationOptions defaults) throws Exception;
 
     @ParameterizedTest
-    @ValueSource(strings = {"read", "query"})
+    @ValueSource(strings = {"read", "query", "translatedQuery"})
     void overrideAffectsOnlyThisCallAndAnUnsetClientKeepsNativeDefaults(String operation) throws Exception {
         try (var client = open(LONG)) {
             invoke(client, operation, OperationOptions.defaults());
@@ -53,13 +55,19 @@ abstract class RequestTimeoutContract {
     }
 
     private static OperationResponse<?> invoke(MulticloudDbClient client, String operation, OperationOptions options) {
-        return operation.equals("read") ? client.read(ADDRESS, KEY, options) : client.query(ADDRESS, PAGE, options);
+        return switch (operation) {
+            case "read" -> client.read(ADDRESS, KEY, options);
+            case "query" -> client.query(ADDRESS, PAGE, options);
+            case "translatedQuery" -> client.query(ADDRESS, FILTERED_PAGE, options);
+            default -> throw new AssertionError(operation);
+        };
     }
 
-    private static void nativeTimeout(Executable action) {
+    static MulticloudDbException nativeTimeout(Executable action) {
         var ex = assertThrows(MulticloudDbException.class, action);
         assertEquals(MulticloudDbErrorCategory.TIMEOUT, ex.error().category());
         assertNotNull(ex.getCause());
         assertEquals(OperationOutcome.FAILURE, ex.diagnostics().outcome());
+        return ex;
     }
 }

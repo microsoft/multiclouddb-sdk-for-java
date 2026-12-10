@@ -42,7 +42,8 @@ try (var client = MulticloudDbClientFactory.create(config)) {
 
 If neither timeout is set, native defaults apply. Zero and negative durations
 are rejected. There is no portable `.properties` timeout key. See
-[request timeouts](guide.md#request-timeouts) for retry and write semantics.
+[request timeouts](guide.md#request-timeouts) for provider behavior, including
+the 1 ms minimum for an active DynamoDB API-call timer.
 
 ### Native diagnostics logging
 
