@@ -3,13 +3,24 @@
 
 package com.multiclouddb.conformance;
 
+import com.multiclouddb.api.DocumentResult;
 import com.multiclouddb.api.MulticloudDbClient;
 import com.multiclouddb.api.MulticloudDbClientConfig;
 import com.multiclouddb.api.MulticloudDbClientFactory;
+import com.multiclouddb.api.MulticloudDbKey;
+import com.multiclouddb.api.OperationNames;
+import com.multiclouddb.api.OperationOptions;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceAddress;
+import com.multiclouddb.api.ResourceConsumption;
+import com.multiclouddb.api.StatusCodeDomain;
 
+import java.util.Map;
+
+import static com.multiclouddb.api.OperationOutcome.SUCCESS;
+import static com.multiclouddb.conformance.ConformanceHarness.assertResponse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -33,5 +44,26 @@ final class LiveCosmosPointOperationsTest extends PointCrudConformanceTests {
     @Override
     protected ResourceAddress getAddress() {
         return new ResourceAddress("multiclouddb-live-ci", "sentinel");
+    }
+
+    @Override
+    protected DocumentResult roundTripDocument(MulticloudDbKey key, Map<String, Object> document) {
+        client.create(getAddress(), key, document);
+        var response = client.read(getAddress(), key, OperationOptions.builder().includeMetadata(true).build());
+        var result = assertResponse(response, ProviderId.COSMOS, OperationNames.READ, SUCCESS);
+        assertNotNull(result, "Point read must return a document.");
+        var metadata = result.metadata();
+        assertNotNull(metadata, "A point read with includeMetadata must return Cosmos metadata.");
+        assertTrue(metadata.version() != null && !metadata.version().isBlank(), "Missing Cosmos ETag.");
+        assertNotNull(metadata.lastModified(), "Missing Cosmos write timestamp.");
+
+        var diagnostics = response.diagnostics();
+        assertEquals(200, diagnostics.statusCode(), "Point read must expose the native HTTP status.");
+        assertEquals(StatusCodeDomain.HTTP, diagnostics.statusCodeDomain());
+        var charge = diagnostics.consumption();
+        assertNotNull(charge, "Point read must report its Cosmos request charge.");
+        assertEquals(ResourceConsumption.Unit.COSMOS_REQUEST_UNIT, charge.unit());
+        assertTrue(charge.amount() > 0, "Point read must consume request units.");
+        return result;
     }
 }

@@ -24,10 +24,12 @@ report scripts require `-SourceDirectory`.
 
 The conformance module's `live-cosmos` Maven profile selects the existing
 `LiveCosmosEntraAuthenticationTest#entraAuthenticationPerformsCreateReadDelete`
-and `LiveCosmosPointOperationsTest`. The latter runs four existing point CRUD
+and `LiveCosmosPointOperationsTest`. The latter runs five existing point CRUD
 cases also used by emulator conformance: a missing read returns `NOT_FOUND`,
 delete removes an item, delete of a missing item is a no-op, and duplicate
-create returns `CONFLICT`. The pipeline's explicit test inventory in
+create returns `CONFLICT`. The document-fidelity case checks nested values,
+nulls, arrays, and numeric precision, plus Cosmos read metadata and diagnostics.
+The pipeline's explicit test inventory in
 `LiveCosmos.Common.ps1` drives both Maven selection and result verification.
 Default, unit, and emulator builds exclude both live classes. The live profile
 replaces the emulator Surefire configuration entirely: it injects neither an
@@ -84,7 +86,7 @@ This is stricter than .NET's non-team-member policy. Leave fork secrets and
 full-access tokens disabled.
 For the trial PR, a maintainer with GitHub write access can comment
 `/AzurePipelines run multicloud-db-live-tests`. Confirm the run uses the
-intended PR revision and that it publishes all five cases, passing without
+intended PR revision and that it publishes all six cases, passing without
 skips, before merging. If a fork run cannot use WIF with secrets disabled,
 leave it blocked rather than enabling fork secrets.
 

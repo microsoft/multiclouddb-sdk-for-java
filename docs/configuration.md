@@ -91,7 +91,7 @@ and incur rendering overhead; control its access, retention and redaction.
 ### Opt-in live Cosmos tests
 
 The conformance module's `live-cosmos` Maven profile selects an Entra
-authentication sentinel and four shared point CRUD tests, excluded from default,
+authentication sentinel and five shared point CRUD tests, excluded from default,
 unit, and emulator builds. It replaces the emulator test configuration and
 requires an explicit `-Dcosmos.endpoint` live HTTPS account URI. The hostname is
 case-insensitive. Before client construction, the live tests require
@@ -102,7 +102,9 @@ The sentinel creates, reads back, and deletes a UUID-keyed document in the dedic
 `multiclouddb-live-ci` database and `sentinel` container, with partition key
 `/partitionKey`. These resources and the identity's scoped data-plane permissions
 must already exist. The shared cases verify missing reads, deletion, idempotent
-deletion of missing items, and duplicate-create conflicts on the same fixture.
+deletion of missing items, duplicate-create conflicts, and document fidelity on
+the same fixture. The fidelity case also verifies Cosmos ETag, write timestamp,
+HTTP status, and request charge.
 No tests provision resources. Hard cancellation or timeout can still leave a
 test item behind. This is not the full cross-provider conformance suite.
 

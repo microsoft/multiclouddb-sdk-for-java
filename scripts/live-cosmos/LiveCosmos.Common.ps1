@@ -63,6 +63,7 @@ function Get-LiveCosmosTestCases {
       'readNonExistent',
       'deleteDocument',
       'deleteOfMissingKeyIsSilent',
+      'typeFidelityRoundtrip',
       'createDuplicateKeyThrowsConflict'
     )
   }

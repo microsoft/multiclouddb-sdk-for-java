@@ -10,5 +10,6 @@ final class LiveCosmosPointOperationsTest {
     @Test void readNonExistent() {}
     @Test void deleteDocument() {}
     @Test void deleteOfMissingKeyIsSilent() {}
+    @Test void typeFidelityRoundtrip() {}
     @Test void createDuplicateKeyThrowsConflict() {}
 }

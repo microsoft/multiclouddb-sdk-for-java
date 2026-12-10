@@ -469,60 +469,10 @@ public abstract class CrudConformanceTests extends PointCrudConformanceTests {
 
     // ── Type fidelity / CRUD edge cases ───────────────────────────────────────
 
-    @Test @Order(14)
-    @DisplayName("upsert + read preserves all primitive types and structure")
-    void typeFidelityRoundtrip() {
-        MulticloudDbKey key = MulticloudDbKey.of("conf-types", "conf-types");
-        Map<String, Object> doc = new LinkedHashMap<>();
-        doc.put("strField", "hello-world");
-        doc.put("intField", 12345);
-        doc.put("longField", 9_876_543_210L);
-        doc.put("bigLongField", 9_007_199_254_740_991L);
-        doc.put("doubleField", 3.14159);
-        doc.put("boolTrue", true);
-        doc.put("boolFalse", false);
-        doc.put("nullField", null);
-        doc.put("nestedObj", Map.of("inner", "value", "n", 7));
-        doc.put("arrayField", List.of("a", "b", "c"));
-        doc.put("emptyArray", List.of());
-
-        try {
-            client.upsert(getAddress(), key, doc);
-            DocumentResult r = client.read(getAddress(), key).result();
-            assertNotNull(r, "Document should be readable after upsert");
-            Map<String, Object> d = r.document();
-
-            assertEquals("hello-world", d.get("strField"), "string fidelity");
-            // Mathematical equality alone would hide an integer-to-floating promotion.
-            assertTrue(integral(d.get("intField")),
-                    "int field must round-trip as an integral JSON number, not a double");
-            assertEquals(12345, ((Number) d.get("intField")).intValue(), "int value fidelity");
-            assertTrue(integral(d.get("longField")),
-                    "long field must round-trip as an integral JSON number, not a double");
-            assertEquals(9_876_543_210L, ((Number) d.get("longField")).longValue(),
-                    "long value fidelity without losing precision");
-            assertTrue(integral(d.get("bigLongField")),
-                    "the LCD integer boundary must round-trip as an integral JSON number");
-            assertEquals(9_007_199_254_740_991L, ((Number) d.get("bigLongField")).longValue(),
-                    "LCD integer boundary value fidelity");
-            assertEquals(3.14159, ((Number) d.get("doubleField")).doubleValue(), "double fidelity");
-            assertEquals(true, d.get("boolTrue"), "boolean true fidelity");
-            assertEquals(false, d.get("boolFalse"), "boolean false fidelity");
-            assertTrue(d.containsKey("nullField"), "null field should round-trip as a present field");
-            assertNull(d.get("nullField"), "null field should round-trip as explicit null");
-            assertNotNull(d.get("nestedObj"), "nested object should be present");
-            Map<?, ?> nested = (Map<?, ?>) d.get("nestedObj");
-            assertEquals("value", nested.get("inner"), "nested object fidelity");
-            assertEquals(7, ((Number) nested.get("n")).intValue(), "nested numeric fidelity");
-            assertNotNull(d.get("arrayField"), "array should be present");
-            assertTrue(d.get("arrayField") instanceof List<?>, "array kind fidelity");
-            List<?> array = (List<?>) d.get("arrayField");
-            assertEquals(3, array.size(), "array size fidelity");
-            assertEquals("a", array.get(0), "array element fidelity");
-            assertEquals(List.of(), d.get("emptyArray"), "empty array fidelity");
-        } finally {
-            safeDelete(key);
-        }
+    @Override
+    protected DocumentResult roundTripDocument(MulticloudDbKey key, Map<String, Object> document) {
+        client.upsert(getAddress(), key, document);
+        return client.read(getAddress(), key).result();
     }
 
     @Test @Order(14)
@@ -571,12 +521,6 @@ public abstract class CrudConformanceTests extends PointCrudConformanceTests {
                 assertEquals(expected.longValue(), actual.longValue(), "preserve the input integer value");
             }
         }
-    }
-
-    private static boolean integral(Object value) {
-        return value instanceof Byte || value instanceof Short
-                || value instanceof Integer || value instanceof Long
-                || value instanceof java.math.BigInteger;
     }
 
     @Test @Order(16)

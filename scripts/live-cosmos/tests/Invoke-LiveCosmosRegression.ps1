@@ -981,8 +981,8 @@ wait "$child"
     [xml]$pointProbe = Get-Content -LiteralPath $pointProbeXml -Raw
     $pointFailures = @($pointProbe.SelectNodes(
       "/testsuite/testcase/failure[contains(@message, 'Live point operations require')]"))
-    Assert-True ($pointFailures.Count -eq 4) `
-      'All four inherited live CRUD methods must stop at the credential guard without Azure.'
+    Assert-True ($pointFailures.Count -eq 5) `
+      'All five inherited live CRUD methods must stop at the credential guard without Azure.'
     [xml]$probeReport = Get-Content -LiteralPath $probeXml -Raw
     $launchedClasspath = $probeReport.SelectSingleNode(
       "/testsuite/properties/property[@name='surefire.test.class.path']")
@@ -1568,7 +1568,7 @@ $tamperedOutput
   $resultOutput = Invoke-SourceScript -ScriptPath $fixtureResult `
     -SourceDirectory $fixtureRoot -Environment $environment
   Assert-Contains $resultOutput `
-    'total=5 passed=5 failed=0 skipped=0' `
+    'total=6 passed=6 failed=0 skipped=0' `
     'Result entry point did not accept the exact passing suite.'
 
   $passingReport = [IO.File]::ReadAllBytes($fixtureReport)
