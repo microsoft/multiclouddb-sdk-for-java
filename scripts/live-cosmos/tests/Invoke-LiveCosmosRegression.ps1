@@ -202,20 +202,20 @@ function Get-LiveTask {
 
     [string]$NextTask
   )
-  $displayMarker = "                  displayName: $DisplayName"
+  $displayMarker = "        displayName: $DisplayName"
   $displayIndex = $Yaml.IndexOf(
     $displayMarker, [StringComparison]::Ordinal)
   if ($displayIndex -lt 0) {
     throw "Could not find YAML task '$DisplayName'."
   }
   $taskIndex = $Yaml.LastIndexOf(
-    '                - task:', $displayIndex,
+    '      - task:', $displayIndex,
     [StringComparison]::Ordinal)
   $nextIndex = if ([string]::IsNullOrWhiteSpace($NextTask)) {
     $Yaml.Length
   } else {
     $Yaml.IndexOf(
-      "                - task: $NextTask", $displayIndex,
+      "      - task: $NextTask", $displayIndex,
       [StringComparison]::Ordinal)
   }
   if ($taskIndex -lt 0 -or $nextIndex -lt 0) {

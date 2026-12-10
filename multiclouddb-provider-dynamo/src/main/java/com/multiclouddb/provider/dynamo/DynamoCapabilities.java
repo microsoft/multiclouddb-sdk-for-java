@@ -20,8 +20,6 @@ public final class DynamoCapabilities {
             Capability.PARTIAL_UPDATE_CAP.withNotes("One conditional UpdateItem with up to 10 top-level assignments"),
             Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("Uses LastEvaluatedKey serialized as opaque token"),
             Capability.CROSS_PARTITION_QUERY_UNSUPPORTED.withNotes("DynamoDB scans are not partition-targeted queries"),
-            Capability.TRANSACTIONS_CAP.withNotes("TransactWriteItems / TransactGetItems (up to 100 items)"),
-            Capability.BATCH_OPERATIONS_CAP.withNotes("BatchWriteItem and BatchGetItem (up to 25/100 items)"),
             Capability.STRONG_CONSISTENCY_CAP.withNotes("Strongly consistent reads supported on individual items"),
             Capability.NATIVE_SQL_QUERY_UNSUPPORTED.withNotes("PartiQL is available but not SQL; filter expressions used for scans"),
             Capability.CHANGE_FEED_UNSUPPORTED.withNotes("Temporarily disabled pending the finalized cursor API (#134)"),

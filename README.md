@@ -405,6 +405,9 @@ All configuration flows through `MulticloudDbClientConfig` or a `.properties` fi
 | `multiclouddb.auth.*` | Authentication properties | `accessKeyId`, `secretAccessKey` |
 | `multiclouddb.feature.*` | Feature flags | Provider-specific opt-ins |
 
+Built-in providers reject unrecognized `connection` and `auth` keys at client creation.
+See the [configuration reference](docs/configuration.md) for the case-sensitive keys each provider accepts.
+
 ### Cosmos DB connection properties
 
 | Key | Value |
@@ -455,14 +458,13 @@ for required schemas and CLI/DDL examples.
 
 ## Capabilities & Portability
 
-Each provider declares which cross-cutting features it supports. Query at runtime:
+Capability discovery describes features available through this SDK, not every
+feature of the underlying database. Query at runtime:
 
 ```java
 CapabilitySet caps = client.capabilities();
 
-if (caps.supports(Capability.TRANSACTIONS)) {
-    // safe to use transactions
-}
+boolean canUpdateFields = caps.isSupported(Capability.PARTIAL_UPDATE);
 
 for (Capability cap : caps.all()) {
     System.out.printf("%-30s %s %s%n",
@@ -478,8 +480,6 @@ for (Capability cap : caps.all()) {
 | Native expression passthrough | ✓ (SQL) | ✓ (PartiQL) | ✓ (GoogleSQL) |
 | Continuation token paging | ✓ | ✓ | ✓ |
 | Cross-partition query | ✓ | ✗ | ✓ |
-| Transactions | ✓ | ✓ | ✓ |
-| Batch operations | ✓ | ✓ | ✓ |
 | [Partial update](docs/guide.md#partial-update) | ✓ | ✓ | ✗ |
 | Strong consistency | ✓ | ✓ | ✓ |
 | Change feed (temporarily disabled) | ✗ | ✗ | ✗ |

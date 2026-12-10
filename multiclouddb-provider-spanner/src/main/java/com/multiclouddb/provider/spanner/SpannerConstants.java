@@ -16,6 +16,9 @@ public final class SpannerConstants {
 
     // ── Config property keys ──────────────────────────────────────────────────
 
+    static final String CONFIG_CONNECTION_SECTION = "connection";
+    static final String CONFIG_AUTH_SECTION = "auth";
+
     /** Connection config key for the GCP project ID. */
     public static final String CONFIG_PROJECT_ID = "projectId";
 
@@ -113,8 +116,10 @@ public final class SpannerConstants {
     // ── Error / validation messages ───────────────────────────────────────────
 
     /** Error thrown when instanceId config key is absent or blank. */
-    public static final String ERR_INSTANCE_ID_REQUIRED = "Spanner connection.instanceId is required";
+    public static final String ERR_INSTANCE_ID_REQUIRED =
+            "Spanner " + CONFIG_CONNECTION_SECTION + "." + CONFIG_INSTANCE_ID + " is required";
 
     /** Error thrown when databaseId config key is absent or blank. */
-    public static final String ERR_DATABASE_ID_REQUIRED = "Spanner connection.databaseId is required";
+    public static final String ERR_DATABASE_ID_REQUIRED =
+            "Spanner " + CONFIG_CONNECTION_SECTION + "." + CONFIG_DATABASE_ID + " is required";
 }

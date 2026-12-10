@@ -86,6 +86,10 @@ import java.util.Comparator;
 public class DynamoProviderClient implements MulticloudDbProviderClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(DynamoProviderClient.class);
+    private static final List<String> CONNECTION_KEYS = List.of(
+            DynamoConstants.CONFIG_REGION, DynamoConstants.CONFIG_ENDPOINT);
+    private static final List<String> AUTH_KEYS = List.of(
+            DynamoConstants.CONFIG_ACCESS_KEY_ID, DynamoConstants.CONFIG_SECRET_ACCESS_KEY);
 
     private final MulticloudDbClientConfig config;
     private final DynamoDbClient dynamoClient;
@@ -117,6 +121,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * use this to point at DynamoDB Local ({@code http://localhost:8000}).
      *
      * @param config client configuration carrying connection, auth, and options
+     * @throws IllegalArgumentException if a connection or auth key is unsupported
      */
     public DynamoProviderClient(MulticloudDbClientConfig config) {
         // SPI-level defence-in-depth: even when an integrator bypasses
@@ -141,6 +146,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                             "capability", com.multiclouddb.api.Capability.EXTENDED_CHANGE_FEED_HISTORY,
                             "requestedRetention", requested.toString())));
         }
+        validateConfigKeys(DynamoConstants.CONFIG_CONNECTION_SECTION, config.connection().keySet(), CONNECTION_KEYS);
+        validateConfigKeys(DynamoConstants.CONFIG_AUTH_SECTION, config.auth().keySet(), AUTH_KEYS);
         this.config = config;
         String region   = config.connection().getOrDefault(DynamoConstants.CONFIG_REGION, DynamoConstants.REGION_DEFAULT);
         String endpoint = config.connection().get(DynamoConstants.CONFIG_ENDPOINT);
@@ -179,6 +186,15 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                 ? DynamoChangeFeedReader.create(ProviderId.DYNAMO, config) : null;
         LOG.info("DynamoDB client created for region: {}, endpoint: {}", region,
                 endpoint != null ? endpoint : "default");
+    }
+
+    private static void validateConfigKeys(String section, Set<String> keys, List<String> supported) {
+        Set<String> unknown = new TreeSet<>(keys);
+        unknown.removeAll(supported);
+        if (!unknown.isEmpty()) {
+            throw new IllegalArgumentException("Unknown DynamoDB " + section + " keys: " + unknown
+                    + ". Supported keys: " + String.join(", ", supported));
+        }
     }
 
     /** Package-private constructor for testing — injects a pre-configured {@link DynamoDbClient}. */

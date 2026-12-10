@@ -264,6 +264,8 @@ As an application developer, I can consume a chronologically ordered stream of i
 
 ### User Story 9 - Bulk Write and Bulk Read Operations (Priority: P2)
 
+**Status: planned.** The current portable client exposes neither bulk read/write nor multi-document transactions. Built-in providers do not declare capabilities for them.
+
 As an application developer, I can submit multiple write operations (upserts/deletes) or multiple read-by-key operations in a single SDK call, so that the SDK can optimize throughput by batching requests to the provider, reducing round-trips and improving performance for high-volume data operations.
 
 **Why this priority**: Bulk operations are essential for data migration, batch processing, and any scenario involving large numbers of items. Without bulk support, applications must issue individual requests sequentially, which is slow and cost-inefficient at scale. All three providers offer bulk/batch mechanisms (Cosmos DB bulk execution, DynamoDB BatchWriteItem/BatchGetItem, Spanner mutation batches).
@@ -832,6 +834,8 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
 
 #### Bulk Operation Requirements
 
+FR-071 through FR-076 describe the planned API in User Story 9, not features of the current release.
+
 - **FR-071**: The SDK MUST provide a bulk write operation that accepts a list of write requests (upserts and/or deletes) and submits them to the provider using the provider's native bulk/batch mechanism to maximize throughput.
 - **FR-072**: The SDK MUST provide a bulk read-by-key operation that accepts a list of keys and returns the corresponding items using the provider's native batch-read mechanism.
 - **FR-073**: Bulk operations MUST enforce the SDK's uniform document size limit (FR-060) on each individual item in a bulk request.
@@ -1227,8 +1231,8 @@ The following operators and functions form the portable query subset, available 
   ```
 - **Change feed scope**: The portable change feed abstraction covers consumption of item-level changes only. Change feed configuration (e.g., enabling DynamoDB Streams on a table, defining Spanner Change Streams) is a provisioning concern outside the portable contract. Applications should ensure change feed is enabled on their provider resources before using the SDK's change feed consumer.
 - **Change feed delete detection**: Delete event availability varies by provider and mode. Cosmos DB's "all versions and deletes" mode surfaces deletes; DynamoDB Streams always includes deletes; Spanner Change Streams include deletes. The SDK gates delete detection as a separate capability. Applications relying on delete events should verify the capability before use.
-- **Bulk operation semantics**: Bulk operations are throughput-optimized, not transactional. Individual items within a bulk request may succeed or fail independently. The SDK does not guarantee atomicity across items in a bulk request. Applications requiring atomic multi-item writes should use provider-specific transactional batch mechanisms via provider extensions.
-- **Bulk operation limits**: Provider-level batch size limits vary (e.g., DynamoDB limits `BatchWriteItem` to 25 items, `BatchGetItem` to 100 keys). The SDK automatically partitions larger requests into multiple provider-level batches. Applications should be aware that very large bulk requests may result in multiple provider round-trips.
+- **Planned bulk operation semantics**: Bulk requests optimize throughput, not atomicity; individual items may succeed or fail independently. Native transactional batches are not exposed by the portable client.
+- **Planned bulk operation limits**: Provider-level batch size limits vary (e.g., DynamoDB limits `BatchWriteItem` to 25 items and `BatchGetItem` to 100 keys). FR-074 requires splitting larger requests into multiple provider-level batches, which may take multiple round-trips.
 - **Read consistency mapping**: The preferred portable model is `EVENTUAL` / `LOCAL_QUORUM` / `GLOBAL_STRONG`; legacy `STRONG` aliases `GLOBAL_STRONG`. Native mappings must meet or exceed the selected minimum. Cosmos DB Session, Bounded Staleness, and Consistent Prefix remain provider-specific extensions and do not implement `LOCAL_QUORUM`. Spanner's `EVENTUAL` mapping uses a provider-configured stale-read bound (default: 15 seconds).
 - **Consistency default behavior**: When no consistency override is specified, each provider uses its own default: Cosmos DB uses the account-level consistency setting, DynamoDB defaults to eventually consistent reads, and Spanner defaults to strong reads. The SDK does not normalize these defaults to preserve existing provider behavior for applications that do not opt into consistency overrides.
 - **Large object offloading scope**: The large object offloading facility targets opaque binary payloads (serialized objects, protobufs, compressed archives, images) that exceed the 400 KB uniform document size limit. It is not a general-purpose file storage API. Payloads are stored as single objects in external storage; multi-part upload is used for payloads exceeding provider-specific thresholds (e.g., 5 MB for S3/Azure Blob). Maximum supported payload size is configurable (default 16 MB).

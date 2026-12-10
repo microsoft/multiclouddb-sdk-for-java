@@ -9,6 +9,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Removed
 
+- `capabilities()` no longer lists `transactions` or `batch_operations`.
+  ([PR #164](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/164))
 - **Breaking:** Remove resource provisioning and table creation/readiness waits.
   Provision resources externally; see [migration](../docs/guide.md#provisioning-resources-outside-the-sdk).
   ([PR #160](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/160))
@@ -20,6 +22,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Client creation rejects unknown or misplaced connection and auth keys.
+  ([PR #165](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/165))
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>`, retaining capacity and metadata on the response.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
