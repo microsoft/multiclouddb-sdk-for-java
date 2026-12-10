@@ -88,6 +88,14 @@ intended PR revision and that it publishes all five cases, passing without
 skips, before merging. If a fork run cannot use WIF with secrets disabled,
 leave it blocked rather than enabling fork secrets.
 
+If GitHub comment routing is unavailable, a maintainer can queue pipeline 86
+directly against `refs/pull/<number>/merge`. Select the merge ref rather than
+the feature branch. Azure DevOps records this as `Manual` and does not provide
+the PR target-branch variable. Verify in GitHub that the PR targets `main` and
+that the exact queued merge commit is the reviewed revision before approving
+workload identity access. This fallback does not verify GitHub comment routing
+or change the comment-only PR trigger policy.
+
 ## No-auth regression harness
 
 The no-live-auth regression harness requires PowerShell 7.4 or later, Java 17,

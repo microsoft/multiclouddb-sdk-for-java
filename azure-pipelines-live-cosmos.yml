@@ -29,7 +29,10 @@ jobs:
       and(succeeded(), or(
         eq(variables['Build.SourceBranch'], 'refs/heads/main'),
         and(eq(variables['Build.Reason'], 'PullRequest'),
-            in(variables['System.PullRequest.TargetBranch'], 'main', 'refs/heads/main'))))
+            in(variables['System.PullRequest.TargetBranch'], 'main', 'refs/heads/main')),
+        and(eq(variables['Build.Reason'], 'Manual'),
+            startsWith(variables['Build.SourceBranch'], 'refs/pull/'),
+            endsWith(variables['Build.SourceBranch'], '/merge'))))
     pool:
       name: OneES
 
