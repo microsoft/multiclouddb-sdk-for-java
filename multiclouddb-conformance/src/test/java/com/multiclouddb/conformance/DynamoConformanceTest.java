@@ -14,6 +14,8 @@ import software.amazon.awssdk.services.dynamodb.model.*;
 
 import java.net.URI;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 /**
  * DynamoDB conformance test running against DynamoDB Local.
  * <p>
@@ -75,15 +77,27 @@ class DynamoConformanceTest extends CrudConformanceTests {
         }
 
         @Override
-        protected MulticloudDbClient createClient() {
-                MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
+        protected MulticloudDbClientConfig.Builder clientConfig() {
+                return MulticloudDbClientConfig.builder()
                                 .provider(ProviderId.DYNAMO)
                                 .connection("endpoint", ENDPOINT)
                                 .connection("region", REGION)
                                 .auth("accessKeyId", "fakeMyKeyId")
-                                .auth("secretAccessKey", "fakeSecretAccessKey")
-                                .build();
-                return MulticloudDbClientFactory.create(config);
+                                .auth("secretAccessKey", "fakeSecretAccessKey");
+        }
+
+        @Override
+        protected void assertStoredTtl(DocumentResult item, Integer seconds, long writeStart, long writeEnd) {
+                assertNotNull(item.metadata());
+                var expiry = item.metadata().ttlExpiry();
+                if (seconds == null) {
+                        assertNull(expiry, "Partial update must not add an item TTL");
+                } else {
+                        assertNotNull(expiry, "Missing persisted TTL expiry");
+                        assertTrue(expiry.getEpochSecond() >= writeStart + seconds
+                                        && expiry.getEpochSecond() <= writeEnd + seconds,
+                                () -> "Unexpected expiry " + expiry + " for a " + seconds + "-second TTL");
+                }
         }
 
         @Override

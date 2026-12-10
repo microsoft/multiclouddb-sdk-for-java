@@ -141,6 +141,16 @@ class DefaultMulticloudDbClientReadChangesTimeoutTest {
     }
 
     @Test
+    void inheritedTimeoutAlsoWarns() throws Exception {
+        var config = MulticloudDbClientConfig.builder().provider(ProviderId.COSMOS)
+                .defaultOptions(OperationOptions.withTimeout(Duration.ofSeconds(7))).build();
+        try (var client = new DefaultMulticloudDbClient(stubProvider(), config)) {
+            client.readChanges(ADDR, ChangeFeedCursor.now());
+            assertEquals(1, warnCount("readChanges: OperationOptions.timeout()"));
+        }
+    }
+
+    @Test
     @DisplayName("First call with options.timeout() set → exactly one WARN naming the value")
     void firstCallWithTimeout_emitsExactlyOneWarn() {
         DefaultMulticloudDbClient client = newClient();

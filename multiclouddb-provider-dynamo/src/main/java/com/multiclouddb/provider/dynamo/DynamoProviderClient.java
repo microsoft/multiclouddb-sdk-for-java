@@ -28,8 +28,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.awscore.AwsRequestOverrideConfiguration;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.core.client.config.SdkAdvancedClientOption;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
@@ -64,6 +66,7 @@ import software.amazon.awssdk.http.SdkHttpResponse;
 
 import java.math.BigDecimal;
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.Comparator;
@@ -225,7 +228,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param address  the logical database + collection (maps to a DynamoDB table)
      * @param key      the document key; {@code partitionKey} is required, {@code sortKey} is optional
      * @param document the document payload; all entries are stored as DynamoDB attributes
-     * @param options  operation options (currently unused by this provider)
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException category {@code CONFLICT} if the
      *         item already exists, or any other mapped DynamoDB error
      */
@@ -243,6 +246,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             }
 
             PutItemRequest request = PutItemRequest.builder()
+                    .overrideConfiguration(nativeOptions(options))
                     .tableName(resolveTableName(address))
                     .item(item)
                     .conditionExpression("attribute_not_exists(" + DynamoConstants.ATTR_PARTITION_KEY + ")")
@@ -253,6 +257,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             logItemDiagnostics(OperationNames.CREATE, address, pointRequestId(response),
                     response.consumedCapacity());
             return new OperationResponse<>(null, pointDiagnostics(OperationNames.CREATE, response, response.consumedCapacity()));
+        } catch (ApiCallTimeoutException e) {
+            throw DynamoErrorMapper.map(e, OperationNames.CREATE);
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.CREATE);
         }
@@ -268,7 +274,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + collection
      * @param key     the document key
-     * @param options operation options (currently unused by this provider)
+     * @param options per-call operation options
      * @return a response with document result, or null result when absent
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
@@ -282,6 +288,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     key.sortKey() != null ? key.sortKey() : key.partitionKey()));
 
             GetItemRequest request = GetItemRequest.builder()
+                    .overrideConfiguration(nativeOptions(options))
                     .tableName(resolveTableName(address))
                     .key(keyMap)
                     .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL)
@@ -307,6 +314,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             }
             return new OperationResponse<>(new DocumentResult(doc, metadata),
                     pointDiagnostics(OperationNames.READ, response, response.consumedCapacity()));
+        } catch (ApiCallTimeoutException e) {
+            throw DynamoErrorMapper.map(e, OperationNames.READ);
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.READ);
         }
@@ -345,6 +354,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             names.put("#pk", DynamoConstants.ATTR_PARTITION_KEY);
 
             UpdateItemRequest request = UpdateItemRequest.builder()
+                    .overrideConfiguration(nativeOptions(options))
                     .tableName(resolveTableName(address))
                     .key(itemKey)
                     .updateExpression(assignments.toString())
@@ -375,6 +385,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     false,
                     e.statusCode(),
                     details), e).withDiagnostics(DynamoDiagnosticsMapper.from(e, OperationNames.UPDATE));
+        } catch (ApiCallTimeoutException e) {
+            throw DynamoErrorMapper.map(e, OperationNames.UPDATE);
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.UPDATE);
         }
@@ -390,7 +402,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param address  the logical database + collection
      * @param key      the document key
      * @param document the document payload
-     * @param options  operation options (currently unused by this provider)
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
     @Override
@@ -407,6 +419,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             }
 
             PutItemRequest request = PutItemRequest.builder()
+                    .overrideConfiguration(nativeOptions(options))
                     .tableName(resolveTableName(address))
                     .item(item)
                     .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL)
@@ -416,6 +429,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             logItemDiagnostics(OperationNames.UPSERT, address, pointRequestId(response),
                     response.consumedCapacity());
             return new OperationResponse<>(null, pointDiagnostics(OperationNames.UPSERT, response, response.consumedCapacity()));
+        } catch (ApiCallTimeoutException e) {
+            throw DynamoErrorMapper.map(e, OperationNames.UPSERT);
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.UPSERT);
         }
@@ -432,7 +447,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + collection
      * @param key     the document key identifying the item to delete
-     * @param options operation options (currently unused by this provider)
+     * @param options per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
     @Override
@@ -445,6 +460,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     key.sortKey() != null ? key.sortKey() : key.partitionKey()));
 
             DeleteItemRequest request = DeleteItemRequest.builder()
+                    .overrideConfiguration(nativeOptions(options))
                     .tableName(resolveTableName(address))
                     .key(keyMap)
                     .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL)
@@ -454,6 +470,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             logItemDiagnostics(OperationNames.DELETE, address, pointRequestId(response),
                     response.consumedCapacity());
             return new OperationResponse<>(null, pointDiagnostics(OperationNames.DELETE, response, response.consumedCapacity()));
+        } catch (ApiCallTimeoutException e) {
+            throw DynamoErrorMapper.map(e, OperationNames.DELETE);
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.DELETE);
         }
@@ -491,7 +509,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @param address the logical database + collection (maps to a DynamoDB table)
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
-     * @param options operation options (currently unused by this provider)
+     * @param options per-call operation options
      * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
@@ -525,7 +543,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     combined.put(DynamoConstants.QUERY_PARTITION_KEY_PARAM, query.partitionKey());
                     params = combined;
                 }
-                return executePartiQL(stmt, params, pageSize, query.continuationToken());
+                return executePartiQL(stmt, params, pageSize, query.continuationToken(), options);
             }
 
             // If expression is null/blank or the generic "SELECT * FROM c":
@@ -535,9 +553,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     || query.expression().trim().equalsIgnoreCase(DynamoConstants.QUERY_SELECT_ALL_COSMOS)) {
                 if (query.partitionKey() != null) {
                     return executeQueryByPartitionKey(address, tableName, query.partitionKey(),
-                            null, null, pageSize, exclusiveStartKey);
+                            null, null, pageSize, exclusiveStartKey, options);
                 }
-                return executeScan(tableName, pageSize, exclusiveStartKey);
+                return executeScan(tableName, pageSize, exclusiveStartKey, options);
             }
 
             // Legacy expression path:
@@ -545,10 +563,12 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             // - Without partitionKey: Scan with FilterExpression (no key to scope on)
             if (query.partitionKey() != null) {
                 return executeQueryByPartitionKey(address, tableName, query.partitionKey(),
-                        query.expression(), query.parameters(), pageSize, exclusiveStartKey);
+                        query.expression(), query.parameters(), pageSize, exclusiveStartKey, options);
             }
             return executeScanWithFilter(tableName, query.expression(), query.parameters(),
-                    pageSize, exclusiveStartKey);
+                    pageSize, exclusiveStartKey, options);
+        } catch (ApiCallTimeoutException e) {
+            throw DynamoErrorMapper.map(e, OperationNames.QUERY);
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.QUERY);
         }
@@ -576,7 +596,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      *                   expression translator
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
-     * @param options    operation options (currently unused by this provider)
+     * @param options    per-call operation options
      * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any DynamoDB error
      */
@@ -612,6 +632,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             }
 
             ExecuteStatementRequest.Builder stmtBuilder = ExecuteStatementRequest.builder()
+                    .overrideConfiguration(nativeOptions(options))
                     .statement(stmt)
                     .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL)
                     .limit(pageSize);
@@ -642,6 +663,8 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
                     java.time.Duration.between(queryStart, java.time.Instant.now()));
 
             return new OperationResponse<>(new QueryPage(items, response.nextToken()), diag);
+        } catch (ApiCallTimeoutException e) {
+            throw DynamoErrorMapper.map(e, OperationNames.QUERY);
         } catch (DynamoDbException e) {
             throw DynamoErrorMapper.map(e, OperationNames.QUERY);
         }
@@ -663,7 +686,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @return a response with a page of results and available provider diagnostics
      */
     private OperationResponse<QueryPage> executePartiQL(String statement, Map<String, Object> parameters,
-            int pageSize, String nextToken) {
+            int pageSize, String nextToken, OperationOptions options) {
         List<AttributeValue> params = new ArrayList<>();
         if (parameters != null) {
             for (Object val : parameters.values()) {
@@ -672,6 +695,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
         }
 
         ExecuteStatementRequest.Builder stmtBuilder = ExecuteStatementRequest.builder()
+                .overrideConfiguration(nativeOptions(options))
                 .statement(statement)
                 .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL)
                 .limit(pageSize);
@@ -717,7 +741,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      */
     private OperationResponse<QueryPage> executeQueryByPartitionKey(ResourceAddress address, String tableName, String partitionKeyValue,
             String filterExpression, Map<String, Object> filterParameters,
-            int pageSize, Map<String, AttributeValue> exclusiveStartKey) {
+            int pageSize, Map<String, AttributeValue> exclusiveStartKey, OperationOptions options) {
         Map<String, AttributeValue> expressionValues = new LinkedHashMap<>();
         expressionValues.put(DynamoConstants.KEY_CONDITION_PK_PARAM,
                 AttributeValue.fromS(partitionKeyValue));
@@ -737,6 +761,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
         // Java has no import aliases, so the FQCN is required for the SDK type.
         // `var` is used to avoid repeating it on the left-hand side.
         var queryBuilder = software.amazon.awssdk.services.dynamodb.model.QueryRequest.builder()
+                        .overrideConfiguration(nativeOptions(options))
                         .tableName(tableName)
                         .keyConditionExpression(DynamoConstants.KEY_CONDITION_EXPRESSION)
                         .expressionAttributeValues(expressionValues)
@@ -785,8 +810,9 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      * @return a response with a page of results and available provider diagnostics
      */
     private OperationResponse<QueryPage> executeScan(String tableName, int pageSize,
-            Map<String, AttributeValue> exclusiveStartKey) {
+            Map<String, AttributeValue> exclusiveStartKey, OperationOptions options) {
         ScanRequest.Builder scanBuilder = ScanRequest.builder()
+                .overrideConfiguration(nativeOptions(options))
                 .tableName(tableName)
                 .limit(pageSize)
                 .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL);
@@ -839,7 +865,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      */
     private OperationResponse<QueryPage> executeScanWithFilter(String tableName, String filterExpression,
             Map<String, Object> parameters, int pageSize,
-            Map<String, AttributeValue> exclusiveStartKey) {
+            Map<String, AttributeValue> exclusiveStartKey, OperationOptions options) {
         Map<String, AttributeValue> expressionValues = new LinkedHashMap<>();
         if (parameters != null) {
             for (Map.Entry<String, Object> entry : parameters.entrySet()) {
@@ -851,6 +877,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
         }
 
         ScanRequest.Builder scanBuilder = ScanRequest.builder()
+                .overrideConfiguration(nativeOptions(options))
                 .tableName(tableName)
                 .filterExpression(filterExpression)
                 .limit(pageSize)
@@ -898,6 +925,11 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
      */
     private String resolveTableName(ResourceAddress address) {
         return address.database() + DynamoConstants.TABLE_NAME_SEPARATOR + address.collection();
+    }
+
+    private AwsRequestOverrideConfiguration nativeOptions(OperationOptions options) {
+        Duration timeout = MulticloudDbProviderClient.requestTimeout(config, options);
+        return timeout == null ? null : AwsRequestOverrideConfiguration.builder().apiCallTimeout(timeout).build();
     }
 
     /**

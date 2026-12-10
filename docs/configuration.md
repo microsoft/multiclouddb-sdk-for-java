@@ -21,6 +21,62 @@ on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need non
 | `multiclouddb.provider` | Provider ID | `cosmos`, `dynamo`, `spanner` |
 | `multiclouddb.feature.*` | Feature flags | Provider-specific opt-ins |
 
+### Operation defaults and request overrides
+
+Choose the settings you want most requests to use when you create the client.
+For example, you might want reads to request metadata and use a two-second
+timeout. An `OperationOptions` object holds those settings. Pass it to
+`defaultOptions(...)` on the client configuration builder to set them once.
+
+After that, you don't need to pass options on every call. If one read needs
+a longer timeout, pass just the new timeout. That read still requests metadata,
+and the change doesn't affect later calls.
+
+```java
+var usualOptions = OperationOptions.builder()
+        .timeout(Duration.ofSeconds(2))
+        .includeMetadata(true)
+        .build();
+var config = MulticloudDbClientConfig.builder()
+        .provider(ProviderId.DYNAMO)
+        .connection("region", "us-east-1")
+        .defaultOptions(usualOptions)
+        .build();
+
+try (var client = MulticloudDbClientFactory.create(config)) {
+    // Use the client's settings: two seconds, with metadata.
+    client.read(address, key);
+
+    // Change only the timeout for this read. Metadata is still requested.
+    client.read(address, key, OperationOptions.withTimeout(Duration.ofSeconds(5)));
+
+    // Turn off metadata for this read. The timeout is still two seconds.
+    client.read(address, key, OperationOptions.builder().includeMetadata(false).build());
+}
+```
+
+If you need to pass an options object but don't want to change anything, use
+`OperationOptions.defaults()`. It returns an object with no settings of its
+own, just like `OperationOptions.builder().build()`. Passing either is the same
+as leaving out the options argument. Do not pass `null` instead: the client
+throws `NullPointerException` before calling the provider.
+
+Set `ttlSeconds` on the client to give each `create()` or `upsert()` a default
+item lifetime in seconds. To set a TTL on only some items, leave it unset on
+the client and pass a positive value on those writes. The store must
+[have TTL enabled](guide.md#document-ttl-time-to-live) to enforce expiry.
+A [partial `update()`](guide.md#ttl-on-partial-updates) neither inherits nor
+accepts `ttlSeconds`.
+
+#### Request timeout
+
+For supported CRUD and query calls, the adapter passes the selected positive
+timeout to the native SDK. If neither the request nor the client specifies one,
+native defaults apply. Zero and negative durations are rejected. There is no
+portable `.properties` timeout key or deadline on the whole Java call.
+See [request timeouts](guide.md#request-timeouts) for provider behavior,
+including the 1 ms minimum for an active DynamoDB API-call timer.
+
 ### Native diagnostics logging
 
 The Java builder's `nativeDiagnosticsEnabled(true)` logs available native details.
@@ -140,20 +196,16 @@ Gateway mode, HTTP/2 enablement, and automatic Gateway routing selection. This i
 configuration snapshot, not a negotiated route, because selection occurs after
 construction and may vary by request.
 
-#### Removed transport settings
+<a id="removed-transport-settings"></a>
 
-`connectionMode`, `gatewayHttp2Enabled`, and the pre-release
-`gatewayV2Enable`/`thinClientEnabled` keys are rejected instead of being
-silently ignored. Their presence throws `IllegalArgumentException` with
-migration guidance before native builder construction, credential work, or
-network I/O, even for fixed-equivalent values such as `connectionMode=gateway`
-or `gatewayHttp2Enabled=true`.
+#### Unsupported transport settings
 
-Remove all four keys from existing configuration; no replacement transport
-setting is needed. Gateway mode and HTTP/2 are fixed, while Gateway version
-selection belongs to the account and Azure SDK. The public connection-mode
-constants are also removed. Applications that require Direct/RNTBD must
-construct and use an Azure SDK client directly, outside the portable wrapper.
+Leave `connectionMode`, `gatewayHttp2Enabled`, `gatewayV2Enable`, and
+`thinClientEnabled` unset. Specifying any of them throws `IllegalArgumentException`
+before the provider constructs the native client builder, obtains credentials,
+or makes a network request. This includes values that match the fixed settings,
+such as `connectionMode=gateway` or `gatewayHttp2Enabled=true`.
+Applications that require Direct/RNTBD must use an Azure SDK client directly.
 
 ### Consistency Level
 
@@ -173,19 +225,10 @@ Cosmos DB write durability is independent of the client read consistency setting
 | `STRONG` | Requests linearizable reads of the latest committed item; requires a Strong account for that guarantee |
 | `EVENTUAL` | Lowest latency; reads may return stale data |
 
-**Migration:** Explicit `SESSION`, `BOUNDED_STALENESS`, and `CONSISTENT_PREFIX`
-overrides are no longer supported. These values fail with `IllegalArgumentException`
-at client construction, before native client or credential construction; they are
-never silently mapped to another level. The `consistencyLevel` key itself remains
-supported. Remove the property to inherit the account default, or explicitly
-choose `STRONG` or `EVENTUAL` after reviewing the required guarantees and account
-restrictions. Removing an override is not necessarily equivalent to its previous
-value: an account default can differ from that override.
-
-This removes SDK selection of Cosmos-specific levels, not the levels from the
-Cosmos service. An unset property can still inherit `SESSION`,
-`BOUNDED_STALENESS`, or `CONSISTENT_PREFIX`. Account configuration and existing
-SDK defaults are unchanged.
+Setting `SESSION`, `BOUNDED_STALENESS`, or `CONSISTENT_PREFIX` explicitly
+throws `IllegalArgumentException` before the provider constructs the native
+client or credentials. To use one of these levels, configure it as the Cosmos
+account default and leave `consistencyLevel` unset.
 
 > **Note:** Any non-aggregate query without an explicit `ORDER BY` has
 > `ORDER BY c.id ASC` appended automatically, including single-partition queries
@@ -203,9 +246,9 @@ SDK defaults are unchanged.
     consistency setting at construction, and a successful read does not prove
     that Strong was used.
 
-    **Migration:** If strong consistency is required, use a Strong-configured
+    If strong consistency is required, use a Strong-configured
     account with a supported topology; multiple write regions do not support
-    Strong. If the account's existing guarantee is acceptable, remove
+    Strong. If the account's guarantee is acceptable, omit
     `multiclouddb.connection.consistencyLevel` to inherit that default instead.
     For example, omitting the property on a `SESSION` account retains Session,
     not Strong. Select `EVENTUAL` explicitly only when stale reads are acceptable.

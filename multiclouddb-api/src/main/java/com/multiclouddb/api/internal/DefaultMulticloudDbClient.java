@@ -60,6 +60,7 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
 
     private final MulticloudDbProviderClient providerClient;
     private final MulticloudDbClientConfig config;
+    private final OperationOptions defaultsWithoutTtl;
     private final Clock clock;
     private final LongSupplier nanoTime;
     private volatile ExpressionTranslator expressionTranslator;
@@ -83,6 +84,9 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
                              Clock clock, LongSupplier nanoTime) {
         this.providerClient = Objects.requireNonNull(providerClient, "providerClient");
         this.config = Objects.requireNonNull(config, "config");
+        OperationOptions defaults = config.defaultOptions();
+        this.defaultsWithoutTtl = defaults.ttlSeconds() == null ? defaults : OperationOptions.builder()
+                .timeout(defaults.timeout()).includeMetadata(defaults.includeMetadata()).build();
         this.clock = Objects.requireNonNull(clock, "clock");
         this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
     }
@@ -94,13 +98,19 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
         this.expressionTranslator = translator;
     }
 
+    private static OperationOptions resolveOptions(OperationOptions options, OperationOptions defaults) {
+        return Objects.requireNonNull(options, "options must not be null; omit the options argument to use client defaults")
+                .withDefaults(defaults);
+    }
+
     @Override
     public OperationResponse<Void> create(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
         return observe(OperationNames.CREATE, start -> {
             checkOpen(OperationNames.CREATE);
+            OperationOptions effectiveOptions = resolveOptions(options, config.defaultOptions());
             try {
                 DocumentValidator.validate(document, OperationNames.CREATE);
-                OperationResponse<Void> result = providerClient.create(address, key, document, options);
+                OperationResponse<Void> result = providerClient.create(address, key, document, effectiveOptions);
                 LOG.debug("create completed: address={}, key={}, duration={}ms",
                         address, key, start.elapsed().toMillis());
                 return complete(result, OperationNames.CREATE, OperationOutcome.SUCCESS, start);
@@ -116,8 +126,9 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public OperationResponse<DocumentResult> read(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         return observe(OperationNames.READ, start -> {
             checkOpen(OperationNames.READ);
+            OperationOptions effectiveOptions = resolveOptions(options, defaultsWithoutTtl);
             try {
-                OperationResponse<DocumentResult> result = providerClient.read(address, key, options);
+                OperationResponse<DocumentResult> result = providerClient.read(address, key, effectiveOptions);
                 LOG.debug("read completed: address={}, key={}, found={}, duration={}ms",
                         address, key, result.result() != null, start.elapsed().toMillis());
                 return complete(result, OperationNames.READ,
@@ -134,12 +145,13 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options) {
         return observe(OperationNames.UPDATE, start -> {
             checkOpen(OperationNames.UPDATE);
+            OperationOptions effectiveOptions = resolveOptions(options, defaultsWithoutTtl);
             try {
                 DocumentValidator.validate(fields, OperationNames.UPDATE);
-                PartialUpdateValidator.validate(fields, options);
+                PartialUpdateValidator.validate(fields, effectiveOptions);
                 checkCapability(Capability.PARTIAL_UPDATE, OperationNames.UPDATE,
                         "Portable partial update is not supported by provider " + config.provider().id());
-                OperationResponse<Void> result = providerClient.update(address, key, fields, options);
+                OperationResponse<Void> result = providerClient.update(address, key, fields, effectiveOptions);
                 LOG.debug("update completed: address={}, key={}, duration={}ms",
                         address, key, start.elapsed().toMillis());
                 return complete(result, OperationNames.UPDATE, OperationOutcome.SUCCESS, start);
@@ -155,9 +167,10 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public OperationResponse<Void> upsert(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
         return observe(OperationNames.UPSERT, start -> {
             checkOpen(OperationNames.UPSERT);
+            OperationOptions effectiveOptions = resolveOptions(options, config.defaultOptions());
             try {
                 DocumentValidator.validate(document, OperationNames.UPSERT);
-                OperationResponse<Void> result = providerClient.upsert(address, key, document, options);
+                OperationResponse<Void> result = providerClient.upsert(address, key, document, effectiveOptions);
                 LOG.debug("upsert completed: address={}, key={}, duration={}ms",
                         address, key, start.elapsed().toMillis());
                 return complete(result, OperationNames.UPSERT, OperationOutcome.SUCCESS, start);
@@ -173,8 +186,9 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public OperationResponse<Void> delete(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         return observe(OperationNames.DELETE, start -> {
             checkOpen(OperationNames.DELETE);
+            OperationOptions effectiveOptions = resolveOptions(options, defaultsWithoutTtl);
             try {
-                OperationResponse<Void> result = providerClient.delete(address, key, options);
+                OperationResponse<Void> result = providerClient.delete(address, key, effectiveOptions);
                 LOG.debug("delete completed: address={}, key={}, duration={}ms",
                         address, key, start.elapsed().toMillis());
                 return complete(result, OperationNames.DELETE, OperationOutcome.SUCCESS, start);
@@ -190,13 +204,14 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         return observe(OperationNames.QUERY, start -> {
             checkOpen(OperationNames.QUERY);
+            OperationOptions effectiveOptions = resolveOptions(options, defaultsWithoutTtl);
             try {
                 OperationResponse<QueryPage> response;
 
                 // Native expression passthrough (T069)
                 if (query.nativeExpression() != null && !query.nativeExpression().isBlank()) {
                     LOG.debug("query using native expression passthrough: address={}", address);
-                    response = providerClient.query(address, query, options);
+                    response = providerClient.query(address, query, effectiveOptions);
                 }
                 // Portable expression pipeline: parse → validate → translate → execute
                 else if (query.expression() != null && !query.expression().isBlank()
@@ -216,11 +231,11 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
                     TranslatedQuery translated = expressionTranslator.translate(
                             ast, query.parameters(), address.collection());
                     LOG.debug("query translated: address={}, native={}", address, translated.queryString());
-                    response = providerClient.queryWithTranslation(address, translated, query, options);
+                    response = providerClient.queryWithTranslation(address, translated, query, effectiveOptions);
                 }
                 // Legacy/opaque expression or no translator — pass through directly
                 else {
-                    response = providerClient.query(address, query, options);
+                    response = providerClient.query(address, query, effectiveOptions);
                 }
 
                 QueryPage page = response.result();
@@ -350,7 +365,7 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
             checkOpen(OperationNames.READ_CHANGES);
             Objects.requireNonNull(address, "address");
             Objects.requireNonNull(cursor, "cursor");
-            Objects.requireNonNull(options, "options");
+            OperationOptions effectiveOptions = resolveOptions(options, defaultsWithoutTtl);
             checkCapability(Capability.CHANGE_FEED,
                     OperationNames.READ_CHANGES,
                     "Change feed is not supported by provider " + config.provider().id());
@@ -371,17 +386,17 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
             // OperationOptions value across CRUD + change-feed and we must not
             // break that pattern. Tracked as T174 in specs/001-clouddb-sdk/tasks.md
             // for a future PR that honours the timeout per-call.
-            if (options.timeout() != null
+            if (effectiveOptions.timeout() != null
                     && READ_CHANGES_TIMEOUT_WARNED.compareAndSet(false, true)) {
                 LOG.warn("readChanges: OperationOptions.timeout() is set ({}) but is not "
                         + "enforced by any v1 change-feed provider. Wall-clock of each call "
                         + "is bounded by the provider's own page-fetch behaviour (Cosmos: "
                         + "per-request; Dynamo: ~5s GetRecords; Spanner: 5s TVF window). "
-                        + "This warning is logged once per JVM.", options.timeout());
+                        + "This warning is logged once per JVM.", effectiveOptions.timeout());
             }
 
             try {
-                ChangeFeedPage page = providerClient.readChanges(address, cursor, options);
+                ChangeFeedPage page = providerClient.readChanges(address, cursor, effectiveOptions);
                 LOG.debug("readChanges completed: address={}, events={}, hasMore={}, terminal={}, duration={}ms",
                         address, page.events().size(), page.hasMore(), page.isTerminal(),
                         start.elapsed().toMillis());

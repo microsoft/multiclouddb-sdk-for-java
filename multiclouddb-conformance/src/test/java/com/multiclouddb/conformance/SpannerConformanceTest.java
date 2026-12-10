@@ -34,15 +34,13 @@ class SpannerConformanceTest extends CrudConformanceTests {
     }
 
     @Override
-    protected MulticloudDbClient createClient() {
-        MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
+    protected MulticloudDbClientConfig.Builder clientConfig() {
+        return MulticloudDbClientConfig.builder()
                 .provider(ProviderId.SPANNER)
                 .connection("projectId", SpannerTestSchema.PROJECT_ID)
                 .connection("instanceId", SpannerTestSchema.INSTANCE_ID)
                 .connection("databaseId", DATABASE_ID)
-                .connection("emulatorHost", SpannerTestSchema.EMULATOR_HOST)
-                .build();
-        return MulticloudDbClientFactory.create(config);
+                .connection("emulatorHost", SpannerTestSchema.EMULATOR_HOST);
     }
 
     @Override

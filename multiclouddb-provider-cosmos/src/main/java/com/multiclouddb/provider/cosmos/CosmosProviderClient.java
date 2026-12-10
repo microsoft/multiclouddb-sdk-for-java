@@ -212,7 +212,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param address the logical database + container to write to
      * @param key     the document key; {@code partitionKey} is required, {@code sortKey} is optional
      * @param document the document payload as a flat or nested map
-     * @param options  operation options (currently unused by this provider; reserved for timeout support)
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException mapped from {@link CosmosException} —
      *         category {@code CONFLICT} (409) if the key already exists
      */
@@ -228,7 +228,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 doc.put(CosmosConstants.FIELD_TTL, options.ttlSeconds());
             }
             PartitionKey pk = resolvePartitionKey(key);
-            CosmosItemResponse<Map<String, Object>> response = container.createItem(doc, pk, new CosmosItemRequestOptions());
+            CosmosItemResponse<Map<String, Object>> response = container.createItem(doc, pk, itemOptions(options));
             logItemDiagnostics(OperationNames.CREATE, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.CREATE));
         } catch (CosmosException e) {
@@ -247,7 +247,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + container to read from
      * @param key     the document key; {@code partitionKey} is required, {@code sortKey} is optional
-     * @param options operation options (currently unused by this provider)
+     * @param options per-call operation options
      * @return a response with document result, or null result on HTTP 404
      * @throws com.multiclouddb.api.MulticloudDbException for any non-404 Cosmos error
      */
@@ -258,7 +258,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             CosmosContainer container = getContainer(address);
             PartitionKey pk = resolvePartitionKey(key);
             String cosmosId = key.sortKey() != null ? key.sortKey() : key.partitionKey();
-            CosmosItemRequestOptions readOpts = new CosmosItemRequestOptions();
+            CosmosItemRequestOptions readOpts = itemOptions(options);
             var response = container.readItem(cosmosId, pk, readOpts, Map.class);
             logItemDiagnostics(OperationNames.READ, address, response);
             Map<?, ?> raw = response.getItem();
@@ -314,6 +314,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             }
             PartitionKey pk = resolvePartitionKey(key);
             CosmosPatchItemRequestOptions patchOptions = new CosmosPatchItemRequestOptions();
+            patchOptions.setCosmosEndToEndOperationLatencyPolicyConfig(timeoutPolicy(options));
             patchOptions.setContentResponseOnWriteEnabled(false);
             CosmosItemResponse<?> response = container.patchItem(
                     cosmosId, pk, patch, patchOptions, Map.class);
@@ -335,7 +336,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param address  the logical database + container
      * @param key      the document key
      * @param document the document payload
-     * @param options  operation options (currently unused by this provider)
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Cosmos error
      */
     @Override
@@ -350,7 +351,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                 doc.put(CosmosConstants.FIELD_TTL, options.ttlSeconds());
             }
             PartitionKey pk = resolvePartitionKey(key);
-            CosmosItemResponse<Map<String, Object>> response = container.upsertItem(doc, pk, new CosmosItemRequestOptions());
+            CosmosItemResponse<Map<String, Object>> response = container.upsertItem(doc, pk, itemOptions(options));
             logItemDiagnostics(OperationNames.UPSERT, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.UPSERT));
         } catch (CosmosException e) {
@@ -370,7 +371,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + container
      * @param key     the document key identifying the item to delete
-     * @param options operation options (currently unused by this provider)
+     * @param options per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any non-404 Cosmos error
      */
     @Override
@@ -380,7 +381,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
             CosmosContainer container = getContainer(address);
             PartitionKey pk = resolvePartitionKey(key);
             String cosmosId = key.sortKey() != null ? key.sortKey() : key.partitionKey();
-            CosmosItemResponse<Object> response = container.deleteItem(cosmosId, pk, new CosmosItemRequestOptions());
+            CosmosItemResponse<Object> response = container.deleteItem(cosmosId, pk, itemOptions(options));
             logItemDiagnostics(OperationNames.DELETE, address, response);
             return new OperationResponse<>(null, CosmosDiagnosticsMapper.from(response, OperationNames.DELETE));
         } catch (CosmosException e) {
@@ -417,7 +418,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      * @param address the logical database + container to query
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
-     * @param options operation options (currently unused by this provider)
+     * @param options per-call operation options
      * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any Cosmos query error
@@ -427,7 +428,8 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         checkOpen(OperationNames.QUERY);
         try {
             CosmosContainer container = getContainer(address);
-            CosmosQueryRequestOptions queryOptions = new CosmosQueryRequestOptions();
+            CosmosQueryRequestOptions queryOptions = new CosmosQueryRequestOptions()
+                    .setCosmosEndToEndOperationLatencyPolicyConfig(timeoutPolicy(options));
             if (query.partitionKey() != null) {
                 queryOptions.setPartitionKey(new PartitionKey(query.partitionKey()));
             }
@@ -508,7 +510,7 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
      *                   expression translator
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
-     * @param options    operation options (currently unused by this provider)
+     * @param options    per-call operation options
      * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any Cosmos query error
      */
@@ -518,7 +520,8 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         checkOpen(OperationNames.QUERY_WITH_TRANSLATION);
         try {
             CosmosContainer container = getContainer(address);
-            CosmosQueryRequestOptions queryOptions = new CosmosQueryRequestOptions();
+            CosmosQueryRequestOptions queryOptions = new CosmosQueryRequestOptions()
+                    .setCosmosEndToEndOperationLatencyPolicyConfig(timeoutPolicy(options));
             if (query.partitionKey() != null) {
                 queryOptions.setPartitionKey(new PartitionKey(query.partitionKey()));
             }
@@ -644,6 +647,15 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     private CosmosContainer getContainer(ResourceAddress address) {
         CosmosDatabase database = cosmosClient.getDatabase(address.database());
         return database.getContainer(address.collection());
+    }
+
+    private CosmosItemRequestOptions itemOptions(OperationOptions options) {
+        return new CosmosItemRequestOptions().setCosmosEndToEndOperationLatencyPolicyConfig(timeoutPolicy(options));
+    }
+
+    private CosmosEndToEndOperationLatencyPolicyConfig timeoutPolicy(OperationOptions options) {
+        Duration timeout = MulticloudDbProviderClient.requestTimeout(config, options);
+        return timeout == null ? null : new CosmosEndToEndOperationLatencyPolicyConfigBuilder(timeout).build();
     }
 
     /**

@@ -84,7 +84,11 @@ public final class MulticloudDbClientConfig {
         return auth;
     }
 
-    /** Default operation options applied when per-call options are omitted. */
+    /**
+     * Baseline for operations with omitted or partially specified options.
+     * Request fields override these defaults for one call only. A configured
+     * TTL is inherited only by create and upsert.
+     */
     public OperationOptions defaultOptions() {
         return defaultOptions;
     }
@@ -184,7 +188,7 @@ public final class MulticloudDbClientConfig {
             return this;
         }
 
-        /** Set the default operation options. */
+        /** Set the baseline described by {@link MulticloudDbClientConfig#defaultOptions()}. */
         public Builder defaultOptions(OperationOptions options) {
             this.defaultOptions = options;
             return this;

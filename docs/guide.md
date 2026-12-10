@@ -32,6 +32,7 @@ for the existing per-provider schema and numeric limitations.
   - [Database-per-Tenant Pattern](#database-per-tenant-pattern)
   - [Provisioning Resources Outside the SDK](#provisioning-resources-outside-the-sdk)
 - [CRUD Semantics](#crud-semantics)
+  - [Request timeouts](#request-timeouts)
   - [Application-owned mapping](#application-owned-mapping)
   - [create - Insert Only](#create---insert-only)
   - [read - Point Read](#read---point-read)
@@ -528,6 +529,29 @@ These examples describe the coordinated development Map API and use
 `import java.util.Map;`. Released beta callers must migrate point-read/feed
 payload access and recompile; see [application-owned mapping](#application-owned-mapping).
 Query Map/Object contracts are unchanged.
+
+### Request timeouts
+
+On Cosmos DB, DynamoDB and Spanner, set a positive `Duration` in
+[`defaultOptions(...)`](configuration.md#request-timeout)
+or pass `OperationOptions.withTimeout(duration)` to override it for one call.
+Without either setting, the native SDK keeps its defaults. For supported CRUD
+and query requests, Cosmos DB uses its end-to-end request policy, DynamoDB uses
+`apiCallTimeout` (including retries of that AWS call), and Spanner sets timeouts
+on query and commit RPCs. Precision and retry behavior follow the native SDK.
+
+For DynamoDB, use **at least 1 ms** to enable the AWS API-call timer. The AWS SDK
+truncates to whole milliseconds: a positive timeout below 1 ms disables that
+timer, even when it overrides a longer client default. Other native timeouts
+still apply.
+
+The portable client does not time the whole method:
+for example, waiting for a Spanner session is outside the RPC timeout. Change
+Feed calls do not use this option.
+
+If the native SDK reports a request timeout, the client surfaces it as
+`MulticloudDbException` with category `TIMEOUT`. A timed-out write may already
+have committed; check its outcome before retrying.
 
 ### Application-owned mapping
 
@@ -1133,8 +1157,9 @@ Field names like `a.b`, `a/b`, and `a~b` are literal top-level keys. A Map or Li
 replaces the whole field; `null` stores a null rather than deleting the field.
 Names are not trimmed and must be non-blank and at most 50,000 UTF-8 bytes.
 Names starting with `_` are reserved, as are `id`, `partitionKey`, `sortKey`,
-`ttl`, `ttlExpiry`, and `data` (case-insensitive). Invalid fields or a `ttlSeconds`
-option fail with `INVALID_REQUEST` before the capability check.
+`ttl`, `ttlExpiry`, and `data` (case-insensitive). Invalid fields or an explicitly
+supplied `ttlSeconds` option fail with `INVALID_REQUEST` before the capability
+check. A client-default TTL is not applied to `update()`.
 
 [Native size limits](#document-size-enforcement) apply to the resulting item.
 If a read returns stale data or no document after a successful update, retry only
@@ -1144,7 +1169,7 @@ the write.
 #### Update migration
 
 - For full replacement, use `upsert()` only if creating a missing item is acceptable. There is no [replace-if-present API](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/115) yet.
-- Do not update a [TTL-bearing item](#document-ttl-time-to-live) if its expiry must stay fixed.
+- Do not rely on partial `update()` to preserve a [fixed expiry across providers](#ttl-on-partial-updates).
 - On Spanner, valid `update()` calls now fail with `UNSUPPORTED_CAPABILITY`. [Spanner support is tracked separately](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/139).
 
 ### upsert - Create or Replace
@@ -2173,17 +2198,22 @@ The portable 24-hour baseline incurs no extra cost on any provider.
 ---
 ## Document TTL (Time-to-Live)
 
-Set `OperationOptions.ttlSeconds()` on `create()` or `upsert()`, not on `update()`.
+On `create()` and `upsert()`, the SDK uses the request's positive `ttlSeconds`
+or, if omitted, the [client's default TTL](configuration.md#operation-defaults-and-request-overrides).
+An `upsert()` replaces the whole item; it is not a TTL-only edit. If neither
+the request nor the client specifies a TTL, the SDK does not add one. The
+store's own expiry policy still applies.
 
 ### Prerequisite: Enable Container-Level TTL
 
-TTL is enforced at the provider level and requires the collection to be configured with TTL support before writing TTL-bearing documents.
+The SDK can set an item TTL on a write but does not enable expiry on the store.
+Configure it separately so the provider will enforce the TTL.
 
 | Provider | Required Setup |
 |----------|----------------|
 | Cosmos DB | Enable "Default Time to Live" on the container (set to `-1` for item-level control) |
 | DynamoDB | Enable TTL on the table specifying `ttlExpiry` as the TTL attribute |
-| Spanner | No native row-level TTL - `ROW_LEVEL_TTL=false`; `ttlSeconds` is silently ignored |
+| Spanner | The adapter does not set a per-item TTL (`ROW_LEVEL_TTL=false`); a table's row deletion policy is separate |
 
 ### Writing with TTL
 
@@ -2212,15 +2242,24 @@ if (client.capabilities().isSupported(Capability.ROW_LEVEL_TTL)) {
 }
 ```
 
-Cosmos DB can restart an existing TTL on update; DynamoDB keeps the original
-expiry ([issue #113](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113)).
-Pass `ttlSeconds` again on `upsert()` if the replacement needs a TTL.
+### TTL on partial updates
+
+A partial `update()` does not inherit the client TTL. Passing `ttlSeconds`
+explicitly or including `ttl` or `ttlExpiry` among the updated fields fails with `INVALID_REQUEST`
+before the provider is called. [Native Cosmos DB Patch](https://learn.microsoft.com/en-us/azure/cosmos-db/partial-document-update-faq)
+can change `/ttl`; that operation is not exposed by the portable API.
+
+Updating an unrelated field can still affect **when** an item expires. Cosmos
+DB measures TTL from the item's last modification (`_ts`): if an item has a
+60-second TTL, changing its `status` restarts the 60-second countdown.
+DynamoDB stores an absolute `ttlExpiry` timestamp, so changing `status` leaves
+its expiry unchanged. See [the provider comparison](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/113).
 
 ---
 
 ## Document Metadata
 
-Read write-metadata (last-modified timestamp, TTL expiry, version/ETag) by setting `includeMetadata(true)` on read operations. Metadata is **null by default** to avoid unnecessary overhead.
+Read write-metadata (last-modified timestamp, TTL expiry, version/ETag) by setting `includeMetadata(true)` on the client or on an individual read. Metadata is **null by default**; use `includeMetadata(false)` to turn it off for a single read even if the client requests it.
 
 ### Reading Metadata
 
