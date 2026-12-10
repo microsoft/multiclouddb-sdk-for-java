@@ -50,8 +50,39 @@ resource-provisioning rights.
 Use the existing preflight and authenticated runner for pipeline execution.
 Selecting the Maven profile alone is not equivalent to their configuration,
 source, class-origin, or report checks. A WIF service connection, protected
-environment, fixed endpoint, and resource-owned access checks remain external
-prerequisites; adding the profile does not make an unconfigured pipeline live.
+access to that connection, and a fixed endpoint remain external prerequisites.
+Adding the profile does not make an unconfigured pipeline live.
+
+## Azure DevOps PR validation
+
+Pipeline 86 runs a regular OneES job, like the .NET Entra job. It does not
+reference an ADO deployment environment. Main and nightly triggers are
+unchanged. The YAML disables automatic PR triggers until an ADO administrator
+enables a pipeline-level override.
+
+Before enabling that override, configure checks on the
+`multiclouddb-cosmos-live-ci` service connection itself. Authorize only pipeline
+86 to use it, grant that pipeline access to OneES, and restrict manual queues
+and variable edits to maintainers. Keep `COSMOS_ENDPOINT` fixed with no
+queue-time override. Configure an exclusive lock on the connection to serialize
+runs. Leave any main-only resource checks in place until a resource-owned
+approval or equivalent check is ready to allow
+only protected `main` and explicitly reviewed PR revisions targeting `main`.
+For the trial, use a service-connection approval with designated maintainers:
+approve only after verifying the exact run revision and its changes. This
+approval also applies to `main` and nightly runs while it is enabled. A static
+`main`-only check will reject PR refs even if an approver signs off. The YAML
+condition and PR comment only route or queue work; neither authorizes PR code
+to use the live identity.
+
+In pipeline 86's **Triggers → Pull request validation**, override YAML,
+include only `main`, and match .NET's team-member comment requirement for PRs
+from non-team members. Leave fork secrets and full-access tokens disabled.
+For the trial PR, a maintainer with GitHub write access can comment
+`/AzurePipelines run multicloud-db-live-tests`. Confirm the run uses the
+intended PR revision and that it publishes a passing, non-skipped sentinel
+result before merging. If a fork run cannot use WIF with secrets disabled,
+leave it blocked rather than enabling fork secrets.
 
 ## No-auth regression harness
 
