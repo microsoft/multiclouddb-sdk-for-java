@@ -25,6 +25,12 @@ import java.util.Map;
  * Completed operations expose common diagnostics through {@link OperationResponse},
  * {@link ChangeFeedPage}, or a typed {@link MulticloudDbException}.
  * Existing ordinary Java validation exceptions retain their behavior.
+ * <p>
+ * A per-call timeout overrides the timeout in {@link MulticloudDbClientConfig#defaultOptions()}.
+ * For supported CRUD and query requests, the native SDK applies this timeout;
+ * the portable client does not impose a separate deadline. If neither timeout
+ * is set, native defaults apply. A write may have committed even if the native
+ * SDK reports a {@link MulticloudDbErrorCategory#TIMEOUT}.
  *
  * <h2>Document values and ownership</h2>
  * The document Map passed to create, update, or upsert may contain supported

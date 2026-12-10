@@ -38,6 +38,7 @@ import java.util.Map;
 import com.google.cloud.spanner.SpannerOptions;
 import com.google.cloud.spanner.Statement;
 import com.google.api.gax.rpc.FixedHeaderProvider;
+import io.grpc.Context;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -171,6 +172,22 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     private final boolean emulatorMode;
     private volatile boolean closed = false;
 
+    private interface TimeoutScope extends AutoCloseable {
+        @Override void close();
+    }
+
+    // Spanner reads per-call RPC options from the gRPC context, including during result iteration.
+    private TimeoutScope nativeTimeout(OperationOptions options) {
+        var timeout = MulticloudDbProviderClient.requestTimeout(config, options);
+        if (timeout == null) return () -> {};
+        var duration = org.threeten.bp.Duration.ofSeconds(timeout.getSeconds(), timeout.getNano());
+        var rpcOptions = SpannerOptions.SpannerCallContextTimeoutConfigurator.create()
+                .withExecuteQueryTimeout(duration).withCommitTimeout(duration);
+        Context context = Context.current().withValue(SpannerOptions.CALL_CONTEXT_CONFIGURATOR_KEY, rpcOptions);
+        Context previous = context.attach();
+        return () -> context.detach(previous);
+    }
+
     /**
      * Constructs a Cloud Spanner provider client from the supplied configuration.
      * <p>
@@ -264,7 +281,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *                 a Spanner table name
      * @param key      the document key
      * @param payload the document payload; fields become column values
-     * @param options  operation options (currently unused by this provider)
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
@@ -272,7 +289,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         checkOpen(OperationNames.CREATE);
         Map<String, Object> document = Objects.requireNonNull(payload, "document");
         validateNoReservedFields(document, OperationNames.CREATE);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             String table = address.collection();
             Mutation.WriteBuilder mutation = Mutation.newInsertBuilder(table)
                     .set(SpannerConstants.FIELD_PARTITION_KEY).to(key.partitionKey())
@@ -436,7 +453,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param address  the logical database + collection
      * @param key      the document key
      * @param payload the document payload
-     * @param options  operation options (currently unused by this provider)
+     * @param options  per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
@@ -444,7 +461,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         checkOpen(OperationNames.UPSERT);
         Map<String, Object> document = Objects.requireNonNull(payload, "document");
         validateNoReservedFields(document, OperationNames.UPSERT);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             String table = address.collection();
             Mutation.WriteBuilder mutation = Mutation.newInsertOrUpdateBuilder(table)
                     .set(SpannerConstants.FIELD_PARTITION_KEY).to(key.partitionKey())
@@ -597,14 +614,14 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + collection
      * @param key     the document key
-     * @param options operation options (currently unused by this provider)
+     * @param options per-call operation options
      * @return a response with document result, or null result when absent
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
     public OperationResponse<DocumentResult> read(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         checkOpen(OperationNames.READ);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             String table = address.collection();
             String partitionKeyVal = key.partitionKey();
             String sortKeyVal = key.sortKey() != null ? key.sortKey() : key.partitionKey();
@@ -645,13 +662,13 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + collection
      * @param key     the document key identifying the row to delete
-     * @param options operation options (currently unused by this provider)
+     * @param options per-call operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
     public OperationResponse<Void> delete(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         checkOpen(OperationNames.DELETE);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             String table = address.collection();
             String partitionKeyVal = key.partitionKey();
             String sortKeyVal = key.sortKey() != null ? key.sortKey() : key.partitionKey();
@@ -688,7 +705,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param address the logical database + collection
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
-     * @param options operation options (currently unused by this provider)
+     * @param options per-call operation options
      * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
@@ -696,7 +713,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     @Override
     public OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             String table = address.collection();
             long offset = SpannerContinuationToken.decode(query.continuationToken());
 
@@ -766,7 +783,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *                   expression translator
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
-     * @param options    operation options (currently unused by this provider)
+     * @param options    per-call operation options
      * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
@@ -774,7 +791,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     public OperationResponse<QueryPage> queryWithTranslation(ResourceAddress address, TranslatedQuery translated,
             QueryRequest query, OperationOptions options) {
         checkOpen(OperationNames.QUERY_WITH_TRANSLATION);
-        try {
+        try (var ignored = nativeTimeout(options)) {
             long offset = SpannerContinuationToken.decode(query.continuationToken());
             int pageSize = query.maxPageSize() != null ? query.maxPageSize() : SpannerConstants.PAGE_SIZE_DEFAULT;
             // Respect Top N limit
