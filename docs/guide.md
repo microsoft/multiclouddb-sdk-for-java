@@ -539,14 +539,11 @@ Without either setting, the native SDK keeps its defaults. The timeout covers on
 supported `create`, `read`, `update`, `upsert`, `delete`, or `query` call. Native
 requests, time waiting to run, retries, backoff and page or stream reads share
 the same elapsed-time budget. A new `query` call using the continuation token
-gets a fresh budget.
-This does not enable partial updates on Spanner or timeouts on Change Feed.
+gets a fresh budget. This timeout does not apply to Change Feed calls.
 
-**Migration:** Previously ignored CRUD/query timeouts now take effect. On expiry
-the client throws `MulticloudDbException` with category `TIMEOUT` and failure
-diagnostics. A timed-out write may already have committed: check its outcome
-before deciding whether to retry. A timeout neither rolls back a write nor
-indicates that the caller cancelled it.
+If the deadline expires, the client throws `MulticloudDbException` with category
+`TIMEOUT` and failure diagnostics. A timed-out write may already have committed;
+check its outcome before retrying.
 
 ### Application-owned mapping
 
