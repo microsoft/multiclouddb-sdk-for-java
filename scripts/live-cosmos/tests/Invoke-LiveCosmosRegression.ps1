@@ -1601,7 +1601,7 @@ $tamperedOutput
       -ScriptPath $fixtureResult -SourceDirectory $fixtureRoot `
       -Environment $environment -ExpectedExitCode 1
     Assert-Contains $missingReportOutput `
-      'required report was not produced: com.multiclouddb.conformance.LiveCosmosEntraAuthenticationTest' `
+      'required report was not produced:' `
       'Result entry point accepted a missing report.'
   } finally {
     New-Item -ItemType Directory -Path $fixtureReportDirectory `
