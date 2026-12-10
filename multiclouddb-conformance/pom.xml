@@ -108,6 +108,7 @@
                     <excludes>
                         <exclude>**/*$*</exclude>
                         <exclude>**/LiveCosmosEntraAuthenticationTest.java</exclude>
+                        <exclude>**/LiveCosmosPointOperationsTest.java</exclude>
                     </excludes>
                     <!-- Force emulator endpoints so env vars don't override -->
                     <systemPropertyVariables>
@@ -310,6 +311,7 @@
                         <configuration combine.self="override">
                             <includes>
                                 <include>**/LiveCosmosEntraAuthenticationTest.java</include>
+                                <include>**/LiveCosmosPointOperationsTest.java</include>
                             </includes>
                             <failIfNoTests>true</failIfNoTests>
                             <forkCount>1</forkCount>

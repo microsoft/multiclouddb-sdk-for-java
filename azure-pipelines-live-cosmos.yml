@@ -92,8 +92,9 @@ jobs:
         condition: succeededOrFailed()
         inputs:
           testResultsFormat: JUnit
-          testResultsFiles: >-
+          testResultsFiles: |
             multiclouddb-conformance/target/surefire-reports/TEST-com.multiclouddb.conformance.LiveCosmosEntraAuthenticationTest.xml
+            multiclouddb-conformance/target/surefire-reports/TEST-com.multiclouddb.conformance.LiveCosmosPointOperationsTest.xml
           searchFolder: $(Build.SourcesDirectory)
           mergeTestResults: true
           failTaskOnFailedTests: true

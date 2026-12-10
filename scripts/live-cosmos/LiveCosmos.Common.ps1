@@ -54,6 +54,20 @@ function Test-ForbiddenMavenConfiguration {
   return $false
 }
 
+function Get-LiveCosmosTestCases {
+  return [ordered]@{
+    'com.multiclouddb.conformance.LiveCosmosEntraAuthenticationTest' = @(
+      'entraAuthenticationPerformsCreateReadDelete'
+    )
+    'com.multiclouddb.conformance.LiveCosmosPointOperationsTest' = @(
+      'readNonExistent',
+      'deleteDocument',
+      'deleteOfMissingKeyIsSilent',
+      'createDuplicateKeyThrowsConflict'
+    )
+  }
+}
+
 function Get-LiveCosmosMavenArguments {
   param(
     [Parameter(Mandatory)]
@@ -66,12 +80,15 @@ function Get-LiveCosmosMavenArguments {
     'live-cosmos-effective-pom.xml'
   $providerDependencyClasspathFile = Join-Path $TempDirectory `
     'live-cosmos-test-classpath.txt'
+  $testSelectors = foreach ($testClass in (Get-LiveCosmosTestCases).GetEnumerator()) {
+    "$($testClass.Key)#$($testClass.Value -join '+')"
+  }
   return @(
     '-Plive-cosmos',
     '-pl',
     'multiclouddb-conformance',
     '-am',
-    '-Dtest=LiveCosmosEntraAuthenticationTest#entraAuthenticationPerformsCreateReadDelete',
+    "-Dtest=$($testSelectors -join ',')",
     '-Dsurefire.failIfNoSpecifiedTests=false',
     "-Dcosmos.endpoint=$Endpoint",
     '-Djunit.jupiter.execution.timeout.default=60s',

@@ -14,8 +14,6 @@ import com.multiclouddb.api.OperationOptions;
 import com.multiclouddb.api.QueryPage;
 import com.multiclouddb.api.QueryRequest;
 import com.multiclouddb.api.ResourceAddress;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -65,18 +63,7 @@ import static com.multiclouddb.api.OperationOutcome.FAILURE;
  * silently producing different results is never acceptable.
  */
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
-public abstract class CrudConformanceTests {
-
-    protected abstract MulticloudDbClient createClient();
-    protected abstract ResourceAddress getAddress();
-
-    private MulticloudDbClient client;
-
-    @BeforeEach void setUp() throws Exception {
-        if (Boolean.getBoolean("packagedArtifacts")) ConformanceHarness.assertPackagedProviders();
-        client = createClient();
-    }
-    @AfterEach  void tearDown() throws Exception { if (client != null) client.close(); }
+public abstract class CrudConformanceTests extends PointCrudConformanceTests {
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -93,17 +80,6 @@ public abstract class CrudConformanceTests {
         Object v = item.get(field);
         if (v instanceof Boolean b) return b;
         return Boolean.parseBoolean(v != null ? v.toString() : "false");
-    }
-
-    /**
-     * Cleanup helper that delegates to {@link com.multiclouddb.api.MulticloudDbClient#delete}.
-     * Delete is idempotent across providers, so calling this on an already-deleted
-     * (or never-created) key is a silent no-op. Real provider errors (auth,
-     * network, invalid request) still propagate and may fail teardown — by design,
-     * since masking those would hide environment-level problems.
-     */
-    private void safeDelete(MulticloudDbKey key) {
-        client.delete(getAddress(), key);
     }
 
     // ── CRUD tests ────────────────────────────────────────────────────────────
@@ -365,39 +341,6 @@ public abstract class CrudConformanceTests {
         safeDelete(key);
     }
 
-    @Test @Order(3)
-    @DisplayName("read miss returns a non-null response with null result and NOT_FOUND")
-    void readNonExistent() {
-        assertNull(assertResponse(client.read(getAddress(),
-                        MulticloudDbKey.of("does-not-exist-xyz", "does-not-exist-xyz")),
-                client.providerId(), "read", NOT_FOUND), "Missing document must have a null result");
-    }
-
-    @Test @Order(4)
-    @DisplayName("delete removes document")
-    void deleteDocument() {
-        MulticloudDbKey key = MulticloudDbKey.of("conf-test-delete", "conf-test-delete");
-        client.upsert(getAddress(), key, Map.of("title", "To be deleted"));
-        assertNotNull(client.read(getAddress(), key).result());
-        assertNull(assertResponse(client.delete(getAddress(), key), client.providerId(), "delete", SUCCESS));
-        assertNull(assertResponse(client.read(getAddress(), key), client.providerId(), "read", NOT_FOUND));
-    }
-
-    @Test @Order(5)
-    @DisplayName("delete of nonexistent key is a silent no-op (idempotent)")
-    void deleteOfMissingKeyIsSilent() {
-        // Use a per-invocation unique key so a previous failed run, a parallel runner,
-        // or seeded state cannot accidentally make the key exist when this test runs.
-        String unique = "never-existed-" + UUID.randomUUID();
-        MulticloudDbKey key = MulticloudDbKey.of(unique, unique);
-        // Delete is the LCD across Cosmos/Dynamo/Spanner: a missing key is a silent
-        // no-op, never an exception. Callers that need NOT_FOUND on a missing key
-        // must use update() instead.
-        assertNull(assertResponse(assertDoesNotThrow(() -> client.delete(getAddress(), key),
-                "Delete of a nonexistent key must be silent — providers must not throw on missing"),
-                client.providerId(), "delete", SUCCESS));
-    }
-
     @Test @Order(6)
     @DisplayName("query returns items")
     void queryAll() {
@@ -634,28 +577,6 @@ public abstract class CrudConformanceTests {
         return value instanceof Byte || value instanceof Short
                 || value instanceof Integer || value instanceof Long
                 || value instanceof java.math.BigInteger;
-    }
-
-    @Test @Order(15)
-    @DisplayName("create of duplicate key throws MulticloudDbException with CONFLICT")
-    void createDuplicateKeyThrowsConflict() {
-        // Per-run unique key. A fixed key would make this test flaky: a
-        // previous failed run (or a long-lived emulator) could leave the row
-        // behind, causing the *first* create() to spuriously throw CONFLICT
-        // before the second call (the actual subject of the assertion) runs.
-        String unique = "conf-dup-" + java.util.UUID.randomUUID();
-        MulticloudDbKey key = MulticloudDbKey.of(unique, unique);
-        try {
-            client.create(getAddress(), key, Map.of("title", "first"));
-            MulticloudDbException ex = assertThrows(MulticloudDbException.class,
-                    () -> client.create(getAddress(), key, Map.of("title", "second")),
-                    "create of duplicate key must throw");
-            assertEquals(MulticloudDbErrorCategory.CONFLICT, ex.error().category(),
-                    "Duplicate-create must normalize to CONFLICT across providers");
-            assertDiagnostics(ex.diagnostics(), client.providerId(), "create", FAILURE);
-        } finally {
-            safeDelete(key);
-        }
     }
 
     @Test @Order(16)
