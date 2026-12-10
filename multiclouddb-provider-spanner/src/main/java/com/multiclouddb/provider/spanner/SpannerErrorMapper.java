@@ -31,8 +31,8 @@ public final class SpannerErrorMapper {
 
     public static MulticloudDbException map(SpannerException e, String operation) {
         ErrorCode errorCode = e.getErrorCode();
-        MulticloudDbErrorCategory category = mapCategory(errorCode);
         boolean retryable = e.isRetryable();
+        MulticloudDbErrorCategory category = mapCategory(errorCode, retryable);
 
         Map<String, String> details = new LinkedHashMap<>();
         details.put("grpcStatus", errorCode.name());   // human-readable name, e.g. "NOT_FOUND"
@@ -72,7 +72,7 @@ public final class SpannerErrorMapper {
                 .statusCode(grpcCode(e.getErrorCode())).statusCodeDomain(StatusCodeDomain.GRPC).build();
     }
 
-    private static MulticloudDbErrorCategory mapCategory(ErrorCode errorCode) {
+    private static MulticloudDbErrorCategory mapCategory(ErrorCode errorCode, boolean retryable) {
         return switch (errorCode) {
             case INVALID_ARGUMENT -> MulticloudDbErrorCategory.INVALID_REQUEST;
             case NOT_FOUND -> MulticloudDbErrorCategory.NOT_FOUND;
@@ -82,7 +82,8 @@ public final class SpannerErrorMapper {
             case FAILED_PRECONDITION -> MulticloudDbErrorCategory.INVALID_REQUEST;
             case ABORTED -> MulticloudDbErrorCategory.CONFLICT;
             case UNIMPLEMENTED -> MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY;
-            case INTERNAL -> MulticloudDbErrorCategory.PROVIDER_ERROR;
+            case INTERNAL -> retryable
+                    ? MulticloudDbErrorCategory.TRANSIENT_FAILURE : MulticloudDbErrorCategory.PROVIDER_ERROR;
             case UNAVAILABLE -> MulticloudDbErrorCategory.TRANSIENT_FAILURE;
             case UNAUTHENTICATED -> MulticloudDbErrorCategory.AUTHENTICATION_FAILED;
             default -> {

@@ -1727,24 +1727,25 @@ portable error category:
 
 ```java
 try {
-    client.upsert(addr, key, doc);
+    client.read(addr, key);
 } catch (MulticloudDbException e) {
-    MulticloudDbErrorCategory cat = e.error().category();
-    if (MulticloudDbErrorCategory.THROTTLED.equals(cat)) {
-        retryWithBackoff();
-    } else if (MulticloudDbErrorCategory.NOT_FOUND.equals(cat)) {
-        createResource();
-    } else if (MulticloudDbErrorCategory.CONFLICT.equals(cat)) {
-        resolveConflict();
-    } else if (MulticloudDbErrorCategory.AUTHENTICATION_FAILED.equals(cat)) {
+    MulticloudDbError error = e.error();
+    if (MulticloudDbErrorCategory.AUTHENTICATION_FAILED.equals(error.category())) {
         refreshCredentials();
+    } else if (error.retryable()) {
+        scheduleReadWithBoundedBackoff(addr, key); // Application retry policy for this read
     } else {
-        log.error("Operation failed: provider={}, operation={}, category={}, status={}, retryable={}",
-                e.error().provider(), e.error().operation(), cat,
-                e.error().statusCode(), e.error().retryable());
+        throw e;
     }
 }
 ```
+
+`category()` describes the failure; `retryable()` indicates whether another
+attempt may succeed. Neither guarantees safe replay. A write may have committed
+before a timeout or connection reset: for example, repeating a successful
+`create` whose response was lost can return `CONFLICT`. Check the stored state
+or use an idempotent operation before resubmitting a write. Native SDK retries
+may already have run before the error reached your application.
 
 For native exceptions handled by the provider error mappers, the SDK already
 preserves the native message in both `e.getMessage()` and `e.error().message()`,

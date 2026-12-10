@@ -88,6 +88,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- Report `INTERNAL` transport errors as `TRANSIENT_FAILURE` when Spanner marks them retryable.
+  ([PR #166](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/166))
 - When `FIELD_DATA` is missing/malformed (including JSON null), reads return all
   columns and legacy SPI updates leave the field list untouched; `[]` remains valid.
   Create/upsert writes a complete metadata stamp.

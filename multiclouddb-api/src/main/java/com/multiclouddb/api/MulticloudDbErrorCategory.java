@@ -36,7 +36,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * if (MulticloudDbErrorCategory.NOT_FOUND.equals(cat)) {
  *     // handle not found
  * } else if (MulticloudDbErrorCategory.THROTTLED.equals(cat)) {
- *     // back off and retry
+ *     // Consult ex.error().retryable() and the operation's replay safety.
  * } else {
  *     // handle unknown / unexpected categories
  *     log.warn("Unexpected error category: {}", cat);
@@ -88,14 +88,15 @@ public final class MulticloudDbErrorCategory {
 
     /**
      * The request was rate-limited or throttled by the provider.
-     * Safe to retry after a back-off delay.
+     * Consult {@link MulticloudDbError#retryable()} for this failure's retry hint.
      */
     public static final MulticloudDbErrorCategory THROTTLED =
             fromString("THROTTLED");
 
     /**
      * A transient infrastructure failure occurred.
-     * Safe to retry, typically with exponential back-off.
+     * A transient cause does not imply that a write can be safely replayed.
+     * See {@link MulticloudDbError#retryable()}.
      */
     public static final MulticloudDbErrorCategory TRANSIENT_FAILURE =
             fromString("TRANSIENT_FAILURE");
