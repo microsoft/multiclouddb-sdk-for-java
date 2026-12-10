@@ -6,6 +6,8 @@ package com.multiclouddb.conformance;
 import com.multiclouddb.api.*;
 import org.junit.jupiter.api.Tag;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 /**
  * Cosmos DB conformance test running against the Cosmos DB Emulator.
  * <p>
@@ -34,13 +36,21 @@ class CosmosConformanceTest extends CrudConformanceTests {
             "cosmos.container", "todos");
 
     @Override
-    protected MulticloudDbClient createClient() {
-        MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
+    protected MulticloudDbClientConfig.Builder clientConfig() {
+        return MulticloudDbClientConfig.builder()
                 .provider(ProviderId.COSMOS)
                 .connection("endpoint", ENDPOINT)
-                .connection("key", KEY)
-                .build();
-        return MulticloudDbClientFactory.create(config);
+                .connection("key", KEY);
+    }
+
+    @Override
+    protected void assertStoredTtl(DocumentResult item, Integer seconds, long writeStart, long writeEnd) {
+        if (seconds == null) {
+            assertFalse(item.document().containsKey("ttl"), "Partial update must not add an item TTL");
+        } else {
+            var stored = assertInstanceOf(Number.class, item.document().get("ttl"));
+            assertEquals(seconds.doubleValue(), stored.doubleValue());
+        }
     }
 
     @Override

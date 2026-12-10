@@ -7,10 +7,13 @@ import com.multiclouddb.api.Capability;
 import com.multiclouddb.api.CapabilitySet;
 import com.multiclouddb.api.DocumentResult;
 import com.multiclouddb.api.MulticloudDbClient;
+import com.multiclouddb.api.MulticloudDbClientConfig;
+import com.multiclouddb.api.MulticloudDbClientFactory;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
 import com.multiclouddb.api.MulticloudDbException;
 import com.multiclouddb.api.MulticloudDbKey;
 import com.multiclouddb.api.OperationOptions;
+import com.multiclouddb.api.OperationResponse;
 import com.multiclouddb.api.QueryPage;
 import com.multiclouddb.api.QueryRequest;
 import com.multiclouddb.api.ResourceAddress;
@@ -23,6 +26,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.opentest4j.AssertionFailedError;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -32,6 +37,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static com.multiclouddb.conformance.ConformanceHarness.assertDiagnostics;
 import static com.multiclouddb.conformance.ConformanceHarness.assertResponse;
 import static com.multiclouddb.api.OperationOutcome.SUCCESS;
@@ -52,7 +59,7 @@ import static com.multiclouddb.api.OperationOutcome.FAILURE;
  * Provider-agnostic conformance tests exercising the portable CRUD + query
  * contract.
  * <p>
- * Subclass this and implement {@link #createClient()} plus
+ * Subclass this and implement {@link #clientConfig()} plus
  * {@link #getAddress()} to run the full conformance suite against any provider.
  * <p>
  * These tests are the executable specification of the cross-provider portability
@@ -67,8 +74,21 @@ import static com.multiclouddb.api.OperationOutcome.FAILURE;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public abstract class CrudConformanceTests {
 
-    protected abstract MulticloudDbClient createClient();
+    protected abstract MulticloudDbClientConfig.Builder clientConfig();
     protected abstract ResourceAddress getAddress();
+
+    private MulticloudDbClient createClient() {
+        return MulticloudDbClientFactory.create(clientConfig().build());
+    }
+
+    private MulticloudDbClient createClient(OperationOptions defaults) {
+        return MulticloudDbClientFactory.create(clientConfig().defaultOptions(defaults).build());
+    }
+
+    /** TTL-capable fixtures inspect the stored duration or absolute expiry on read-back. */
+    protected void assertStoredTtl(DocumentResult item, Integer seconds, long writeStart, long writeEnd) {
+        fail("A fixture advertising ROW_LEVEL_TTL must verify the persisted TTL");
+    }
 
     private MulticloudDbClient client;
 
@@ -210,23 +230,27 @@ public abstract class CrudConformanceTests {
 
     private Map<String, Object> awaitPartialUpdateState(MulticloudDbKey key,
                                                         Consumer<Map<String, Object>> assertState) {
+        return awaitRead(key, () -> client.read(getAddress(), key), assertState).document();
+    }
+
+    private DocumentResult awaitRead(MulticloudDbKey key, Supplier<OperationResponse<DocumentResult>> read,
+                                     Consumer<Map<String, Object>> assertState) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         String interrupted = "Interrupted while waiting for " + key;
         AssertionFailedError lastMismatch;
         do {
             assertFalse(Thread.currentThread().isInterrupted(), interrupted);
-            var response = client.read(getAddress(), key);
+            var response = read.get();
             assertNotNull(response, "A missing read must still return a response");
             var result = response.result();
             assertDiagnostics(response.diagnostics(), client.providerId(), "read", result == null ? NOT_FOUND : SUCCESS);
             assertFalse(Thread.currentThread().isInterrupted(), interrupted);
             lastMismatch = null;
             if (result != null) {
-                var document = result.document();
-                assertNotNull(document, "A successful read must contain a document");
+                assertNotNull(result.document(), "A successful read must contain a document");
                 try {
-                    assertState.accept(document);
-                    return document;
+                    assertState.accept(result.document());
+                    return result;
                 } catch (AssertionFailedError mismatch) {
                     lastMismatch = mismatch;
                 }
@@ -242,6 +266,72 @@ public abstract class CrudConformanceTests {
         } while (deadline - System.nanoTime() > 0);
         throw new AssertionError("Timed out waiting for " + key + "; last read: "
                 + (lastMismatch == null ? "NOT_FOUND" : lastMismatch.getMessage()), lastMismatch);
+    }
+
+    @Test
+    void defaultOptionsReadMetadata() throws Exception {
+        var defaults = OperationOptions.builder().includeMetadata(true).build();
+        var timeoutOnly = OperationOptions.withTimeout(Duration.ofSeconds(5));
+        var noMetadata = OperationOptions.builder().includeMetadata(false).build();
+        var key = ConformanceHarness.uniqueKey("defaults-metadata");
+        var address = getAddress();
+        try (var configured = createClient(defaults)) {
+            configured.create(address, key, Map.of("status", "ready"));
+            Supplier<OperationResponse<DocumentResult>> ordinaryRead = () -> configured.read(address, key);
+            Consumer<Map<String, Object>> ready = doc -> assertEquals("ready", doc.get("status"));
+            assertNotNull(awaitRead(key, ordinaryRead, ready).metadata());
+            assertNotNull(awaitRead(key, () -> configured.read(address, key, timeoutOnly), ready).metadata());
+            assertNull(awaitRead(key, () -> configured.read(address, key, noMetadata), ready).metadata());
+            assertNotNull(awaitRead(key, ordinaryRead, ready).metadata());
+        } finally {
+            safeDelete(key);
+        }
+    }
+
+    @Test
+    void defaultOptionsPersistTtlOnCreateAndReplacementUpsert() throws Exception {
+        assumeTrue(client.capabilities().isSupported(Capability.ROW_LEVEL_TTL));
+        int ttl = 3600;
+        var key = ConformanceHarness.uniqueKey("defaults-write-ttl");
+        var address = getAddress();
+        try (var configured = createClient(OperationOptions.builder().ttlSeconds(ttl).build())) {
+            writeAndCheckTtl(key, "created", ttl,
+                    () -> configured.create(address, key, Map.of("status", "created")));
+            writeAndCheckTtl(key, "overridden", 600,
+                    () -> configured.upsert(address, key, Map.of("status", "overridden"),
+                            OperationOptions.builder().ttlSeconds(600).build()));
+            writeAndCheckTtl(key, "replaced", ttl,
+                    () -> configured.upsert(address, key, Map.of("status", "replaced"),
+                            OperationOptions.withTimeout(Duration.ofSeconds(5))));
+        } finally {
+            safeDelete(key);
+        }
+    }
+
+    @Test
+    void defaultOptionsDoNotSetTtlOnPartialUpdate() throws Exception {
+        assumeTrue(client.capabilities().isSupported(Capability.PARTIAL_UPDATE));
+        var key = ConformanceHarness.uniqueKey("defaults-update-ttl");
+        var address = getAddress();
+        try (var configured = createClient(OperationOptions.builder().ttlSeconds(3600).build())) {
+            client.create(address, key, Map.of("status", "seed"));
+            writeAndCheckTtl(key, "patched", null,
+                    () -> configured.update(address, key, Map.of("status", "patched")));
+        } finally {
+            safeDelete(key);
+        }
+    }
+
+    private void writeAndCheckTtl(MulticloudDbKey key, String status, Integer seconds, Runnable write) {
+        long start = Instant.now().getEpochSecond();
+        write.run();
+        long end = Instant.now().getEpochSecond();
+        var readOptions = OperationOptions.builder().includeMetadata(true).build();
+        var stored = awaitRead(key, () -> client.read(getAddress(), key, readOptions),
+                doc -> assertEquals(status, doc.get("status")));
+        if (client.capabilities().isSupported(Capability.ROW_LEVEL_TTL)) {
+            assertStoredTtl(stored, seconds, start, end);
+        }
     }
 
     @Test
