@@ -20,8 +20,6 @@ public final class CosmosCapabilities {
             Capability.PARTIAL_UPDATE_CAP.withNotes("One patchItem with up to 10 top-level set operations"),
             Capability.CONTINUATION_TOKEN_PAGING_CAP.withNotes("Native Cosmos continuation tokens"),
             Capability.CROSS_PARTITION_QUERY_CAP.withNotes("Supported via SQL API with cross-partition cost"),
-            Capability.TRANSACTIONS_CAP.withNotes("Transactional batch within a single partition key"),
-            Capability.BATCH_OPERATIONS_CAP.withNotes("Bulk and transactional batch"),
             Capability.STRONG_CONSISTENCY_CAP.withNotes("Configurable consistency levels including Strong"),
             Capability.NATIVE_SQL_QUERY_CAP.withNotes("SQL-like query language"),
             Capability.CHANGE_FEED_UNSUPPORTED.withNotes("Temporarily disabled pending the finalized cursor API (#134)"),

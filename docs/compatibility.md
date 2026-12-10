@@ -67,8 +67,6 @@ QueryPage page = client.query(address, query).result();
 | Feature | Description |
 |---------|-------------|
 | **Schema provisioning** | Outside the SDK: use provider CLIs, native SDKs, or IaC before runtime; see [required schemas](guide.md#provisioning-resources-outside-the-sdk) |
-| **Transactions** | Multi-document transactional operations |
-| **Batch operations** | Batch read/write for throughput efficiency |
 | **Strong consistency** | Strongly-consistent reads |
 | **Change feed** | Temporarily disabled on all built-in providers; API retained — see [Change Feeds](guide.md#change-feeds) |
 
