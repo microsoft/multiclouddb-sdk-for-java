@@ -3,6 +3,11 @@
 All configuration flows through `MulticloudDbClientConfig` or a `.properties` file.
 Select a provider and supply its connection and auth properties.
 
+The built-in providers check `connection` and `auth` keys separately at client creation.
+An unknown or misplaced key raises `IllegalArgumentException` before the native client is opened;
+the error names the key and lists the supported keys for that section. Names are case-sensitive.
+Cosmos DB and Spanner do not accept any `auth` entries. Third-party providers define their own keys.
+
 There is no client-level POJO mapper or JSON serializer option. Cursor
 persistence receives [application-owned callbacks](guide.md#application-owned-json-processing)
 on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need none.

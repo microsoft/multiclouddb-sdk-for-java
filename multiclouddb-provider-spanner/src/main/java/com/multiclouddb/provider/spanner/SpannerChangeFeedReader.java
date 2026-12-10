@@ -109,7 +109,7 @@ final class SpannerChangeFeedReader {
      */
     private static final int DEFAULT_PAGE_SIZE = 100;
     /** Connection config key prefix: {@code changeStream.<collection>} overrides default. */
-    private static final String CONFIG_STREAM_PREFIX = "changeStream.";
+    static final String CONFIG_STREAM_PREFIX = "changeStream.";
 
     private final ProviderId providerId;
     private final DatabaseClient databaseClient;

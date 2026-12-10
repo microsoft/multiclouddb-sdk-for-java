@@ -55,6 +55,7 @@ import java.util.regex.Pattern;
  * <li>{@code databaseId} - Spanner database ID</li>
  * <li>{@code emulatorHost} - Optional emulator host (e.g.,
  * "localhost:9010")</li>
+ * <li>{@code changeStream.<collection>} - Optional change stream name for a collection</li>
  * </ul>
  * <p>
  * Table conventions:
@@ -68,6 +69,9 @@ import java.util.regex.Pattern;
 public class SpannerProviderClient implements MulticloudDbProviderClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(SpannerProviderClient.class);
+    private static final List<String> FIXED_CONNECTION_KEYS = List.of(
+            SpannerConstants.CONFIG_PROJECT_ID, SpannerConstants.CONFIG_INSTANCE_ID,
+            SpannerConstants.CONFIG_DATABASE_ID, SpannerConstants.CONFIG_EMULATOR_HOST);
 
     /**
      * Detects an {@code ORDER BY} clause already present in caller-supplied SQL
@@ -194,7 +198,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *
      * @param config client configuration carrying connection, auth, and options
      * @throws IllegalArgumentException if {@code connection.instanceId} or
-     *         {@code connection.databaseId} is missing or blank
+     *         {@code connection.databaseId} is missing or blank, or a connection or auth key is unsupported
      * @throws MulticloudDbException with category {@code UNSUPPORTED_CAPABILITY}
      *         if extended Change Feed retention is requested while unsupported
      */
@@ -209,6 +213,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
                             "capability", Capability.EXTENDED_CHANGE_FEED_HISTORY,
                             "requestedRetention", config.changeFeed().extendedRetention().orElseThrow().toString())));
         }
+        validateConfigKeys(config);
         this.config = config;
         this.projectId = config.connection().getOrDefault(SpannerConstants.CONFIG_PROJECT_ID, SpannerConstants.CONFIG_PROJECT_ID_DEFAULT);
         this.instanceId = config.connection().get(SpannerConstants.CONFIG_INSTANCE_ID);
@@ -239,6 +244,22 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
                 ? SpannerChangeFeedReader.create(ProviderId.SPANNER, this.databaseClient, config) : null;
         LOG.info("Spanner client created for project={}, instance={}, database={}, emulator={}",
                 projectId, instanceId, databaseId, emulatorHost != null ? emulatorHost : "none");
+    }
+
+    private static void validateConfigKeys(MulticloudDbClientConfig config) {
+        String prefix = SpannerChangeFeedReader.CONFIG_STREAM_PREFIX;
+        Set<String> unknown = new TreeSet<>(config.connection().keySet());
+        unknown.removeAll(FIXED_CONNECTION_KEYS);
+        unknown.removeIf(name -> name.startsWith(prefix) && !name.substring(prefix.length()).isBlank());
+        if (!unknown.isEmpty()) {
+            throw new IllegalArgumentException("Unknown Spanner " + SpannerConstants.CONFIG_CONNECTION_SECTION
+                    + " keys: " + unknown
+                    + ". Supported keys: " + String.join(", ", FIXED_CONNECTION_KEYS) + ", " + prefix + "<collection>");
+        }
+        if (!config.auth().isEmpty()) {
+            throw new IllegalArgumentException("Unknown Spanner " + SpannerConstants.CONFIG_AUTH_SECTION + " keys: "
+                    + new TreeSet<>(config.auth().keySet()) + ". Supported keys: none.");
+        }
     }
 
     /**

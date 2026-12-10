@@ -23,6 +23,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ### Changed
 
 - Pass CRUD/query timeouts to the native Cosmos request latency policy. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
+- **Breaking:** Client creation rejects unknown connection keys and any `auth` entries.
+  ([PR #165](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/165))
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>`, retaining RU and metadata on the response.
   ([PR #158](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/158))
 - Temporarily disable Change Feed via capability gates; retain APIs and implementation.
