@@ -50,10 +50,10 @@ class CustomerObjectMappingTest {
 
     @Test
     void cosmosValidationRejectsInvalidWritesBeforeNativeAccess() throws Exception {
-        var sdk = mock(com.azure.cosmos.CosmosClient.class);
+        var sdk = mock(com.azure.cosmos.CosmosAsyncClient.class);
         try (var builders = mockConstruction(com.azure.cosmos.CosmosClientBuilder.class,
                 withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+                (builder, context) -> when(builder.buildAsyncClient()).thenReturn(sdk));
              MulticloudDbClient client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
                      .provider(ProviderId.COSMOS)
                      .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
