@@ -224,6 +224,12 @@ and explicit public page sizes, and both native and translated query paths.
 These are fixture-specific observations, not an upper bound for every query
 shape or a measurement of live RU savings.
 
+A buffer-only comparison using Spark's three-argument `CosmosPagedIterable`
+constructor with page-prefetch count one, native buffering one, and no explicit
+cancellation sent all 128 requests in the same fixture for all four combinations.
+Buffer tuning alone therefore did not reproduce the reduction in this pinned
+pipeline; the explicit one-page cancellation boundary is retained.
+
 No supported query option found in
 this pinned SDK enforces a zero-prefetch budget throughout that pipeline.
 Achieving strict zero speculative requests requires a native SDK fix or supported per-query control,
@@ -242,6 +248,11 @@ resumption and native empty-page semantics. Query data sends are counted
 separately from account, container, partition-range, and query-plan requests.
 The long-result regression compares the previous synchronous consumption pattern
 against the bounded implementation and fails if speculative sends are not reduced.
+Concurrent-query regressions hold query B's first HTTP response until query A
+has returned its first page and cancelled its own subscription. B then completes
+and resumes from its continuation token. This passes for both shared and separate
+clients, and both native and translated B queries. These checks cover operation-local
+cancellation in this fixture, not every possible concurrency or transport scenario.
 Its server uses HTTP/1.1 fallback with the client's existing HTTP/2-enabled
 Gateway configuration; HTTP/2 wire behavior and live service RU effects are
 unmeasured. The fixture generates a temporary test certificate using the JDK's

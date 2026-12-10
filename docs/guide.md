@@ -1357,6 +1357,8 @@ Spanner uses a numeric offset). Never parse or construct them manually.
 cancels its subscription after receiving it, rather than consuming through the
 native blocking iterator. It uses the smallest positive native buffering setting
 independently of `maxPageSize`. The public API remains synchronous.
+Cancellation applies to that query's subscription, not to the client or other
+query subscriptions; it does not call `client.close()`.
 
 This reduces excessive read-ahead but is **not a no-prefetch guarantee**:
 `azure-cosmos` 4.82.0 can issue subsequent document-query requests before

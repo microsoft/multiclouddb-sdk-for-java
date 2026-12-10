@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.net.ssl.KeyManagerFactory;
@@ -118,6 +119,61 @@ class CosmosQueryGatewayTest {
                             "Cancelling the bounded query must reduce speculative sends versus the original iterator");
                     gateway.assertHealthy();
                 }
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,false", "true,true", "false,false", "false,true"})
+    void cancellingOneQueryDoesNotCancelAnotherInFlightQuery(boolean sharedClient, boolean translated)
+            throws Exception {
+        withLoopbackTrust(() -> {
+            ExecutorService worker = Executors.newSingleThreadExecutor();
+            try (Gateway gateway = new Gateway(false, 128);
+                 var firstClient = new CosmosProviderClient(MulticloudDbClientConfig.builder()
+                         .provider(ProviderId.COSMOS)
+                         .connection(Map.of("endpoint", gateway.endpoint(), "key", KEY)).build());
+                 var otherClient = sharedClient ? firstClient
+                         : new CosmosProviderClient(MulticloudDbClientConfig.builder()
+                                 .provider(ProviderId.COSMOS)
+                                 .connection(Map.of("endpoint", gateway.endpoint(), "key", KEY)).build())) {
+                try {
+                    Future<OperationResponse<QueryPage>> pending = worker.submit(() -> {
+                        var request = QueryRequest.builder().partitionKey("tenant").maxPageSize(1)
+                                .nativeExpression(translated ? null : "SELECT * FROM c /* blocked-query */").build();
+                        return translated
+                                ? otherClient.queryWithTranslation(ADDRESS, TranslatedQuery.withNamedParameters(
+                                        "SELECT * FROM c /* blocked-query */", "1=1", Map.of()), request, null)
+                                : otherClient.query(ADDRESS, request, null);
+                    });
+                    assertTrue(gateway.blockedQueryStarted.await(10, TimeUnit.SECONDS),
+                            "The other query must be in flight before the first query is cancelled");
+                    var first = firstClient.query(ADDRESS, QueryRequest.builder().partitionKey("tenant")
+                            .nativeExpression("SELECT * FROM c").maxPageSize(1).build(), null);
+                    assertEquals("item-1", first.result().items().get(0).get("id"));
+                    assertNotNull(first.result().continuationToken());
+                    assertFalse(pending.isDone(), "The other query must remain pending until its response is released");
+
+                    gateway.releaseBlockedQuery.countDown();
+                    var other = pending.get(10, TimeUnit.SECONDS);
+                    assertEquals("item-1", other.result().items().get(0).get("id"));
+                    assertEquals(1d, other.diagnostics().requestCharge());
+                    assertNotNull(other.result().continuationToken());
+                    var resume = QueryRequest.builder().partitionKey("tenant").maxPageSize(1)
+                            .nativeExpression(translated ? null : "SELECT * FROM c")
+                            .continuationToken(other.result().continuationToken()).build();
+                    var next = translated
+                            ? otherClient.queryWithTranslation(ADDRESS, TranslatedQuery.withNamedParameters(
+                                    "SELECT * FROM c", "1=1", Map.of()), resume, null)
+                            : otherClient.query(ADDRESS, resume, null);
+                    assertEquals("item-2", next.result().items().get(0).get("id"));
+                    gateway.assertHealthy();
+                } finally {
+                    gateway.releaseBlockedQuery.countDown();
+                }
+            } finally {
+                worker.shutdownNow();
+                assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS));
             }
         });
     }
@@ -228,6 +284,8 @@ class CosmosQueryGatewayTest {
         private final boolean emptyMiddle;
         private final int totalPages;
         private final ObjectMapper json = new ObjectMapper();
+        private final CountDownLatch blockedQueryStarted = new CountDownLatch(1);
+        private final CountDownLatch releaseBlockedQuery = new CountDownLatch(1);
 
         Gateway(boolean emptyMiddle) throws IOException {
             this(emptyMiddle, 3);
@@ -257,7 +315,7 @@ class CosmosQueryGatewayTest {
 
         private void respond(HttpExchange exchange) throws IOException {
             try (exchange) {
-                exchange.getRequestBody().readAllBytes();
+                byte[] requestBody = exchange.getRequestBody().readAllBytes();
                 String path = exchange.getRequestURI().getPath();
                 Object body;
                 if (path.equals("/")) {
@@ -283,6 +341,17 @@ class CosmosQueryGatewayTest {
                                     "isMinInclusive", true, "isMaxInclusive", false)));
                 } else if (path.endsWith("/docs") && exchange.getRequestMethod().equals("POST")
                         && !"True".equalsIgnoreCase(exchange.getRequestHeaders().getFirst("x-ms-cosmos-is-query-plan-request"))) {
+                    if (json.readTree(requestBody).path("query").asText().contains("blocked-query")) {
+                        blockedQueryStarted.countDown();
+                        try {
+                            if (!releaseBlockedQuery.await(20, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Timed out waiting to release the other query response");
+                            }
+                        } catch (InterruptedException failure) {
+                            Thread.currentThread().interrupt();
+                            throw new IOException("Interrupted while holding the other query response", failure);
+                        }
+                    }
                     String continuation = exchange.getRequestHeaders().getFirst("x-ms-continuation");
                     if (continuation != null && continuation.isEmpty()) continuation = null;
                     int index = continuation == null ? 1 : Integer.parseInt(continuation.substring("token-".length())) + 1;
