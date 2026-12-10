@@ -46,16 +46,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.Future;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
-import java.util.function.Supplier;
 
 /**
  * Default implementation of {@link MulticloudDbClient} that delegates to a provider
@@ -71,7 +63,6 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     private final MulticloudDbClientConfig config;
     private final Clock clock;
     private final LongSupplier nanoTime;
-    private final ThreadPoolExecutor timedCalls;
     private volatile ExpressionTranslator expressionTranslator;
     /**
      * Lifecycle flag flipped to {@code true} by {@link #close()}. All public
@@ -95,14 +86,6 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
         this.config = Objects.requireNonNull(config, "config");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
-        int parallelism = Math.max(4, Runtime.getRuntime().availableProcessors());
-        this.timedCalls = new ThreadPoolExecutor(parallelism, parallelism, 60, TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(), r -> {
-                    Thread thread = new Thread(null, r, "multiclouddb-timed-call", 0, false);
-                    thread.setDaemon(true);
-                    return thread;
-                });
-        timedCalls.allowCoreThreadTimeOut(true);
     }
 
     /**
@@ -114,8 +97,9 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
 
     @Override
     public OperationResponse<Void> create(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
-        return executeWrite(OperationNames.CREATE, options, document, (start, input) -> {
-            OperationResponse<Void> result = providerClient.create(address, key, input, options);
+        return execute(OperationNames.CREATE, options, start -> {
+            DocumentValidator.validate(document, OperationNames.CREATE);
+            OperationResponse<Void> result = providerClient.create(address, key, document, options);
             LOG.debug("create completed: address={}, key={}, duration={}ms",
                     address, key, start.elapsed().toMillis());
             return complete(result, OperationNames.CREATE, OperationOutcome.SUCCESS, start);
@@ -135,11 +119,12 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
 
     @Override
     public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options) {
-        return executeWrite(OperationNames.UPDATE, options, fields, (start, input) -> {
-            PartialUpdateValidator.validate(input, options);
+        return execute(OperationNames.UPDATE, options, start -> {
+            DocumentValidator.validate(fields, OperationNames.UPDATE);
+            PartialUpdateValidator.validate(fields, options);
             checkCapability(Capability.PARTIAL_UPDATE, OperationNames.UPDATE,
                     "Portable partial update is not supported by provider " + config.provider().id());
-            OperationResponse<Void> result = providerClient.update(address, key, input, options);
+            OperationResponse<Void> result = providerClient.update(address, key, fields, options);
             LOG.debug("update completed: address={}, key={}, duration={}ms",
                     address, key, start.elapsed().toMillis());
             return complete(result, OperationNames.UPDATE, OperationOutcome.SUCCESS, start);
@@ -148,8 +133,9 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
 
     @Override
     public OperationResponse<Void> upsert(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
-        return executeWrite(OperationNames.UPSERT, options, document, (start, input) -> {
-            OperationResponse<Void> result = providerClient.upsert(address, key, input, options);
+        return execute(OperationNames.UPSERT, options, start -> {
+            DocumentValidator.validate(document, OperationNames.UPSERT);
+            OperationResponse<Void> result = providerClient.upsert(address, key, document, options);
             LOG.debug("upsert completed: address={}, key={}, duration={}ms",
                     address, key, start.elapsed().toMillis());
             return complete(result, OperationNames.UPSERT, OperationOutcome.SUCCESS, start);
@@ -254,9 +240,6 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public synchronized void close() throws Exception {
         if (closed) return;
         closed = true;
-        for (Runnable queued : timedCalls.shutdownNow()) {
-            if (queued instanceof Future<?> future) future.cancel(false);
-        }
         providerClient.close();
     }
 
@@ -375,31 +358,13 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     }
 
     private <T> T execute(String operation, OperationOptions options, Function<Timing, T> action) {
-        return executePrepared(operation, options, (start, deadline) -> () -> action.apply(start));
-    }
-
-    private OperationResponse<Void> executeWrite(String operation, OperationOptions options, Map<String, Object> document,
-                                                BiFunction<Timing, Map<String, Object>, OperationResponse<Void>> action) {
-        return executePrepared(operation, options, (start, deadline) -> {
-            Map<String, Object> input = DocumentValidator.prepare(document, operation, deadline);
-            return () -> action.apply(start, input);
-        });
-    }
-
-    private <T> T executePrepared(String operation, OperationOptions options,
-                                  BiFunction<Timing, OperationDeadline, Supplier<T>> prepare) {
         return observe(operation, start -> {
             checkOpen(operation);
             Duration timeout = options != null && options.timeout() != null
                     ? options.timeout() : config.defaultOptions().timeout();
             try {
-                if (timeout == null) return OperationDeadline.untimed(prepare.apply(start, null));
-                var deadline = new OperationDeadline(config.provider(), operation, timeout,
-                        start.startNanos, nanoTime, timedCalls);
-                return deadline.run(prepare.apply(start, deadline));
-            } catch (RejectedExecutionException | CancellationException e) {
-                checkOpen(operation);
-                throw wrapUnexpected(e, operation);
+                return OperationDeadline.call(config.provider(), operation, timeout,
+                        start.startNanos, nanoTime, () -> action.apply(start));
             } catch (MulticloudDbException e) {
                 throw e;
             } catch (Exception e) {

@@ -12,11 +12,10 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.ArrayList;
+import java.util.AbstractList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -42,7 +41,7 @@ class DefaultMulticloudDbClientDeadlineTest {
         var config = MulticloudDbClientConfig.builder().provider(ProviderId.DYNAMO)
                 .defaultOptions(OperationOptions.withTimeout(budget)).build();
         when(provider.create(any(), any(), anyMap(), any())).thenAnswer(call -> {
-            assertEquals(budget, OperationDeadline.remaining());
+            assertEquals(budget, OperationDeadline.current().remaining());
             assertEquals(120, call.<OperationOptions>getArgument(3).ttlSeconds());
             return response(null);
         });
@@ -64,7 +63,7 @@ class DefaultMulticloudDbClientDeadlineTest {
         });
         when(provider.capabilities()).thenReturn(new CapabilitySet(List.of(Capability.PORTABLE_QUERY_EXPRESSION_CAP)));
         when(provider.queryWithTranslation(any(), same(translated), same(query), any())).thenAnswer(call -> {
-            assertEquals(Duration.ofMillis(250), OperationDeadline.remaining());
+            assertEquals(Duration.ofMillis(250), OperationDeadline.current().remaining());
             time.addAndGet(Duration.ofMillis(251).toNanos());
             return response(new QueryPage(List.of(), null));
         });
@@ -78,24 +77,45 @@ class DefaultMulticloudDbClientDeadlineTest {
     }
 
     @Test
-    void timedWriteNeverLeavesTheWorkerHoldingCallerOwnedContainers() throws Exception {
+    void expiryDuringWriteValidationStopsIterationBeforeProviderAccess() throws Exception {
         var time = new AtomicLong();
-        var config = MulticloudDbClientConfig.builder().provider(ProviderId.COSMOS).build();
-        AtomicReference<Map<String, Object>> received = new AtomicReference<>();
-        when(provider.create(any(), any(), anyMap(), any())).thenAnswer(call -> {
-            received.set(call.getArgument(2));
-            time.set(Duration.ofSeconds(2).toNanos());
+        var timeout = Duration.ofMillis(100);
+        var values = new AbstractList<Integer>() {
+            public int size() { return 2; }
+            public Integer get(int index) {
+                assertEquals(0, index, "validation continued after the deadline");
+                time.set(timeout.toNanos());
+                return 1;
+            }
+        };
+        var config = MulticloudDbClientConfig.builder().provider(ProviderId.DYNAMO).build();
+        try (var client = new DefaultMulticloudDbClient(provider, config, Clock.systemUTC(), time::get)) {
+            var failure = assertThrows(MulticloudDbException.class, () -> client.create(ADDRESS, KEY,
+                    Map.of("values", values), OperationOptions.withTimeout(timeout)));
+            assertEquals(MulticloudDbErrorCategory.TIMEOUT, failure.error().category());
+            verifyNoInteractions(provider);
+        }
+    }
+
+    @Test
+    void nestedUntimedCallDoesNotInheritOrClearTheCallersDeadline() throws Exception {
+        var caller = Thread.currentThread();
+        var config = MulticloudDbClientConfig.builder().provider(ProviderId.DYNAMO).build();
+        when(provider.read(any(), any(), any())).thenAnswer(call -> {
+            assertNull(OperationDeadline.current());
             return response(null);
         });
-        var nested = new ArrayList<>(List.of("original"));
-        var input = Map.<String, Object>of("nested", Map.of("list", nested), "sameList", nested);
-        try (var timed = new DefaultMulticloudDbClient(provider, config, Clock.systemUTC(), time::get)) {
-            var error = assertThrows(MulticloudDbException.class, () -> timed.create(ADDRESS, KEY, input,
-                    OperationOptions.withTimeout(Duration.ofSeconds(1))));
-            assertEquals(MulticloudDbErrorCategory.TIMEOUT, error.error().category());
-            nested.clear();
-            assertEquals(Map.of("nested", Map.of("list", List.of("original")), "sameList", List.of("original")),
-                    received.get());
+        var client = new DefaultMulticloudDbClient(provider, config, Clock.systemUTC(), () -> 0L);
+        var timeout = Duration.ofSeconds(1);
+        when(provider.create(any(), any(), anyMap(), any())).thenAnswer(call -> {
+            assertSame(caller, Thread.currentThread());
+            client.read(ADDRESS, KEY);
+            assertEquals(timeout, OperationDeadline.current().remaining());
+            return response(null);
+        });
+        try (client) {
+            client.create(ADDRESS, KEY, Map.of("name", "value"), OperationOptions.withTimeout(timeout));
+            assertNull(OperationDeadline.current());
         }
     }
 

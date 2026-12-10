@@ -137,7 +137,7 @@ abstract class RequestTimeoutContract {
         }
     }
 
-    static void timeout(MulticloudDbClient client, String operation, Duration budget, Executable action) {
+    static MulticloudDbException timeout(MulticloudDbClient client, String operation, Duration budget, Executable action) {
         long start = System.nanoTime();
         var ex = assertThrows(MulticloudDbException.class, action);
         var elapsed = Duration.ofNanos(System.nanoTime() - start);
@@ -151,5 +151,6 @@ abstract class RequestTimeoutContract {
         assertTrue(elapsed.compareTo(budget.minusMillis(15)) >= 0, "premature timeout: " + elapsed);
         long tolerance = budget.toMillis() == 25 ? 175 : 350;
         assertTrue(elapsed.compareTo(budget.plusMillis(tolerance)) < 0, "late timeout: " + elapsed);
+        return ex;
     }
 }

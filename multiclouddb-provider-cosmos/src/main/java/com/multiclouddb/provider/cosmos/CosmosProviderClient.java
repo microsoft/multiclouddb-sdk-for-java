@@ -480,10 +480,10 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
     }
 
     private static <T extends CosmosItemRequestOptions> T itemOptions(T options) {
-        Duration remaining = OperationDeadline.remaining();
-        if (remaining != null) {
+        var deadline = OperationDeadline.current();
+        if (deadline != null) {
             options.setCosmosEndToEndOperationLatencyPolicyConfig(
-                    new CosmosEndToEndOperationLatencyPolicyConfigBuilder(remaining).build());
+                    new CosmosEndToEndOperationLatencyPolicyConfigBuilder(deadline.remaining()).build());
         }
         return options;
     }
@@ -495,10 +495,10 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
         if (query.maxPageSize() != null) queryOptions.setMaxBufferedItemCount(query.maxPageSize());
         int pageSize = query.maxPageSize() != null ? query.maxPageSize() : CosmosConstants.PAGE_SIZE_DEFAULT;
         Instant start = Instant.now();
-        Duration remaining = OperationDeadline.remaining();
-        if (remaining != null) {
+        var deadline = OperationDeadline.current();
+        if (deadline != null) {
             queryOptions.setCosmosEndToEndOperationLatencyPolicyConfig(
-                    new CosmosEndToEndOperationLatencyPolicyConfigBuilder(remaining).build());
+                    new CosmosEndToEndOperationLatencyPolicyConfigBuilder(deadline.remaining()).build());
         }
         var result = container.queryItems(sqlQuery, queryOptions, Object.class);
         FeedResponse<Object> page;
@@ -512,7 +512,10 @@ public class CosmosProviderClient implements MulticloudDbProviderClient {
                             .itemCount(0).build());
         }
         List<Map<String, Object>> items = new ArrayList<>();
-        for (Object item : page.getResults()) items.add(toMap(item));
+        for (Object item : page.getResults()) {
+            if (deadline != null) deadline.check();
+            items.add(toMap(item));
+        }
         var diagnostics = buildFeedDiagnostics(operation, address, page, items.size(), Duration.between(start, Instant.now()));
         return new OperationResponse<>(new QueryPage(items, page.getContinuationToken()), diagnostics);
     }

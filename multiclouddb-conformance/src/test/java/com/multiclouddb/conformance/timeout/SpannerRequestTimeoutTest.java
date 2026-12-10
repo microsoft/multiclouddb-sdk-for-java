@@ -20,6 +20,8 @@ import io.grpc.stub.StreamObserver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.InetSocketAddress;
 import java.util.concurrent.*;
@@ -31,6 +33,7 @@ class SpannerRequestTimeoutTest extends RequestTimeoutContract {
     private final ScheduledExecutorService replies = Executors.newSingleThreadScheduledExecutor();
     private final AtomicInteger sessionIds = new AtomicInteger();
     private final BlockingQueue<Long> wireBudgets = new LinkedBlockingQueue<>();
+    private volatile int sessionDelayMillis;
     private Server server;
 
     @BeforeEach
@@ -40,10 +43,10 @@ class SpannerRequestTimeoutTest extends RequestTimeoutContract {
                     @Override public void batchCreateSessions(BatchCreateSessionsRequest req, StreamObserver<BatchCreateSessionsResponse> out) {
                         var result = BatchCreateSessionsResponse.newBuilder();
                         for (int i = 0; i < req.getSessionCount(); i++) result.addSession(session(req.getDatabase()));
-                        finish(out, result.build());
+                        replies.schedule(() -> finish(out, result.build()), sessionDelayMillis, TimeUnit.MILLISECONDS);
                     }
                     @Override public void createSession(CreateSessionRequest req, StreamObserver<Session> out) {
-                        finish(out, session(req.getDatabase()));
+                        replies.schedule(() -> finish(out, session(req.getDatabase())), sessionDelayMillis, TimeUnit.MILLISECONDS);
                     }
                     @Override public void deleteSession(DeleteSessionRequest req, StreamObserver<Empty> out) {
                         finish(out, Empty.getDefaultInstance());
@@ -93,6 +96,22 @@ class SpannerRequestTimeoutTest extends RequestTimeoutContract {
                 finish(out, response);
             }
         }, reply.delayMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"create", "read"})
+    void sessionAcquisitionCannotOutliveTheCallBudget(String operation) throws Exception {
+        sessionDelayMillis = 1500;
+        try (var client = open(OperationOptions.defaults())) {
+            var options = OperationOptions.withTimeout(SHORT);
+            var failure = timeout(client, operation, SHORT, () -> {
+                if (operation.equals("create")) client.create(ADDRESS, KEY, DOC, options);
+                else client.read(ADDRESS, KEY, options);
+            });
+            assertNull(failure.diagnostics().statusCode(), "no data RPC was sent");
+            assertNotNull(client.read(ADDRESS, KEY, LONG).result());
+            assertEquals(1, attempts.get(), "only the subsequent read may reach the data transport");
+        }
     }
 
     @Test

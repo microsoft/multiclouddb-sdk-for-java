@@ -10,11 +10,7 @@ import com.multiclouddb.api.ProviderId;
 
 import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -27,94 +23,65 @@ public final class OperationDeadline {
     private final Duration timeout;
     private final long endNanos;
     private final LongSupplier nanoTime;
-    private final ThreadPoolExecutor workers;
-    private volatile boolean abandoned;
 
-    public OperationDeadline(ProviderId provider, String operation, Duration timeout, long start,
-                             LongSupplier nanoTime, ThreadPoolExecutor workers) {
+    private OperationDeadline(ProviderId provider, String operation, Duration timeout, long start, LongSupplier nanoTime) {
         this.provider = provider;
         this.operation = operation;
         this.timeout = timeout;
         // TimeUnit saturates even for a Duration too large for Duration.toNanos().
         this.endNanos = start + TimeUnit.NANOSECONDS.convert(timeout);
         this.nanoTime = nanoTime;
-        this.workers = workers;
     }
 
-    /** Bound the entire call, not just the wait for any individual native RPC. */
-    public <T> T run(Supplier<T> action) {
-        var task = new FutureTask<>(() -> {
-            CURRENT.set(this);
-            try {
-                check();
-                return action.get();
-            } finally {
-                CURRENT.remove();
-            }
-        });
-        workers.execute(task);
+    /** Scope the native deadline to this synchronous call, including nested calls on the same thread. */
+    public static <T> T call(ProviderId provider, String operation, Duration timeout, long start,
+                             LongSupplier nanoTime, Supplier<T> action) {
+        var previous = CURRENT.get();
+        if (previous == null && timeout == null) return action.get();
+        var deadline = timeout == null ? null : new OperationDeadline(provider, operation, timeout, start, nanoTime);
+        CURRENT.set(deadline);
         try {
-            T result = task.get(remainingNanos(), TimeUnit.NANOSECONDS);
-            check(); // A completed Future can still win get() after the deadline.
+            if (deadline != null) deadline.check();
+            T result = action.get();
+            if (deadline != null) deadline.check();
             return result;
-        } catch (TimeoutException e) {
-            throw expired(e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new MulticloudDbException(new MulticloudDbError(MulticloudDbErrorCategory.PROVIDER_ERROR,
-                    "Interrupted while waiting for " + operation, provider, operation, false, Map.of()), e);
-        } catch (ExecutionException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof Error error) throw error;
-            if (cause instanceof MulticloudDbException nativeError
-                    && MulticloudDbErrorCategory.TIMEOUT.equals(nativeError.error().category())) throw nativeError;
-            if (nanosLeft() <= 0) throw expired(cause);
-            if (cause instanceof RuntimeException exception) throw exception;
-            throw new IllegalStateException(cause);
-        } finally {
-            if (!task.isDone()) {
-                abandoned = true;
-                if (task.cancel(true)) workers.remove(task);
+        } catch (RuntimeException e) {
+            if (deadline != null && !(e instanceof MulticloudDbException nativeError
+                    && MulticloudDbErrorCategory.TIMEOUT.equals(nativeError.error().category()))) {
+                deadline.remainingNanos(e);
             }
-        }
-    }
-
-    /** Remaining native request budget, or null when the caller supplied no deadline. */
-    public static Duration remaining() {
-        var deadline = CURRENT.get();
-        return deadline == null ? null : Duration.ofNanos(deadline.remainingNanos());
-    }
-
-    /** A reentrant, untimed public call must not inherit another call's scoped budget. */
-    public static <T> T untimed(Supplier<T> action) {
-        var outer = CURRENT.get();
-        if (outer == null) return action.get();
-        CURRENT.remove();
-        try {
-            return action.get();
+            throw e;
         } finally {
-            CURRENT.set(outer);
+            if (previous == null) CURRENT.remove();
+            else CURRENT.set(previous);
         }
     }
 
-    /** Check the budget while preparing caller-owned input, before handing it to a worker. */
+    /** Deadline for this call, or null when native defaults apply. */
+    public static OperationDeadline current() {
+        return CURRENT.get();
+    }
+
+    /** Remaining time for native I/O, including any retries. */
+    public Duration remaining() {
+        return Duration.ofNanos(remainingNanos(null));
+    }
+
+    /** Stop local iteration when its call budget is exhausted. */
     public void check() {
-        remainingNanos();
+        remainingNanos(null);
     }
 
-    private long remainingNanos() {
-        long remaining = nanosLeft();
-        if (abandoned || remaining <= 0) throw expired(null);
-        return remaining;
-    }
-
-    private long nanosLeft() {
-        return endNanos - nanoTime.getAsLong();
-    }
-
-    private MulticloudDbException expired(Throwable cause) {
+    /** A local timeout has no native response or status code. */
+    public MulticloudDbException expired(Throwable cause) {
         return new MulticloudDbException(new MulticloudDbError(MulticloudDbErrorCategory.TIMEOUT,
                 operation + " exceeded its timeout of " + timeout, provider, operation, false,
                 Map.of("timeout", timeout.toString())), cause);
+    }
+
+    private long remainingNanos(Throwable cause) {
+        long remaining = endNanos - nanoTime.getAsLong();
+        if (remaining <= 0) throw expired(cause);
+        return remaining;
     }
 }

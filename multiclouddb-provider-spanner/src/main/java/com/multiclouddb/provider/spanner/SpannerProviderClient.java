@@ -25,6 +25,7 @@ import com.multiclouddb.spi.SdkUserAgent;
 import com.multiclouddb.api.SortOrder;
 import com.multiclouddb.api.query.TranslatedQuery;
 import com.multiclouddb.spi.MulticloudDbProviderClient;
+import com.multiclouddb.spi.OperationDeadline;
 import com.google.cloud.spanner.DatabaseClient;
 import com.google.cloud.spanner.DatabaseId;
 import com.google.cloud.spanner.ErrorCode;
@@ -33,15 +34,24 @@ import com.google.cloud.spanner.Mutation;
 import com.google.cloud.spanner.ResultSet;
 import com.google.cloud.spanner.Spanner;
 import com.google.cloud.spanner.SpannerException;
+import com.google.cloud.spanner.SpannerExceptionFactory;
 
 import java.util.Map;
 import com.google.cloud.spanner.SpannerOptions;
 import com.google.cloud.spanner.Statement;
+import com.google.api.gax.rpc.ApiCallContext;
 import com.google.api.gax.rpc.FixedHeaderProvider;
+import io.grpc.Context;
+import io.grpc.MethodDescriptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -158,7 +168,6 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     }
 
     private final Spanner spanner;
-    private final SpannerDeadline deadlines = new SpannerDeadline();
     private final DatabaseClient databaseClient;
     private final MulticloudDbClientConfig config;
     private final String projectId;
@@ -817,11 +826,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         closed = true;
         // Spanner.close() is idempotent in the SDK; we keep the reference final
         // so concurrent callers cannot observe a NULL or half-replaced field.
-        try {
-            spanner.close();
-        } finally {
-            deadlines.close();
-        }
+        spanner.close();
     }
 
     /**
@@ -1021,17 +1026,53 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     }
 
     private void write(Mutation mutation) {
-        deadlines.call(() -> databaseClient.write(List.of(mutation)));
+        withDeadline(() -> databaseClient.write(List.of(mutation)));
     }
 
     private List<Map<String, Object>> readRows(Statement statement, long maximum) {
-        return deadlines.call(() -> {
+        return withDeadline(() -> {
             List<Map<String, Object>> rows = new ArrayList<>();
             try (ResultSet rs = databaseClient.singleUse().executeQuery(statement)) {
                 while (rows.size() < maximum && rs.next()) rows.add(SpannerRowMapper.toMap(rs));
             }
             return rows;
         });
+    }
+
+    private <T> T withDeadline(Supplier<T> request) {
+        var deadline = OperationDeadline.current();
+        if (deadline == null) return request.get();
+        var executor = spanner.getAsyncExecutorProvider().getExecutor();
+        var key = SpannerOptions.CALL_CONTEXT_CONFIGURATOR_KEY;
+        var rpcOptions = new RpcDeadline(deadline, key.get());
+        try (var context = Context.current().withValue(key, rpcOptions).withCancellation()) {
+            // Session checkout can block before any RPC sees the gRPC deadline.
+            Future<T> pending = executor.submit(context.wrap(request::get));
+            try {
+                return pending.get(deadline.remaining().toNanos(), TimeUnit.NANOSECONDS);
+            } catch (TimeoutException e) {
+                throw deadline.expired(e);
+            } catch (InterruptedException e) {
+                throw SpannerExceptionFactory.propagateInterrupt(e);
+            } catch (ExecutionException e) {
+                if (e.getCause() instanceof RuntimeException runtime) throw runtime;
+                if (e.getCause() instanceof Error error) throw error;
+                throw SpannerExceptionFactory.asSpannerException(e.getCause());
+            } finally {
+                pending.cancel(true);
+            }
+        }
+    }
+
+    private record RpcDeadline(OperationDeadline deadline, SpannerOptions.CallContextConfigurator inherited)
+            implements SpannerOptions.CallContextConfigurator {
+        @Override
+        public <ReqT, RespT> ApiCallContext configure(ApiCallContext base, ReqT request,
+                                                      MethodDescriptor<ReqT, RespT> method) {
+            ApiCallContext options = inherited == null ? null : inherited.configure(base, request, method);
+            return (options == null ? base : options).withTimeout(
+                    org.threeten.bp.Duration.ofNanos(deadline.remaining().toNanos()));
+        }
     }
 
     /**

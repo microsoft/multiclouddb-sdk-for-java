@@ -608,10 +608,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
             java.time.Instant queryStart = java.time.Instant.now();
             ExecuteStatementResponse response = send(stmtBuilder, OperationNames.QUERY, b -> dynamoClient.executeStatement(b.build()));
 
-            List<Map<String, Object>> items = new ArrayList<>();
-            for (Map<String, AttributeValue> item : response.items()) {
-                items.add(DynamoItemMapper.attributeMapToMap(item));
-            }
+            List<Map<String, Object>> items = pageItems(response.items());
 
             // PartiQL ExecuteStatement returns items in undefined order for scans.
             // Sort by sort key (ascending) to match the implicit ordering of
@@ -666,10 +663,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
         java.time.Instant partiqlStart = java.time.Instant.now();
         ExecuteStatementResponse response = send(stmtBuilder, OperationNames.QUERY, b -> dynamoClient.executeStatement(b.build()));
 
-        List<Map<String, Object>> items = new ArrayList<>();
-        for (Map<String, AttributeValue> item : response.items()) {
-            items.add(DynamoItemMapper.attributeMapToMap(item));
-        }
+        List<Map<String, Object>> items = pageItems(response.items());
 
         OperationDiagnostics partiqlDiag = buildQueryDiagnostics(DynamoConstants.OP_QUERY_PARTIQL, null,
                 response,
@@ -736,10 +730,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
 
         java.time.Instant keyQueryStart = java.time.Instant.now();
         QueryResponse response = send(queryBuilder, OperationNames.QUERY, b -> dynamoClient.query(b.build()));
-        List<Map<String, Object>> items = new ArrayList<>();
-        for (Map<String, AttributeValue> item : response.items()) {
-            items.add(DynamoItemMapper.attributeMapToMap(item));
-        }
+        List<Map<String, Object>> items = pageItems(response.items());
 
         String continuationToken = null;
         if (response.lastEvaluatedKey() != null && !response.lastEvaluatedKey().isEmpty()) {
@@ -779,10 +770,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
 
         java.time.Instant scanStart = java.time.Instant.now();
         ScanResponse response = send(scanBuilder, OperationNames.QUERY, b -> dynamoClient.scan(b.build()));
-        List<Map<String, Object>> items = new ArrayList<>();
-        for (Map<String, AttributeValue> item : response.items()) {
-            items.add(DynamoItemMapper.attributeMapToMap(item));
-        }
+        List<Map<String, Object>> items = pageItems(response.items());
 
         // DynamoDB Scan returns items in undefined hash-key order. Sort by sort key
         // (ascending) to match the implicit ordering of DynamoDB Query within a
@@ -845,10 +833,7 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
 
         java.time.Instant filterScanStart = java.time.Instant.now();
         ScanResponse response = send(scanBuilder, OperationNames.QUERY, b -> dynamoClient.scan(b.build()));
-        List<Map<String, Object>> items = new ArrayList<>();
-        for (Map<String, AttributeValue> item : response.items()) {
-            items.add(DynamoItemMapper.attributeMapToMap(item));
-        }
+        List<Map<String, Object>> items = pageItems(response.items());
 
         // DynamoDB Scan returns items in undefined hash-key order. Sort by sort key
         // (ascending) to match the implicit ordering of DynamoDB Query within a
@@ -884,11 +869,21 @@ public class DynamoProviderClient implements MulticloudDbProviderClient {
         return address.database() + DynamoConstants.TABLE_NAME_SEPARATOR + address.collection();
     }
 
+    private static List<Map<String, Object>> pageItems(List<Map<String, AttributeValue>> page) {
+        var deadline = OperationDeadline.current();
+        List<Map<String, Object>> items = new ArrayList<>(page.size());
+        for (var item : page) {
+            if (deadline != null) deadline.check();
+            items.add(DynamoItemMapper.attributeMapToMap(item));
+        }
+        return items;
+    }
+
     private static <B extends DynamoDbRequest.Builder, T> T send(B request, String operation, Function<B, T> call) {
-        Duration remaining = OperationDeadline.remaining();
-        if (remaining != null) {
+        var deadline = OperationDeadline.current();
+        if (deadline != null) {
             // AWS schedules this timer in whole milliseconds; zero disables it.
-            Duration millis = Duration.ofMillis(1 + (remaining.toNanos() - 1) / 1_000_000);
+            Duration millis = Duration.ofMillis(1 + (deadline.remaining().toNanos() - 1) / 1_000_000);
             request.overrideConfiguration(b -> b.apiCallTimeout(millis));
         }
         try {

@@ -9,6 +9,7 @@ module com.multiclouddb.provider.spanner {
     requires google.cloud.spanner;
     requires google.cloud.core;
     requires io.grpc;
+    requires org.threeten.bp;
     // The native Spanner signatures also reference GAX and API Common types.
     requires gax;
     requires com.google.api.apicommon;
