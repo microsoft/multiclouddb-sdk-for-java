@@ -3,6 +3,11 @@
 All configuration flows through `MulticloudDbClientConfig` or a `.properties` file.
 Select a provider and supply its connection and auth properties.
 
+The built-in providers check `connection` and `auth` keys separately at client creation.
+An unknown or misplaced key raises `IllegalArgumentException` before the native client is opened;
+the error names the key and lists the supported keys for that section. Names are case-sensitive.
+Cosmos DB and Spanner do not accept any `auth` entries. Third-party providers define their own keys.
+
 There is no client-level POJO mapper or JSON serializer option. Cursor
 persistence receives [application-owned callbacks](guide.md#application-owned-json-processing)
 on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need none.
@@ -56,14 +61,21 @@ own, just like `OperationOptions.builder().build()`. Passing either is the same
 as leaving out the options argument. Do not pass `null` instead: the client
 throws `NullPointerException` before calling the provider.
 
-Timeouts are hints, not portable deadlines.
-
 Set `ttlSeconds` on the client to give each `create()` or `upsert()` a default
 item lifetime in seconds. To set a TTL on only some items, leave it unset on
 the client and pass a positive value on those writes. The store must
 [have TTL enabled](guide.md#document-ttl-time-to-live) to enforce expiry.
 A [partial `update()`](guide.md#ttl-on-partial-updates) neither inherits nor
 accepts `ttlSeconds`.
+
+#### Request timeout
+
+For supported CRUD and query calls, the adapter passes the selected positive
+timeout to the native SDK. If neither the request nor the client specifies one,
+native defaults apply. Zero and negative durations are rejected. There is no
+portable `.properties` timeout key or deadline on the whole Java call.
+See [request timeouts](guide.md#request-timeouts) for provider behavior,
+including the 1 ms minimum for an active DynamoDB API-call timer.
 
 ### Native diagnostics logging
 

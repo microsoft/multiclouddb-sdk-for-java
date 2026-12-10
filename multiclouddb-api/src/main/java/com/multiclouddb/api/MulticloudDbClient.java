@@ -31,6 +31,11 @@ import java.util.Map;
  * request options override only the fields they specify. On an open client,
  * passing {@code null} as the options argument throws {@link NullPointerException}
  * before provider access. A configured TTL applies only to create/upsert, never to a partial update.
+ * <p>
+ * For supported CRUD and query requests, the native SDK applies the selected timeout;
+ * the portable client does not impose a separate deadline. If neither timeout
+ * is set, native defaults apply. A write may have committed even if the native
+ * SDK reports a {@link MulticloudDbErrorCategory#TIMEOUT}.
  *
  * <h2>Document values and ownership</h2>
  * The document Map passed to create, update, or upsert may contain supported

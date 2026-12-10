@@ -35,6 +35,23 @@ class DefaultMulticloudDbClientDiagnosticsTest {
     }
 
     @Test
+    void elapsedTimeIsDiagnosticAndDoesNotReplaceANativeSuccess() throws Exception {
+        var provider = mock(MulticloudDbProviderClient.class);
+        var nanos = new AtomicLong();
+        var options = OperationOptions.withTimeout(Duration.ofMillis(25));
+        var config = MulticloudDbClientConfig.builder().provider(ProviderId.DYNAMO).build();
+        when(provider.create(ADDRESS, KEY, Map.of(), options)).thenAnswer(call -> {
+            nanos.set(Duration.ofMillis(250).toNanos());
+            return new OperationResponse<Void>(null, OperationDiagnostics.builder(ProviderId.DYNAMO, "create").build());
+        });
+        try (var client = new DefaultMulticloudDbClient(provider, config, Clock.systemUTC(), nanos::get)) {
+            var diagnostics = client.create(ADDRESS, KEY, Map.of(), options).diagnostics();
+            assertEquals(OperationOutcome.SUCCESS, diagnostics.outcome());
+            assertEquals(Duration.ofMillis(250), diagnostics.duration());
+        }
+    }
+
+    @Test
     void readMissHasDiagnosticsAndElapsedTimeSurvivesBackwardWallClock() {
         var provider = mock(MulticloudDbProviderClient.class);
         var now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));

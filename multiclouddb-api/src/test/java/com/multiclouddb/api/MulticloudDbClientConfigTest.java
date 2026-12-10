@@ -7,6 +7,7 @@ import com.multiclouddb.api.changefeed.ChangeFeedConfig;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MulticloudDbClientConfigTest {
@@ -21,6 +22,15 @@ class MulticloudDbClientConfigTest {
         assertTrue(config.connection().isEmpty());
         assertTrue(config.auth().isEmpty());
         assertNotNull(config.defaultOptions());
+    }
+
+    @Test
+    void configuredTimeoutMustBePositiveOrUnset() {
+        for (var invalid : List.of(Duration.ZERO, Duration.ofNanos(-1))) {
+            assertThrows(IllegalArgumentException.class, () -> OperationOptions.withTimeout(invalid));
+            assertThrows(IllegalArgumentException.class, () -> OperationOptions.builder().timeout(invalid));
+        }
+        assertNull(OperationOptions.withTimeout(null).timeout());
     }
 
     @Test
@@ -43,6 +53,17 @@ class MulticloudDbClientConfigTest {
     void configWithoutProviderThrows() {
         assertThrows(NullPointerException.class, () ->
                 MulticloudDbClientConfig.builder().build());
+    }
+
+    @Test
+    void serviceLoadedAdapterCanDefineItsOwnConnectionAndAuthKeys() throws Exception {
+        var config = MulticloudDbClientConfig.builder().provider(FakeCapabilityGateAdapter.FAKE_PROVIDER)
+                .connection("customEndpoint", "local")
+                .auth("customCredential", "fixture")
+                .build();
+        try (var client = MulticloudDbClientFactory.create(config)) {
+            assertEquals(FakeCapabilityGateAdapter.FAKE_PROVIDER, client.providerId());
+        }
     }
 
     @Test

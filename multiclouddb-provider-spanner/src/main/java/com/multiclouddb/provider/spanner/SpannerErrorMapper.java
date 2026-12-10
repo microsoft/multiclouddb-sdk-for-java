@@ -32,7 +32,7 @@ public final class SpannerErrorMapper {
     public static MulticloudDbException map(SpannerException e, String operation) {
         ErrorCode errorCode = e.getErrorCode();
         MulticloudDbErrorCategory category = mapCategory(errorCode);
-        boolean retryable = e.isRetryable();
+        boolean retryable = errorCode != ErrorCode.DEADLINE_EXCEEDED && e.isRetryable();
 
         Map<String, String> details = new LinkedHashMap<>();
         details.put("grpcStatus", errorCode.name());   // human-readable name, e.g. "NOT_FOUND"
@@ -81,6 +81,7 @@ public final class SpannerErrorMapper {
             case RESOURCE_EXHAUSTED -> MulticloudDbErrorCategory.THROTTLED;
             case FAILED_PRECONDITION -> MulticloudDbErrorCategory.INVALID_REQUEST;
             case ABORTED -> MulticloudDbErrorCategory.CONFLICT;
+            case DEADLINE_EXCEEDED -> MulticloudDbErrorCategory.TIMEOUT;
             case UNIMPLEMENTED -> MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY;
             case INTERNAL -> MulticloudDbErrorCategory.PROVIDER_ERROR;
             case UNAVAILABLE -> MulticloudDbErrorCategory.TRANSIENT_FAILURE;

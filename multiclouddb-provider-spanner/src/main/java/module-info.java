@@ -8,6 +8,8 @@ module com.multiclouddb.provider.spanner {
     requires com.multiclouddb.api;
     requires google.cloud.spanner;
     requires google.cloud.core;
+    requires io.grpc;
+    requires org.threeten.bp;
     // gax and com.google.api.apicommon are not directly imported by this module's
     // source, but google.cloud.spanner exposes types from both in its public API
     // surface (method return/parameter types). Without these requires directives the

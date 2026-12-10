@@ -304,7 +304,7 @@ Builder methods added:
 
 Backward-compatible factory methods retained:
 - `OperationOptions.defaults()` — no request overrides; without client settings, no timeout, no TTL, no metadata
-- `OperationOptions.withTimeout(Duration)` — timeout only shortcut
+- `OperationOptions.withTimeout(Duration)` — positive timeout passed to the native SDK for supported CRUD and query requests; null leaves it unset
 
 The client's `defaultOptions` are the baseline. Omitting request options or
 passing empty options inherits the baseline; a non-null timeout, positive TTL,
