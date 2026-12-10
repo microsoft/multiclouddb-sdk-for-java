@@ -601,9 +601,6 @@ See [diagnostics and response migration](docs/guide.md#provider-diagnostics)
 for the intentional return-type break, missing-read handling, legacy charge
 sentinels and [Spanner billing](docs/guide.md#checking-spanner-billing).
 
-On failure, `error().retryable()` is a hint, not permission to replay a write:
-the first attempt may already have committed. See [Error Handling](docs/guide.md#error-handling).
-
 ---
 
 ## Sample Applications

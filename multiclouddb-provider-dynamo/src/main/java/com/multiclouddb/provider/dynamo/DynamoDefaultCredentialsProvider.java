@@ -9,6 +9,7 @@ import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.awscore.AwsServiceClientConfiguration;
 import software.amazon.awssdk.core.SdkServiceClientConfiguration;
 import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.core.exception.SdkException;
 
 final class DynamoDefaultCredentialsProvider implements AwsCredentialsProvider, AutoCloseable {
     private final DefaultCredentialsProvider delegate;
@@ -29,10 +30,15 @@ final class DynamoDefaultCredentialsProvider implements AwsCredentialsProvider, 
     public AwsCredentials resolveCredentials() {
         try {
             return delegate.resolveCredentials();
-        } catch (SdkClientException e) {
-            // The default chain can fail without a typed cause. AWS may rebuild the
-            // outer exception after an attempt, so mark the origin in the cause chain.
-            throw e.toBuilder().cause(new ResolutionFailure(e)).build();
+        } catch (SdkException | IllegalStateException e) {
+            if (e.getCause() instanceof InterruptedException) {
+                throw e;
+            }
+            // A cached provider can throw an STS service error or a credential-process
+            // failure. Keep SDK exception types and metadata for native retry decisions.
+            var failure = e instanceof SdkException sdk ? sdk.toBuilder()
+                    : SdkClientException.builder().message(e.getMessage());
+            throw failure.cause(new ResolutionFailure(e)).build();
         }
     }
 
@@ -42,7 +48,7 @@ final class DynamoDefaultCredentialsProvider implements AwsCredentialsProvider, 
     }
 
     static final class ResolutionFailure extends RuntimeException {
-        private ResolutionFailure(SdkClientException cause) {
+        private ResolutionFailure(RuntimeException cause) {
             super(cause);
         }
     }

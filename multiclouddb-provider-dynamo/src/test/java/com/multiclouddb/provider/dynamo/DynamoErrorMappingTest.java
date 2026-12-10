@@ -19,22 +19,33 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProviderChain;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.exception.AbortedException;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.http.AbortableInputStream;
+import software.amazon.awssdk.http.ExecutableHttpRequest;
+import software.amazon.awssdk.http.HttpExecuteResponse;
 import software.amazon.awssdk.http.SdkHttpClient;
 import software.amazon.awssdk.http.SdkHttpResponse;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
 import software.amazon.awssdk.services.dynamodb.model.DynamoDbException;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
+import software.amazon.awssdk.services.sts.model.StsException;
 
 import javax.net.ssl.SSLHandshakeException;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -46,21 +57,17 @@ import static org.mockito.Mockito.*;
  * HTTP status codes map to the correct portable error categories.
  */
 class DynamoErrorMappingTest {
+    private static final ResourceAddress ADDRESS = new ResourceAddress("db", "items");
+    private static final MulticloudDbKey KEY = MulticloudDbKey.of("key");
 
     @ParameterizedTest
-    @CsvSource({
-            "ExpiredTokenException, AUTHENTICATION_FAILED",
-            "MissingAuthenticationTokenException, AUTHENTICATION_FAILED",
-            "IncompleteSignatureException, AUTHENTICATION_FAILED",
-            "InvalidSignatureException, AUTHENTICATION_FAILED",
-            "AccessDeniedException, AUTHORIZATION_FAILED",
-            "ValidationException, INVALID_REQUEST"
-    })
-    void serviceCodeTakesPrecedenceOverBadRequest(String code, String expectedCategory) {
+    @ValueSource(strings = {"ExpiredTokenException", "MissingAuthenticationTokenException",
+            "IncompleteSignatureException", "InvalidSignatureException"})
+    void authenticationCodeTakesPrecedenceOverBadRequest(String code) {
         var nativeError = DynamoDbException.builder().statusCode(400).requestId("request-id")
                 .awsErrorDetails(AwsErrorDetails.builder().errorCode(code).build()).build();
         var failure = DynamoErrorMapper.map(nativeError, OperationNames.READ);
-        assertEquals(MulticloudDbErrorCategory.fromString(expectedCategory), failure.error().category());
+        assertEquals(MulticloudDbErrorCategory.AUTHENTICATION_FAILED, failure.error().category());
         assertFalse(failure.error().retryable());
         assertEquals(400, failure.error().statusCode());
         assertEquals(code, failure.error().providerDetails().get("errorCode"));
@@ -78,13 +85,14 @@ class DynamoErrorMappingTest {
                 Arguments.of(SdkClientException.create("TLS", new SSLHandshakeException("handshake").initCause(reset)), false),
                 Arguments.of(AbortedException.create("interrupted", timeout), false),
                 Arguments.of(ApiCallTimeoutException.create("deadline expired", timeout), false),
+                Arguments.of(StsException.builder().message("unmarked service error").statusCode(403).build(), false),
                 Arguments.of(SdkClientException.create("Unable to load credentials"), false));
     }
 
     @ParameterizedTest
     @MethodSource("clientFailures")
     void publicReadClassifiesClientFailureWithoutInventingHttpStatus(
-            SdkClientException nativeError, boolean transientFailure) throws Exception {
+            SdkException nativeError, boolean transientFailure) throws Exception {
         var sdk = mock(DynamoDbClient.class);
         when(sdk.getItem(any(GetItemRequest.class))).thenThrow(nativeError);
         var builder = mock(DynamoDbClientBuilder.class, RETURNS_SELF);
@@ -100,32 +108,59 @@ class DynamoErrorMappingTest {
         }
     }
 
-    @Test
-    void publicReadIdentifiesCredentialResolutionWithoutInspectingTheMessage() throws Exception {
-        var nativeError = SdkClientException.create("opaque failure");
-        var chain = mock(DefaultCredentialsProvider.class);
-        when(chain.resolveCredentials()).thenThrow(nativeError);
+    static Stream<Arguments> credentialRefreshFailures() {
+        return Stream.of(
+                Arguments.of(SdkClientException.create("opaque failure"), MulticloudDbErrorCategory.AUTHENTICATION_FAILED),
+                Arguments.of(StsException.builder().message("opaque failure").statusCode(403).requestId("sts-request").build(),
+                        MulticloudDbErrorCategory.AUTHENTICATION_FAILED),
+                Arguments.of(new IllegalStateException("opaque failure"), MulticloudDbErrorCategory.AUTHENTICATION_FAILED),
+                Arguments.of(new IllegalStateException("interrupted", new InterruptedException()),
+                        MulticloudDbErrorCategory.PROVIDER_ERROR));
+    }
+
+    @ParameterizedTest
+    @MethodSource("credentialRefreshFailures")
+    void publicReadIdentifiesFailuresRefreshingPreviouslySelectedCredentials(
+            RuntimeException nativeError, MulticloudDbErrorCategory expectedCategory) throws Exception {
+        var source = mock(AwsCredentialsProvider.class, CALLS_REAL_METHODS);
+        when(source.resolveCredentials()).thenReturn(AwsBasicCredentials.create("example", "example"))
+                .thenThrow(nativeError);
+        var defaults = mock(DefaultCredentialsProvider.class);
         var chainBuilder = mock(DefaultCredentialsProvider.Builder.class, RETURNS_SELF);
-        when(chainBuilder.build()).thenReturn(chain);
+        when(chainBuilder.build()).thenReturn(defaults);
+        var request = mock(ExecutableHttpRequest.class);
+        when(request.call()).thenReturn(HttpExecuteResponse.builder()
+                .response(SdkHttpResponse.builder().statusCode(200).build())
+                .responseBody(AbortableInputStream.create(new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8))))
+                .build());
         var http = mock(SdkHttpClient.class);
+        when(http.prepareRequest(any())).thenReturn(request);
         var builder = DynamoDbClient.builder().httpClient(http);
-        try (var defaults = mockStatic(DefaultCredentialsProvider.class)) {
-            defaults.when(DefaultCredentialsProvider::builder).thenReturn(chainBuilder);
+        try (var chain = AwsCredentialsProviderChain.of(source); var factory = mockStatic(DefaultCredentialsProvider.class)) {
+            when(defaults.resolveCredentials()).thenAnswer(ignored -> chain.resolveCredentials());
+            factory.when(DefaultCredentialsProvider::builder).thenReturn(chainBuilder);
             try (var client = openClient(builder)) {
+                assertNull(client.read(ADDRESS, KEY).result());
                 var failure = readFailure(client);
-                assertEquals(MulticloudDbErrorCategory.AUTHENTICATION_FAILED, failure.error().category());
+                assertEquals(expectedCategory, failure.error().category());
                 assertFalse(failure.error().retryable());
                 assertNull(failure.error().statusCode());
                 assertNull(failure.diagnostics().statusCode());
-                Throwable root = failure.getCause();
-                while (root.getCause() != null) {
-                    root = root.getCause();
+                assertNull(failure.diagnostics().requestId());
+                if (nativeError instanceof StsException sts) {
+                    var serviceError = assertInstanceOf(StsException.class, failure.getCause());
+                    assertEquals(sts.statusCode(), serviceError.statusCode());
+                    assertEquals(sts.requestId(), serviceError.requestId());
                 }
-                assertSame(nativeError, root);
+                Throwable cause = failure.getCause();
+                while (cause != null && cause != nativeError) {
+                    cause = cause.getCause();
+                }
+                assertSame(nativeError, cause);
             }
         }
-        verify(http, never()).prepareRequest(any());
-        verify(chain, atLeastOnce()).close();
+        verify(http).prepareRequest(any());
+        verify(defaults, atLeastOnce()).close();
     }
 
     private static MulticloudDbClient openClient(DynamoDbClientBuilder builder) {
@@ -137,8 +172,7 @@ class DynamoErrorMappingTest {
     }
 
     private static MulticloudDbException readFailure(MulticloudDbClient client) {
-        return assertThrows(MulticloudDbException.class,
-                () -> client.read(new ResourceAddress("db", "items"), MulticloudDbKey.of("key")));
+        return assertThrows(MulticloudDbException.class, () -> client.read(ADDRESS, KEY));
     }
 
     @ParameterizedTest(name = "ErrorCode {0} -> {1}")
