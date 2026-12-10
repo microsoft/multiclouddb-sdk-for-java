@@ -702,6 +702,12 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
 - **FR-008**: When an operation cannot be provided with the same behavior across providers, the SDK MUST clearly flag the difference in a provider-neutral way (documentation and/or structured metadata) before users rely on it.
 - **FR-009**: When a requested operation requires an unsupported capability, the SDK MUST fail fast with a structured, actionable error (not a silent no-op).
 - **FR-010**: Each operation MUST support caller-controlled timeout and cancellation.
+  The pre-release timeout covers one supported public CRUD operation or one query
+  page, including native calls, retries, backoff and iteration. A positive
+  per-request duration overrides the configured client duration; absent both,
+  native defaults remain in effect. Expiry returns `TIMEOUT` with diagnostics,
+  not a guarantee of write rollback. Caller cancellation (#103) and Change Feed
+  timeouts (T174) are separate.
 - **FR-011**: The SDK MUST expose retry behavior controls and MUST default to retrying only operations that are safe to retry.
 - **FR-012**: The SDK MUST expose diagnostic metadata for each operation (at minimum: provider identifier, operation name, duration, and a correlation/request identifier when available).
 - **FR-013**: The SDK MUST provide a standardized, provider-neutral error model that categorizes failures and includes a “retryable” signal.

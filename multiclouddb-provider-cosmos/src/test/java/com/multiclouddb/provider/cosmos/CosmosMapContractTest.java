@@ -75,7 +75,7 @@ class CosmosMapContractTest {
         when(database.getContainer(ADDRESS.collection())).thenReturn(container);
         when(container.queryItems(any(SqlQuerySpec.class), any(CosmosQueryRequestOptions.class), eq(Object.class)))
                 .thenReturn(pages);
-        when(pages.iterableByPage(anyInt())).thenReturn(List.of(page));
+        when(pages.streamByPage(anyInt())).thenAnswer(call -> java.util.stream.Stream.of(page));
         when(page.getResults()).thenReturn(List.of(Map.of("name", "Ada")));
         when(page.getContinuationToken()).thenReturn("next-page");
         when(page.getActivityId()).thenReturn("query-activity");

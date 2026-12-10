@@ -18,6 +18,9 @@ public final class CosmosConstants {
 
     private CosmosConstants() {}
 
+    /** Substatus of HTTP 408 raised by the Cosmos end-to-end operation latency policy. */
+    static final int CLIENT_OPERATION_TIMEOUT = 20008;
+
     // ── Config property keys (match properties file / System property names) ─
 
     /** Connection config key for the Cosmos DB endpoint URL. */

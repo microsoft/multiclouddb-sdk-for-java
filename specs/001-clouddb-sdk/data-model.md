@@ -303,8 +303,8 @@ Builder methods added:
 - `OperationOptions.builder()` — entry point for full builder pattern
 
 Backward-compatible factory methods retained:
-- `OperationOptions.defaults()` — no timeout, no TTL, no metadata
-- `OperationOptions.withTimeout(Duration)` — timeout only shortcut
+- `OperationOptions.defaults()` — no per-call timeout, no TTL, no metadata; the configured client timeout still applies
+- `OperationOptions.withTimeout(Duration)` — positive total timeout for one supported CRUD call or query page; null leaves it unset
 
 ### Capability (modified — new constants)
 

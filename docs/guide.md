@@ -32,6 +32,7 @@ for the existing per-provider schema and numeric limitations.
   - [Database-per-Tenant Pattern](#database-per-tenant-pattern)
   - [Provisioning Resources Outside the SDK](#provisioning-resources-outside-the-sdk)
 - [CRUD Semantics](#crud-semantics)
+  - [Request timeouts](#request-timeouts)
   - [Application-owned mapping](#application-owned-mapping)
   - [create - Insert Only](#create---insert-only)
   - [read - Point Read](#read---point-read)
@@ -528,6 +529,24 @@ These examples describe the coordinated development Map API and use
 `import java.util.Map;`. Released beta callers must migrate point-read/feed
 payload access and recompile; see [application-owned mapping](#application-owned-mapping).
 Query Map/Object contracts are unchanged.
+
+### Request timeouts
+
+On Cosmos DB, DynamoDB and Spanner, set a positive `Duration` in
+[`defaultOptions(...)`](configuration.md#request-timeout)
+or pass `OperationOptions.withTimeout(duration)` to override it for one call.
+Without either setting, the native SDK keeps its defaults. The timeout covers one
+supported `create`, `read`, `update`, `upsert`, `delete`, or `query` call. Native
+requests, time waiting to run, retries, backoff and page or stream reads share
+the same elapsed-time budget. A new `query` call using the continuation token
+gets a fresh budget.
+This does not enable partial updates on Spanner or timeouts on Change Feed.
+
+**Migration:** Previously ignored CRUD/query timeouts now take effect. On expiry
+the client throws `MulticloudDbException` with category `TIMEOUT` and failure
+diagnostics. A timed-out write may already have committed: check its outcome
+before deciding whether to retry. A timeout neither rolls back a write nor
+indicates that the caller cancelled it.
 
 ### Application-owned mapping
 

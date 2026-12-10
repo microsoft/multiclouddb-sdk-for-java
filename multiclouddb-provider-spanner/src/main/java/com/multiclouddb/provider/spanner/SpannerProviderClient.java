@@ -158,6 +158,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     }
 
     private final Spanner spanner;
+    private final SpannerDeadline deadlines = new SpannerDeadline();
     private final DatabaseClient databaseClient;
     private final MulticloudDbClientConfig config;
     private final String projectId;
@@ -243,7 +244,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *                 a Spanner table name
      * @param key      the document key
      * @param payload the document payload; fields become column values
-     * @param options  operation options (currently unused by this provider)
+     * @param options  resolved operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
@@ -258,7 +259,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
                     .set(SpannerConstants.FIELD_SORT_KEY).to(key.sortKey() != null ? key.sortKey() : key.partitionKey());
 
             writeFullDocument(mutation, document, OperationNames.CREATE);
-            databaseClient.write(List.of(mutation.build()));
+            write(mutation.build());
             logItemDiagnostics(OperationNames.CREATE, address);
             return new OperationResponse<>(null, OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.CREATE).build());
         } catch (SpannerException e) {
@@ -298,7 +299,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param key      the document key identifying the row to update
      * @param payload the document payload; fields present here become column values,
      *                 fields absent here keep their existing values
-     * @param options  operation options (currently unused by this provider)
+     * @param options  legacy SPI options; portable partial update remains capability-gated
      * @throws com.multiclouddb.api.MulticloudDbException category {@code NOT_FOUND} if
      *         the row does not exist, or any other Spanner error
      */
@@ -415,7 +416,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param address  the logical database + collection
      * @param key      the document key
      * @param payload the document payload
-     * @param options  operation options (currently unused by this provider)
+     * @param options  resolved operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
@@ -430,7 +431,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
                     .set(SpannerConstants.FIELD_SORT_KEY).to(key.sortKey() != null ? key.sortKey() : key.partitionKey());
 
             writeFullDocument(mutation, document, OperationNames.UPSERT);
-            databaseClient.write(List.of(mutation.build()));
+            write(mutation.build());
             logItemDiagnostics(OperationNames.UPSERT, address);
             return new OperationResponse<>(null, OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.UPSERT).build());
         } catch (SpannerException e) {
@@ -576,7 +577,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + collection
      * @param key     the document key
-     * @param options operation options (currently unused by this provider)
+     * @param options resolved operation options
      * @return a response with document result, or null result when absent
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
@@ -594,21 +595,11 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
                     .bind(SpannerConstants.FIELD_SORT_KEY).to(sortKeyVal)
                     .build();
 
-            try (ResultSet rs = databaseClient.singleUse().executeQuery(statement)) {
-                if (rs.next()) {
-                    Map<String, Object> item = SpannerRowMapper.toMap(rs);
-
-                    DocumentMetadata metadata = null;
-                    if (options != null && options.includeMetadata()) {
-                        // Spanner does not expose per-row commit timestamps via query unless
-                        // the table has allow_commit_timestamp=true. Return empty shell.
-                        metadata = DocumentMetadata.builder().build();
-                    }
-                    return new OperationResponse<>(new DocumentResult(item, metadata),
-                            OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.READ).build());
-                }
-                return new OperationResponse<>(null, OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.READ).build());
-            }
+            var rows = readRows(statement, 1);
+            DocumentMetadata metadata = options != null && options.includeMetadata()
+                    ? DocumentMetadata.builder().build() : null;
+            return new OperationResponse<>(rows.isEmpty() ? null : new DocumentResult(rows.get(0), metadata),
+                    OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.READ).build());
         } catch (SpannerException e) {
             throw SpannerErrorMapper.map(e, OperationNames.READ);
         }
@@ -624,7 +615,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *
      * @param address the logical database + collection
      * @param key     the document key identifying the row to delete
-     * @param options operation options (currently unused by this provider)
+     * @param options resolved operation options
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
     @Override
@@ -635,8 +626,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
             String partitionKeyVal = key.partitionKey();
             String sortKeyVal = key.sortKey() != null ? key.sortKey() : key.partitionKey();
 
-            databaseClient.write(List.of(
-                    Mutation.delete(table, Key.of(partitionKeyVal, sortKeyVal))));
+            write(Mutation.delete(table, Key.of(partitionKeyVal, sortKeyVal)));
             logItemDiagnostics(OperationNames.DELETE, address);
             return new OperationResponse<>(null, OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.DELETE).build());
         } catch (SpannerException e) {
@@ -667,7 +657,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      * @param address the logical database + collection
      * @param query   query request containing expression, parameters, page size, and
      *                optional continuation token
-     * @param options operation options (currently unused by this provider)
+     * @param options resolved operation options
      * @return a response with diagnostics and a page; {@link QueryPage#continuationToken()} is non-null when
      *         more pages are available
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
@@ -745,7 +735,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
      *                   expression translator
      * @param query      the original query request (used for page size, continuation
      *                   token, and partition key)
-     * @param options    operation options (currently unused by this provider)
+     * @param options    resolved operation options
      * @return a response with diagnostics and a page with an optional continuation token
      * @throws com.multiclouddb.api.MulticloudDbException on any Spanner error
      */
@@ -792,12 +782,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
 
             Statement stmt = stmtBuilder.build();
 
-            List<Map<String, Object>> items = new ArrayList<>();
-            try (ResultSet rs = databaseClient.singleUse().executeQuery(stmt)) {
-                while (rs.next() && items.size() < pageSize + 1) {
-                    items.add(SpannerRowMapper.toMap(rs));
-                }
-            }
+            List<Map<String, Object>> items = readRows(stmt, (long) pageSize + 1);
 
             // If we got more than pageSize items, there are more pages
             boolean hasMore = items.size() > pageSize;
@@ -811,7 +796,8 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
             return new OperationResponse<>(new QueryPage(items, continuationToken),
                     OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.QUERY_WITH_TRANSLATION).build());
         } catch (SpannerException e) {
-            throw SpannerErrorMapper.map(e, OperationNames.QUERY_WITH_TRANSLATION);
+            throw SpannerErrorMapper.map(e, e.getErrorCode() == ErrorCode.DEADLINE_EXCEEDED
+                    ? OperationNames.QUERY : OperationNames.QUERY_WITH_TRANSLATION);
         }
     }
 
@@ -831,7 +817,11 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         closed = true;
         // Spanner.close() is idempotent in the SDK; we keep the reference final
         // so concurrent callers cannot observe a NULL or half-replaced field.
-        spanner.close();
+        try {
+            spanner.close();
+        } finally {
+            deadlines.close();
+        }
     }
 
     /**
@@ -1016,13 +1006,7 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
             }
         }
 
-        List<Map<String, Object>> items = new ArrayList<>();
-
-        try (ResultSet rs = databaseClient.singleUse().executeQuery(stmtBuilder.build())) {
-            while (rs.next() && items.size() < limit + 1) {
-                items.add(SpannerRowMapper.toMap(rs));
-            }
-        }
+        List<Map<String, Object>> items = readRows(stmtBuilder.build(), (long) limit + 1);
 
         boolean hasMore = items.size() > limit;
         if (hasMore) {
@@ -1034,6 +1018,20 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         logQueryDiagnostics(OperationNames.QUERY, null, items.size(), hasMore);
         return new OperationResponse<>(new QueryPage(items, continuationToken),
                 OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.QUERY).build());
+    }
+
+    private void write(Mutation mutation) {
+        deadlines.call(() -> databaseClient.write(List.of(mutation)));
+    }
+
+    private List<Map<String, Object>> readRows(Statement statement, long maximum) {
+        return deadlines.call(() -> {
+            List<Map<String, Object>> rows = new ArrayList<>();
+            try (ResultSet rs = databaseClient.singleUse().executeQuery(statement)) {
+                while (rows.size() < maximum && rs.next()) rows.add(SpannerRowMapper.toMap(rs));
+            }
+            return rows;
+        });
     }
 
     /**

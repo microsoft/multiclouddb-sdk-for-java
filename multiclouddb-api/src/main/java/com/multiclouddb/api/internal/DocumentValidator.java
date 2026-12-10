@@ -6,9 +6,12 @@ package com.multiclouddb.api.internal;
 import com.multiclouddb.api.MulticloudDbError;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
 import com.multiclouddb.api.MulticloudDbException;
+import com.multiclouddb.spi.OperationDeadline;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -36,22 +39,30 @@ final class DocumentValidator {
      *                               if the document is null, unsupported, cyclic or too deeply nested
      */
     static void validate(Map<String, Object> document, String operation) {
+        prepare(document, operation, null);
+    }
+
+    /** A timed worker must not retain caller-owned Maps/Lists after the caller times out. */
+    static Map<String, Object> prepare(Map<String, Object> document, String operation, OperationDeadline deadline) {
         if (document == null) {
             throw invalid("Document root is null; expected a non-null Map<String, Object>.", operation);
         }
+        Snapshot snapshot = deadline == null ? null : new Snapshot(deadline);
+        Map<String, Object> input = snapshot == null ? document : snapshot.map(document);
         Iterator<?> children = document.entrySet().iterator();
         while (children.hasNext()) {
-            Object value = entryValue((Map.Entry<?, ?>) children.next(), operation);
+            Object value = childValue(document, children.next(), operation, snapshot);
             if (value instanceof Map<?, ?> || value instanceof List<?>) {
-                validateNested(document, children, value, operation);
-                return;
+                validateNested(document, children, value, operation, snapshot);
+                return input;
             }
             validateScalar(value, operation);
         }
+        return input;
     }
 
     private static void validateNested(Map<String, Object> document, Iterator<?> rootChildren,
-                                       Object value, String operation) {
+                                       Object value, String operation, Snapshot snapshot) {
         var states = new IdentityHashMap<Object, Integer>();
         var stack = new ArrayDeque<Frame>();
         states.put(document, ACTIVE);
@@ -90,22 +101,41 @@ final class DocumentValidator {
             }
             if (stack.isEmpty()) return;
             Frame frame = stack.peek();
-            Object child = frame.children.next();
-            if (frame.container instanceof Map<?, ?>) {
-                value = entryValue((Map.Entry<?, ?>) child, operation);
-            } else {
-                value = child;
-            }
+            value = childValue(frame.container, frame.children.next(), operation, snapshot);
         }
     }
 
-    private static Object entryValue(Map.Entry<?, ?> entry, String operation) {
-        if (!(entry.getKey() instanceof String)) {
+    private static Object childValue(Object parent, Object child, String operation, Snapshot snapshot) {
+        if (snapshot != null) snapshot.deadline.check();
+        if (parent instanceof List<?>) {
+            if (snapshot != null) snapshot.list(parent).add(snapshot.value(child));
+            return child;
+        }
+        Map.Entry<?, ?> entry = (Map.Entry<?, ?>) child;
+        if (!(entry.getKey() instanceof String name)) {
             String keyType = entry.getKey() == null ? "null" : entry.getKey().getClass().getName();
             throw invalid("Document Map key has type " + keyType
                     + "; expected a non-null java.lang.String.", operation);
         }
-        return entry.getValue();
+        Object value = entry.getValue();
+        if (snapshot != null) snapshot.map(parent).put(name, snapshot.value(value));
+        return value;
+    }
+
+    /** Mirror each container once during the existing cycle/depth validation traversal. */
+    private static final class Snapshot {
+        final OperationDeadline deadline;
+        final IdentityHashMap<Object, Map<String, Object>> maps = new IdentityHashMap<>();
+        final IdentityHashMap<Object, List<Object>> lists = new IdentityHashMap<>();
+
+        Snapshot(OperationDeadline deadline) { this.deadline = deadline; }
+        Map<String, Object> map(Object source) { return maps.computeIfAbsent(source, k -> new LinkedHashMap<>()); }
+        List<Object> list(Object source) { return lists.computeIfAbsent(source, k -> new ArrayList<>()); }
+        Object value(Object source) {
+            if (source instanceof Map<?, ?>) return map(source);
+            if (source instanceof List<?>) return list(source);
+            return source;
+        }
     }
 
     private static void validateScalar(Object value, String operation) {

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Offline deadline and retry checks through all three public clients. ([#169](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/169))
 - Opt-in `live-cosmos` profile for the Entra-authenticated Cosmos DB smoke test.
   ([PR #146](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/146))
 

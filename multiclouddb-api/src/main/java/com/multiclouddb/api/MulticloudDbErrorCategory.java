@@ -93,6 +93,9 @@ public final class MulticloudDbErrorCategory {
     public static final MulticloudDbErrorCategory THROTTLED =
             fromString("THROTTLED");
 
+    /** The operation exceeded its time budget. A write may already have committed. */
+    public static final MulticloudDbErrorCategory TIMEOUT = fromString("TIMEOUT");
+
     /**
      * A transient infrastructure failure occurred.
      * Safe to retry, typically with exponential back-off.
