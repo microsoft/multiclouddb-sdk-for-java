@@ -3,7 +3,7 @@
 
 package com.multiclouddb.conformance;
 
-import com.azure.cosmos.CosmosClient;
+import com.azure.cosmos.CosmosAsyncClient;
 import com.azure.cosmos.CosmosClientBuilder;
 import com.google.cloud.spanner.*;
 import com.multiclouddb.api.*;
@@ -47,13 +47,13 @@ class ChangeFeedCapabilityGateTest {
 
     @Test
     void cosmosGatesPublicAndSpiCallsWithoutFeedProvisioning() throws Exception {
-        var sdk = mock(CosmosClient.class);
+        var sdk = mock(CosmosAsyncClient.class);
         var config = MulticloudDbClientConfig.builder().provider(ProviderId.COSMOS)
                 .connection(Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA=="))
                 .build();
         try (var builders = mockConstruction(CosmosClientBuilder.class,
                 withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(sdk));
+                (builder, context) -> when(builder.buildAsyncClient()).thenReturn(sdk));
              var provider = new CosmosProviderClient(config);
              var client = MulticloudDbClientFactory.create(config)) {
             assertFeedGated(provider, client);

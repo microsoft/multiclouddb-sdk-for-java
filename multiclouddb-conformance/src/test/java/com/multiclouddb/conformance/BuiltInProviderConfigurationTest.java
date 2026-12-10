@@ -3,7 +3,7 @@
 
 package com.multiclouddb.conformance;
 
-import com.azure.cosmos.CosmosClient;
+import com.azure.cosmos.CosmosAsyncClient;
 import com.azure.cosmos.CosmosClientBuilder;
 import com.google.cloud.spanner.Spanner;
 import com.google.cloud.spanner.SpannerOptions;
@@ -29,9 +29,9 @@ class BuiltInProviderConfigurationTest {
     void cosmosRejectsTyposAndMisplacedCredentialsBeforeBuildingTheClient() throws Exception {
         var connection = Map.of("endpoint", "https://example.documents.azure.com:443/", "key", "dGVzdA==",
                 "tenantId", "tenant", "consistencyLevel", "EVENTUAL");
-        var sdk = mock(CosmosClient.class);
+        var sdk = mock(CosmosAsyncClient.class);
         try (var builders = mockConstruction(CosmosClientBuilder.class, withSettings().defaultAnswer(RETURNS_SELF),
-                (builder, context) -> when(builder.buildClient()).thenReturn(sdk))) {
+                (builder, context) -> when(builder.buildAsyncClient()).thenReturn(sdk))) {
             assertRejected(config(ProviderId.COSMOS, connection), CONNECTION, "consistencyLevell",
                     "endpoint", "key", "tenantId", "consistencyLevel");
             assertRejected(config(ProviderId.COSMOS, connection), AUTH, "key", "none");

@@ -4,7 +4,7 @@
 package com.multiclouddb.provider.cosmos;
 
 import com.azure.core.credential.TokenCredential;
-import com.azure.cosmos.CosmosClient;
+import com.azure.cosmos.CosmosAsyncClient;
 import com.azure.cosmos.CosmosClientBuilder;
 import com.multiclouddb.api.MulticloudDbClientConfig;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
@@ -39,12 +39,12 @@ import static org.mockito.Mockito.when;
  * {@link MulticloudDbException} with category
  * {@link MulticloudDbErrorCategory#CLIENT_CLOSED}, rather than leaking the
  * raw {@code IllegalStateException} that {@code azure-cosmos} surfaces from
- * its own internal client once {@code CosmosClient.close()} is invoked.
+ * its own internal client once {@code CosmosAsyncClient.close()} is invoked.
  *
  * <p>The Cosmos SDK is mocked at construction time via
  * {@link MockedConstruction} of {@link CosmosClientBuilder} so the test never
  * contacts a real Cosmos DB account. Each test calls {@link CosmosProviderClient#close()}
- * once on a fresh client (the underlying {@link CosmosClient} is a mock, so
+ * once on a fresh client (the underlying {@link CosmosAsyncClient} is a mock, so
  * {@code close()} is a fast no-op) and asserts the entry point under test
  * throws {@code CLIENT_CLOSED} attributed to the caller's operation name.
  *
@@ -76,8 +76,8 @@ class CosmosPostCloseTest {
             when(mock.userAgentSuffix(anyString())).thenReturn(mock);
             when(mock.consistencyLevel(any())).thenReturn(mock);
             when(mock.credential(any(TokenCredential.class))).thenReturn(mock);
-            CosmosClient noOpClient = mock(CosmosClient.class);
-            when(mock.buildClient()).thenReturn(noOpClient);
+            CosmosAsyncClient noOpClient = mock(CosmosAsyncClient.class);
+            when(mock.buildAsyncClient()).thenReturn(noOpClient);
         };
     }
 
@@ -190,15 +190,15 @@ class CosmosPostCloseTest {
     @Test
     @DisplayName("close() is idempotent — underlying CosmosClient.close() invoked exactly once")
     void closeIsIdempotent() {
-        // Capture the underlying CosmosClient mock that the builder hands back
+        // Capture the underlying CosmosAsyncClient mock that the builder hands back
         // so we can verify the DCL guard in CosmosProviderClient.close() really
         // short-circuits the second invocation. The behavioural assertion
         // "calling close() twice does not throw" is necessary but not
-        // sufficient: azure-cosmos's CosmosClient.close() is itself idempotent
+        // sufficient: azure-cosmos's CosmosAsyncClient.close() is itself idempotent
         // at the SDK level, so a regression that drops the `if (closed) return;`
         // guard from CosmosProviderClient.close() would still let this test
         // pass without verify(times(1)).
-        AtomicReference<CosmosClient> capturedCosmosClient = new AtomicReference<>();
+        AtomicReference<CosmosAsyncClient> capturedCosmosClient = new AtomicReference<>();
         try (MockedConstruction<CosmosClientBuilder> ignored =
                      mockConstruction(CosmosClientBuilder.class, (mock, ctx) -> {
                          when(mock.endpoint(anyString())).thenReturn(mock);
@@ -209,9 +209,9 @@ class CosmosPostCloseTest {
                          when(mock.userAgentSuffix(anyString())).thenReturn(mock);
                          when(mock.consistencyLevel(any())).thenReturn(mock);
                          when(mock.credential(any(TokenCredential.class))).thenReturn(mock);
-                         CosmosClient noOpClient = mock(CosmosClient.class);
+                         CosmosAsyncClient noOpClient = mock(CosmosAsyncClient.class);
                          capturedCosmosClient.set(noOpClient);
-                         when(mock.buildClient()).thenReturn(noOpClient);
+                         when(mock.buildAsyncClient()).thenReturn(noOpClient);
                      })) {
             CosmosProviderClient client = new CosmosProviderClient(config());
             client.close();
