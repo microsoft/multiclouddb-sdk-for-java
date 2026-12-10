@@ -10,6 +10,7 @@ import com.multiclouddb.api.query.ExpressionTranslator;
 import com.multiclouddb.api.query.TranslatedQuery;
 import com.multiclouddb.spi.MulticloudDbProviderClient;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Duration;
@@ -103,16 +104,20 @@ class DefaultMulticloudDbClientOptionsTest {
     }
 
     @Test
-    void explicitlyNullOptionsKeepTheirPreviousMeaning() {
+    void explicitNullOptionsFailBeforeProviderAccess() {
         var query = QueryRequest.builder().build();
-        when(provider.create(any(), any(), any(), isNull())).thenReturn(response(null));
-        when(provider.query(any(), any(), isNull())).thenReturn(response(new QueryPage(List.of(), null)));
-        client.create(ADDRESS, KEY, DOC, null);
-        client.query(ADDRESS, query, null);
-        assertThrows(NullPointerException.class, () -> client.readChanges(ADDRESS, ChangeFeedCursor.now(), null));
-        verify(provider).create(ADDRESS, KEY, DOC, null);
-        verify(provider).query(ADDRESS, query, null);
-        verifyNoMoreInteractions(provider);
+        for (var call : List.<Executable>of(
+                () -> client.create(ADDRESS, KEY, DOC, null),
+                () -> client.read(ADDRESS, KEY, null),
+                () -> client.update(ADDRESS, KEY, DOC, null),
+                () -> client.upsert(ADDRESS, KEY, DOC, null),
+                () -> client.delete(ADDRESS, KEY, null),
+                () -> client.query(ADDRESS, query, null),
+                () -> client.readChanges(ADDRESS, ChangeFeedCursor.now(), null))) {
+            var error = assertThrows(NullPointerException.class, call);
+            assertTrue(error.getMessage().contains("omit the options argument"), error::getMessage);
+        }
+        verifyNoInteractions(provider);
     }
 
     private static <T> OperationResponse<T> response(T result) {

@@ -28,8 +28,9 @@ import java.util.Map;
  * <p>
  * Overloads without options and requests with {@link OperationOptions#defaults()}
  * use the configured {@link MulticloudDbClientConfig#defaultOptions()}. Other
- * non-null request options override only the fields they specify. A configured
- * TTL applies only to create/upsert, never to a partial update.
+ * request options override only the fields they specify. On an open client,
+ * passing {@code null} as the options argument throws {@link NullPointerException}
+ * before provider access. A configured TTL applies only to create/upsert, never to a partial update.
  *
  * <h2>Document values and ownership</h2>
  * The document Map passed to create, update, or upsert may contain supported
@@ -71,6 +72,7 @@ public interface MulticloudDbClient extends AutoCloseable {
      * @param key      document key
      * @param document document payload
      * @param options  operation options (timeout, etc.)
+     * @throws NullPointerException if {@code options} is null
      * @throws MulticloudDbException with category CONFLICT if the key already exists
      */
     OperationResponse<Void> create(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options);
@@ -90,6 +92,7 @@ public interface MulticloudDbClient extends AutoCloseable {
      * @param options operation options; set {@link OperationOptions#includeMetadata()} to
      *                {@code true} to request provider write-metadata
      * @return a non-null response; result is null and outcome is NOT_FOUND on absence
+     * @throws NullPointerException if {@code options} is null
      */
     OperationResponse<DocumentResult> read(ResourceAddress address, MulticloudDbKey key, OperationOptions options);
 
@@ -121,6 +124,7 @@ public interface MulticloudDbClient extends AutoCloseable {
      *                 ttl, ttlExpiry, data and underscore-prefixed names are reserved.
      * @param options  operation options; ttlSeconds must be null
      * @return a non-null response with no result body and the write diagnostics
+     * @throws NullPointerException if {@code options} is null
      * @throws MulticloudDbException with category NOT_FOUND if the key does not exist
      * @throws MulticloudDbException with category INVALID_REQUEST for invalid input
      * @throws MulticloudDbException with category UNSUPPORTED_CAPABILITY if unsupported
@@ -142,6 +146,7 @@ public interface MulticloudDbClient extends AutoCloseable {
      * @param key      document key
      * @param document document payload
      * @param options  operation options (timeout, etc.)
+     * @throws NullPointerException if {@code options} is null
      */
     OperationResponse<Void> upsert(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options);
 
@@ -171,6 +176,7 @@ public interface MulticloudDbClient extends AutoCloseable {
      * @param address target database + collection
      * @param key     document key
      * @param options operation options
+     * @throws NullPointerException if {@code options} is null
      * @throws MulticloudDbException for any provider error; a missing key is
      *         silently ignored and does not throw
      */
@@ -192,6 +198,7 @@ public interface MulticloudDbClient extends AutoCloseable {
      * @param options operation options
      * @return a non-null response containing a non-null page (also when empty)
      *         with optional continuation token, and non-null operation diagnostics
+     * @throws NullPointerException if {@code options} is null
      */
     OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options);
 
@@ -291,6 +298,8 @@ public interface MulticloudDbClient extends AutoCloseable {
      * {@link OperationOptions} value reused across the CRUD and change-feed
      * surfaces. Pass {@link OperationOptions#defaults()} if you have no
      * specific request to make.
+     *
+     * @throws NullPointerException if {@code options} is null
      */
     ChangeFeedPage readChanges(ResourceAddress address, ChangeFeedCursor cursor,
                                OperationOptions options);

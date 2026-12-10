@@ -53,12 +53,10 @@ try (var client = MulticloudDbClientFactory.create(config)) {
 If you need to pass an options object but don't want to change anything, use
 `OperationOptions.defaults()`. It returns an object with no settings of its
 own, just like `OperationOptions.builder().build()`. Passing either is the same
-as leaving out the options argument. Neither resets a setting you chose for
-the client.
+as leaving out the options argument. Do not pass `null` instead: the client
+throws `NullPointerException` before calling the provider.
 
-Timeouts are hints, not portable deadlines. A `null` options **argument** is
-not the same as omitting it: CRUD and query pass it through unchanged, while
-`readChanges` rejects it.
+Timeouts are hints, not portable deadlines.
 
 Set `ttlSeconds` on the client to give each `create()` or `upsert()` a default
 item lifetime in seconds. To set a TTL on only some items, leave it unset on
