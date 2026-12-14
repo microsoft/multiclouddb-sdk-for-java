@@ -30,7 +30,8 @@ import java.util.Map;
  * use the configured {@link MulticloudDbClientConfig#defaultOptions()}. Other
  * request options override only the fields they specify. On an open client,
  * passing {@code null} as the options argument throws {@link NullPointerException}
- * before provider access. A configured TTL applies only to create/upsert, never to a partial update.
+ * before provider access. To assign an item TTL, specify it on the individual
+ * create or upsert request; it cannot be a client default.
  * <p>
  * For supported CRUD and query requests, the native SDK applies the selected timeout;
  * the portable client does not impose a separate deadline. If neither timeout

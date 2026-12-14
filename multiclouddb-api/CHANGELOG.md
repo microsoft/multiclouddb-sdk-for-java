@@ -24,10 +24,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- **Breaking:** CRUD and query now throw `NullPointerException` for `null` options.
-  Omit the argument to use client defaults, or pass just the fields to override.
-  A previously ignored TTL on `create()`/`upsert()` can now expire new or replaced items on TTL-enabled stores; untouched items are unaffected.
-  ([Partial `update()` still rejects explicit TTL](../docs/guide.md#ttl-on-partial-updates); [PR #168](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/168))
+- **Breaking:** Requests inherit timeout and metadata defaults; passing `null` instead of omitting options throws `NullPointerException`.
+  A previously ignored `ttlSeconds` in client defaults now causes `build()` to throw `IllegalArgumentException`; [set TTL per `create()` or `upsert()`](../docs/guide.md#document-ttl-time-to-live). ([PR #168](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/168))
 - Forward configured CRUD/query timeouts to native SDKs and report native expiry as `TIMEOUT`.
   Leave both timeouts unset to keep native defaults; zero and negative durations are rejected. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
 - **Breaking:** Query API/SPI returns `OperationResponse<QueryPage>`; remove diagnostics from `QueryPage`.

@@ -91,7 +91,7 @@ class DynamoConformanceTest extends CrudConformanceTests {
                 assertNotNull(item.metadata());
                 var expiry = item.metadata().ttlExpiry();
                 if (seconds == null) {
-                        assertNull(expiry, "Partial update must not add an item TTL");
+                        assertNull(expiry, "Unexpected persisted item TTL");
                 } else {
                         assertNotNull(expiry, "Missing persisted TTL expiry");
                         assertTrue(expiry.getEpochSecond() >= writeStart + seconds

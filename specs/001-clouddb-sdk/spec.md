@@ -792,6 +792,7 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
 #### Document TTL and Write Metadata Requirements
 
 - **FR-056**: The SDK MUST support setting a time-to-live (TTL) duration (in seconds) on individual documents during create or upsert operations. When set, the provider MUST automatically remove the document after the specified duration.
+  Item TTL is explicit per write: building a client configuration with `ttlSeconds` in `defaultOptions` MUST fail with `IllegalArgumentException`. Omitting the request TTL MUST NOT add an SDK item TTL or disable the store's expiry policy.
 - **FR-057**: Row-level TTL MUST be a capability-gated feature. When TTL is set on a provider that does not support row-level TTL, the SDK MUST raise a clear error indicating the capability is unavailable.
 - **FR-058**: When reading a document, the SDK MUST return available document metadata — including approximate remaining TTL (when set) and last write timestamp — in a portable metadata envelope alongside the document payload.
 - **FR-059**: Document metadata retrieval MUST be optional and opt-in. Applications that do not request metadata MUST NOT incur additional overhead or behavioral changes.

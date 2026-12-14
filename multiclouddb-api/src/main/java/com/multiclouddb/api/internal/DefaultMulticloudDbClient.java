@@ -62,7 +62,6 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     private final MulticloudDbProviderClient providerClient;
     private final MulticloudDbClientConfig config;
     private final BinaryOperator<OperationOptions> mergeOptions;
-    private final OperationOptions defaultsWithoutTtl;
     private final Clock clock;
     private final LongSupplier nanoTime;
     private volatile ExpressionTranslator expressionTranslator;
@@ -88,9 +87,6 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
         this.providerClient = Objects.requireNonNull(providerClient, "providerClient");
         this.config = Objects.requireNonNull(config, "config");
         this.mergeOptions = Objects.requireNonNull(mergeOptions, "mergeOptions");
-        OperationOptions defaults = config.defaultOptions();
-        this.defaultsWithoutTtl = defaults.ttlSeconds() == null ? defaults : OperationOptions.builder()
-                .timeout(defaults.timeout()).includeMetadata(defaults.includeMetadata()).build();
         this.clock = Objects.requireNonNull(clock, "clock");
         this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
     }
@@ -102,16 +98,16 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
         this.expressionTranslator = translator;
     }
 
-    private OperationOptions resolveOptions(OperationOptions options, OperationOptions defaults) {
+    private OperationOptions resolveOptions(OperationOptions options) {
         Objects.requireNonNull(options, "options must not be null; omit the options argument to use client defaults");
-        return mergeOptions.apply(options, defaults);
+        return mergeOptions.apply(options, config.defaultOptions());
     }
 
     @Override
     public OperationResponse<Void> create(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
         return observe(OperationNames.CREATE, start -> {
             checkOpen(OperationNames.CREATE);
-            OperationOptions effectiveOptions = resolveOptions(options, config.defaultOptions());
+            OperationOptions effectiveOptions = resolveOptions(options);
             try {
                 DocumentValidator.validate(document, OperationNames.CREATE);
                 OperationResponse<Void> result = providerClient.create(address, key, document, effectiveOptions);
@@ -130,7 +126,7 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public OperationResponse<DocumentResult> read(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         return observe(OperationNames.READ, start -> {
             checkOpen(OperationNames.READ);
-            OperationOptions effectiveOptions = resolveOptions(options, defaultsWithoutTtl);
+            OperationOptions effectiveOptions = resolveOptions(options);
             try {
                 OperationResponse<DocumentResult> result = providerClient.read(address, key, effectiveOptions);
                 LOG.debug("read completed: address={}, key={}, found={}, duration={}ms",
@@ -149,7 +145,7 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public OperationResponse<Void> update(ResourceAddress address, MulticloudDbKey key, Map<String, Object> fields, OperationOptions options) {
         return observe(OperationNames.UPDATE, start -> {
             checkOpen(OperationNames.UPDATE);
-            OperationOptions effectiveOptions = resolveOptions(options, defaultsWithoutTtl);
+            OperationOptions effectiveOptions = resolveOptions(options);
             try {
                 DocumentValidator.validate(fields, OperationNames.UPDATE);
                 PartialUpdateValidator.validate(fields, effectiveOptions);
@@ -171,7 +167,7 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public OperationResponse<Void> upsert(ResourceAddress address, MulticloudDbKey key, Map<String, Object> document, OperationOptions options) {
         return observe(OperationNames.UPSERT, start -> {
             checkOpen(OperationNames.UPSERT);
-            OperationOptions effectiveOptions = resolveOptions(options, config.defaultOptions());
+            OperationOptions effectiveOptions = resolveOptions(options);
             try {
                 DocumentValidator.validate(document, OperationNames.UPSERT);
                 OperationResponse<Void> result = providerClient.upsert(address, key, document, effectiveOptions);
@@ -190,7 +186,7 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public OperationResponse<Void> delete(ResourceAddress address, MulticloudDbKey key, OperationOptions options) {
         return observe(OperationNames.DELETE, start -> {
             checkOpen(OperationNames.DELETE);
-            OperationOptions effectiveOptions = resolveOptions(options, defaultsWithoutTtl);
+            OperationOptions effectiveOptions = resolveOptions(options);
             try {
                 OperationResponse<Void> result = providerClient.delete(address, key, effectiveOptions);
                 LOG.debug("delete completed: address={}, key={}, duration={}ms",
@@ -208,7 +204,7 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
     public OperationResponse<QueryPage> query(ResourceAddress address, QueryRequest query, OperationOptions options) {
         return observe(OperationNames.QUERY, start -> {
             checkOpen(OperationNames.QUERY);
-            OperationOptions effectiveOptions = resolveOptions(options, defaultsWithoutTtl);
+            OperationOptions effectiveOptions = resolveOptions(options);
             try {
                 OperationResponse<QueryPage> response;
 
@@ -369,7 +365,7 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
             checkOpen(OperationNames.READ_CHANGES);
             Objects.requireNonNull(address, "address");
             Objects.requireNonNull(cursor, "cursor");
-            OperationOptions effectiveOptions = resolveOptions(options, defaultsWithoutTtl);
+            OperationOptions effectiveOptions = resolveOptions(options);
             checkCapability(Capability.CHANGE_FEED,
                     OperationNames.READ_CHANGES,
                     "Change feed is not supported by provider " + config.provider().id());

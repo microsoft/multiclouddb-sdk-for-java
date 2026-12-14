@@ -32,7 +32,7 @@ class DefaultMulticloudDbClientOptionsTest {
     private final DefaultMulticloudDbClient client = new DefaultMulticloudDbClient(provider,
             MulticloudDbClientConfig.builder().provider(ProviderId.COSMOS)
                     .defaultOptions(OperationOptions.builder().timeout(BASE_TIMEOUT)
-                            .ttlSeconds(60).includeMetadata(true).build()).build(), MERGE_OPTIONS);
+                            .includeMetadata(true).build()).build(), MERGE_OPTIONS);
     private final ArgumentCaptor<OperationOptions> options = ArgumentCaptor.forClass(OperationOptions.class);
 
     @Test
@@ -58,32 +58,32 @@ class DefaultMulticloudDbClientOptionsTest {
     }
 
     @Test
-    void onlyCreateAndUpsertInheritItemTtlAndPartialUpdateStillRejectsExplicitTtl() {
+    void itemTtlAppliesOnlyToTheWriteThatSpecifiesIt() {
         when(provider.create(any(), any(), any(), any())).thenReturn(response(null));
         when(provider.upsert(any(), any(), any(), any())).thenReturn(response(null));
         when(provider.update(any(), any(), any(), any())).thenReturn(response(null));
         when(provider.capabilities()).thenReturn(new CapabilitySet(List.of(Capability.PARTIAL_UPDATE_CAP)));
         var explicitTtl = OperationOptions.builder().ttlSeconds(10).build();
 
-        client.create(ADDRESS, KEY, DOC);
-        client.upsert(ADDRESS, KEY, DOC, OperationOptions.withTimeout(OTHER_TIMEOUT));
+        client.create(ADDRESS, KEY, DOC, explicitTtl);
         client.upsert(ADDRESS, KEY, DOC, explicitTtl);
+        client.upsert(ADDRESS, KEY, DOC, OperationOptions.withTimeout(OTHER_TIMEOUT));
         client.update(ADDRESS, KEY, DOC);
         var error = assertThrows(MulticloudDbException.class, () -> client.update(ADDRESS, KEY, DOC, explicitTtl));
         assertEquals(MulticloudDbErrorCategory.INVALID_REQUEST, error.error().category());
         assertEquals("partial_update_ttl_option", error.error().providerDetails().get("reason"));
 
         verify(provider, times(2)).upsert(eq(ADDRESS), eq(KEY), eq(DOC), options.capture());
-        assertOptions(options.getAllValues().get(0), OTHER_TIMEOUT, 60, true);
-        assertOptions(options.getValue(), BASE_TIMEOUT, 10, true);
+        assertOptions(options.getAllValues().get(0), BASE_TIMEOUT, 10, true);
+        assertOptions(options.getValue(), OTHER_TIMEOUT, null, true);
         verify(provider).create(eq(ADDRESS), eq(KEY), eq(DOC), options.capture());
-        assertOptions(options.getValue(), BASE_TIMEOUT, 60, true);
+        assertOptions(options.getValue(), BASE_TIMEOUT, 10, true);
         verify(provider).update(eq(ADDRESS), eq(KEY), eq(DOC), options.capture());
         assertOptions(options.getValue(), BASE_TIMEOUT, null, true);
     }
 
     @Test
-    void deleteQueryAndChangeFeedReceiveDefaultsWithoutInheritingTtl() {
+    void deleteQueryAndChangeFeedReceiveConfiguredDefaults() {
         var cursor = ChangeFeedCursor.now();
         var query = QueryRequest.builder().nativeExpression("SELECT * FROM items").build();
         var portable = QueryRequest.builder().expression("price = @p").parameter("p", 1).build();

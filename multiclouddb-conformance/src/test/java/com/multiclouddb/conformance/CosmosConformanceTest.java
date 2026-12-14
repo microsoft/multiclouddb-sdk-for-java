@@ -46,7 +46,7 @@ class CosmosConformanceTest extends CrudConformanceTests {
     @Override
     protected void assertStoredTtl(DocumentResult item, Integer seconds, long writeStart, long writeEnd) {
         if (seconds == null) {
-            assertFalse(item.document().containsKey("ttl"), "Partial update must not add an item TTL");
+            assertFalse(item.document().containsKey("ttl"), "Unexpected persisted item TTL");
         } else {
             var stored = assertInstanceOf(Number.class, item.document().get("ttl"));
             assertEquals(seconds.doubleValue(), stored.doubleValue());

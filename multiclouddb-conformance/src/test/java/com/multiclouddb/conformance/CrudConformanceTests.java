@@ -289,18 +289,18 @@ public abstract class CrudConformanceTests {
     }
 
     @Test
-    void defaultOptionsPersistTtlOnCreateAndReplacementUpsert() throws Exception {
+    void defaultOptionsApplyItemTtlOnlyWhenTheWriteSpecifiesIt() throws Exception {
         assumeTrue(client.capabilities().isSupported(Capability.ROW_LEVEL_TTL));
-        int ttl = 3600;
         var key = ConformanceHarness.uniqueKey("defaults-write-ttl");
         var address = getAddress();
-        try (var configured = createClient(OperationOptions.builder().ttlSeconds(ttl).build())) {
-            writeAndCheckTtl(key, "created", ttl,
-                    () -> configured.create(address, key, Map.of("status", "created")));
-            writeAndCheckTtl(key, "overridden", 600,
-                    () -> configured.upsert(address, key, Map.of("status", "overridden"),
+        try (var configured = createClient(OperationOptions.builder().includeMetadata(true).build())) {
+            writeAndCheckTtl(key, "created", 3600,
+                    () -> configured.create(address, key, Map.of("status", "created"),
+                            OperationOptions.builder().ttlSeconds(3600).build()));
+            writeAndCheckTtl(key, "shorter", 600,
+                    () -> configured.upsert(address, key, Map.of("status", "shorter"),
                             OperationOptions.builder().ttlSeconds(600).build()));
-            writeAndCheckTtl(key, "replaced", ttl,
+            writeAndCheckTtl(key, "replaced", null,
                     () -> configured.upsert(address, key, Map.of("status", "replaced"),
                             OperationOptions.withTimeout(Duration.ofSeconds(5))));
         } finally {
@@ -309,12 +309,13 @@ public abstract class CrudConformanceTests {
     }
 
     @Test
-    void defaultOptionsDoNotSetTtlOnPartialUpdate() throws Exception {
+    void defaultOptionsDoNotAddItemTtlToAnOrdinaryCreateOrPartialUpdate() throws Exception {
         assumeTrue(client.capabilities().isSupported(Capability.PARTIAL_UPDATE));
         var key = ConformanceHarness.uniqueKey("defaults-update-ttl");
         var address = getAddress();
-        try (var configured = createClient(OperationOptions.builder().ttlSeconds(3600).build())) {
-            client.create(address, key, Map.of("status", "seed"));
+        try (var configured = createClient(OperationOptions.builder().includeMetadata(true).build())) {
+            writeAndCheckTtl(key, "seed", null,
+                    () -> configured.create(address, key, Map.of("status", "seed")));
             writeAndCheckTtl(key, "patched", null,
                     () -> configured.update(address, key, Map.of("status", "patched")));
         } finally {

@@ -15,9 +15,9 @@ import java.util.Objects;
  * Change Feed is not covered. A timed-out write may already have committed.
  * Use {@link #builder()} for the full set of options; the static
  * factory methods {@link #defaults()} and {@link #withTimeout(Duration)} are
- * backward-compatible shortcuts. A request inherits client defaults for fields
- * it does not set. An explicit {@code includeMetadata(false)} overrides a
- * client default of {@code true}.
+ * backward-compatible shortcuts. A request inherits unset timeout and metadata
+ * settings from the client. An explicit {@code includeMetadata(false)} overrides
+ * a client default of {@code true}. Item TTL is per write, never a client default.
  */
 public final class OperationOptions {
 
@@ -56,8 +56,8 @@ public final class OperationOptions {
     }
 
     /**
-     * Fills unset fields from {@code defaults}, without modifying either options object.
-     * A non-null timeout or TTL and an explicitly set metadata flag take precedence.
+     * Fills unset timeout and metadata settings from the validated client defaults.
+     * The TTL comes only from this request.
      *
      * @param defaults fallback values for unspecified fields
      * @return the combined options
@@ -70,8 +70,7 @@ public final class OperationOptions {
         if (timeout == null && ttlSeconds == null && includeMetadata == null) {
             return defaults;
         }
-        return new OperationOptions(timeout != null ? timeout : defaults.timeout,
-                ttlSeconds != null ? ttlSeconds : defaults.ttlSeconds,
+        return new OperationOptions(timeout != null ? timeout : defaults.timeout, ttlSeconds,
                 includeMetadata != null ? includeMetadata : defaults.includeMetadata);
     }
 
@@ -120,7 +119,8 @@ public final class OperationOptions {
         }
 
         /**
-         * Sets a document TTL for create/upsert operations.
+         * Sets the document TTL for this create/upsert request. It cannot be
+         * used as a client default or assigned by a partial update.
          *
          * @param ttlSeconds time-to-live in seconds (must be >= 1)
          * @return this builder

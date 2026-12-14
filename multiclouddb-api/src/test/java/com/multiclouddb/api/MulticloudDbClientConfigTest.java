@@ -34,6 +34,19 @@ class MulticloudDbClientConfigTest {
     }
 
     @Test
+    void clientDefaultsRejectItemTtlAtBuildTime() {
+        var ttl = OperationOptions.builder().ttlSeconds(60).build();
+        var mixed = OperationOptions.builder().timeout(Duration.ofSeconds(2))
+                .includeMetadata(true).ttlSeconds(60).build();
+        for (var options : List.of(ttl, mixed)) {
+            var builder = MulticloudDbClientConfig.builder().provider(ProviderId.COSMOS).defaultOptions(options);
+            var error = assertThrows(IllegalArgumentException.class, builder::build);
+            assertTrue(error.getMessage().contains("ttlSeconds"));
+            assertTrue(error.getMessage().contains("create() or upsert()"));
+        }
+    }
+
+    @Test
     void fullConfig() {
         MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
                 .provider(ProviderId.DYNAMO)

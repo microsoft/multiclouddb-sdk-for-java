@@ -1159,7 +1159,7 @@ Names are not trimmed and must be non-blank and at most 50,000 UTF-8 bytes.
 Names starting with `_` are reserved, as are `id`, `partitionKey`, `sortKey`,
 `ttl`, `ttlExpiry`, and `data` (case-insensitive). Invalid fields or an explicitly
 supplied `ttlSeconds` option fail with `INVALID_REQUEST` before the capability
-check. A client-default TTL is not applied to `update()`.
+check.
 
 [Native size limits](#document-size-enforcement) apply to the resulting item.
 If a read returns stale data or no document after a successful update, retry only
@@ -2198,11 +2198,10 @@ The portable 24-hour baseline incurs no extra cost on any provider.
 ---
 ## Document TTL (Time-to-Live)
 
-On `create()` and `upsert()`, the SDK uses the request's positive `ttlSeconds`
-or, if omitted, the [client's default TTL](configuration.md#operation-defaults-and-request-overrides).
-An `upsert()` replaces the whole item; it is not a TTL-only edit. If neither
-the request nor the client specifies a TTL, the SDK does not add one. The
-store's own expiry policy still applies.
+Set a positive `ttlSeconds` on each `create()` or `upsert()` that needs an
+item TTL. If you omit it, the SDK does not add a TTL; the store's own expiry
+policy still applies. An `upsert()` replaces the whole item, so specify the
+TTL again if the replacement needs one. TTL is not a [client default](configuration.md#operation-defaults-and-request-overrides).
 
 ### Prerequisite: Enable Container-Level TTL
 
@@ -2244,8 +2243,8 @@ if (client.capabilities().isSupported(Capability.ROW_LEVEL_TTL)) {
 
 ### TTL on partial updates
 
-A partial `update()` does not inherit the client TTL. Passing `ttlSeconds`
-explicitly or including `ttl` or `ttlExpiry` among the updated fields fails with `INVALID_REQUEST`
+A partial `update()` cannot assign an item TTL. Passing `ttlSeconds` or
+including `ttl` or `ttlExpiry` among the updated fields fails with `INVALID_REQUEST`
 before the provider is called. [Native Cosmos DB Patch](https://learn.microsoft.com/en-us/azure/cosmos-db/partial-document-update-faq)
 can change `/ttl`; that operation is not exposed by the portable API.
 

@@ -61,12 +61,12 @@ own, just like `OperationOptions.builder().build()`. Passing either is the same
 as leaving out the options argument. Do not pass `null` instead: the client
 throws `NullPointerException` before calling the provider.
 
-Set `ttlSeconds` on the client to give each `create()` or `upsert()` a default
-item lifetime in seconds. To set a TTL on only some items, leave it unset on
-the client and pass a positive value on those writes. The store must
-[have TTL enabled](guide.md#document-ttl-time-to-live) to enforce expiry.
-A [partial `update()`](guide.md#ttl-on-partial-updates) neither inherits nor
-accepts `ttlSeconds`.
+Item TTL is a per-write choice, not a client default. Pass `ttlSeconds` on
+each `create()` or `upsert()` that needs it. If `defaultOptions(...)` contains
+`ttlSeconds`, `MulticloudDbClientConfig.Builder.build()` throws
+`IllegalArgumentException` before a provider client is opened.
+See [document TTL](guide.md#document-ttl-time-to-live) for examples and the
+store settings that control expiry.
 
 #### Request timeout
 
