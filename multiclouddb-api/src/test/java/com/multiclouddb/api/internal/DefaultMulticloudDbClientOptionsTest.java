@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+import static com.multiclouddb.api.TestOperationOptions.MERGE_OPTIONS;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -31,8 +32,14 @@ class DefaultMulticloudDbClientOptionsTest {
     private final DefaultMulticloudDbClient client = new DefaultMulticloudDbClient(provider,
             MulticloudDbClientConfig.builder().provider(ProviderId.COSMOS)
                     .defaultOptions(OperationOptions.builder().timeout(BASE_TIMEOUT)
-                            .ttlSeconds(60).includeMetadata(true).build()).build());
+                            .ttlSeconds(60).includeMetadata(true).build()).build(), MERGE_OPTIONS);
     private final ArgumentCaptor<OperationOptions> options = ArgumentCaptor.forClass(OperationOptions.class);
+
+    @Test
+    void optionsMergingIsNotPartOfThePublicApi() {
+        assertThrows(NoSuchMethodException.class,
+                () -> OperationOptions.class.getMethod("withDefaults", OperationOptions.class));
+    }
 
     @Test
     void readInheritsUntouchedFieldsAndHonorsExplicitFalseForOneCallOnly() {

@@ -95,7 +95,8 @@ public final class MulticloudDbClientFactory {
                     throw rethrow;
                 }
 
-                DefaultMulticloudDbClient client = new DefaultMulticloudDbClient(providerClient, config);
+                DefaultMulticloudDbClient client = new DefaultMulticloudDbClient(
+                        providerClient, config, OperationOptions::withDefaults);
 
                 ExpressionTranslator translator = adapter.createExpressionTranslator();
                 if (translator != null) {

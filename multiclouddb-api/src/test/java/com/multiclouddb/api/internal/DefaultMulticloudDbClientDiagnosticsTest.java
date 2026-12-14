@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static com.multiclouddb.api.TestOperationOptions.MERGE_OPTIONS;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -31,7 +32,8 @@ class DefaultMulticloudDbClientDiagnosticsTest {
     private static final OperationOptions OPTIONS = OperationOptions.defaults();
 
     private static DefaultMulticloudDbClient client(MulticloudDbProviderClient provider, ProviderId id) {
-        return new DefaultMulticloudDbClient(provider, MulticloudDbClientConfig.builder().provider(id).build());
+        return new DefaultMulticloudDbClient(provider,
+                MulticloudDbClientConfig.builder().provider(id).build(), MERGE_OPTIONS);
     }
 
     @Test
@@ -44,7 +46,8 @@ class DefaultMulticloudDbClientDiagnosticsTest {
             nanos.set(Duration.ofMillis(250).toNanos());
             return new OperationResponse<Void>(null, OperationDiagnostics.builder(ProviderId.DYNAMO, "create").build());
         });
-        try (var client = new DefaultMulticloudDbClient(provider, config, Clock.systemUTC(), nanos::get)) {
+        try (var client = new DefaultMulticloudDbClient(provider, config, MERGE_OPTIONS,
+                Clock.systemUTC(), nanos::get)) {
             var diagnostics = client.create(ADDRESS, KEY, Map.of(), options).diagnostics();
             assertEquals(OperationOutcome.SUCCESS, diagnostics.outcome());
             assertEquals(Duration.ofMillis(250), diagnostics.duration());
@@ -68,7 +71,7 @@ class DefaultMulticloudDbClientDiagnosticsTest {
             return new OperationResponse<DocumentResult>(null, nativeMetadata);
         });
         var client = new DefaultMulticloudDbClient(provider,
-                MulticloudDbClientConfig.builder().provider(ProviderId.DYNAMO).build(), clock, nanos::get);
+                MulticloudDbClientConfig.builder().provider(ProviderId.DYNAMO).build(), MERGE_OPTIONS, clock, nanos::get);
         var response = client.read(ADDRESS, KEY, OPTIONS);
         assertNull(response.result());
         var diag = response.diagnostics();

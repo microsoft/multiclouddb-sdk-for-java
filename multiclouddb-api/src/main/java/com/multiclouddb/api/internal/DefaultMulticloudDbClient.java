@@ -45,6 +45,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 
@@ -60,6 +61,7 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
 
     private final MulticloudDbProviderClient providerClient;
     private final MulticloudDbClientConfig config;
+    private final BinaryOperator<OperationOptions> mergeOptions;
     private final OperationOptions defaultsWithoutTtl;
     private final Clock clock;
     private final LongSupplier nanoTime;
@@ -76,14 +78,16 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
      */
     private volatile boolean closed = false;
 
-    public DefaultMulticloudDbClient(MulticloudDbProviderClient providerClient, MulticloudDbClientConfig config) {
-        this(providerClient, config, Clock.systemUTC(), System::nanoTime);
+    public DefaultMulticloudDbClient(MulticloudDbProviderClient providerClient, MulticloudDbClientConfig config,
+                                     BinaryOperator<OperationOptions> mergeOptions) {
+        this(providerClient, config, mergeOptions, Clock.systemUTC(), System::nanoTime);
     }
 
     DefaultMulticloudDbClient(MulticloudDbProviderClient providerClient, MulticloudDbClientConfig config,
-                             Clock clock, LongSupplier nanoTime) {
+                              BinaryOperator<OperationOptions> mergeOptions, Clock clock, LongSupplier nanoTime) {
         this.providerClient = Objects.requireNonNull(providerClient, "providerClient");
         this.config = Objects.requireNonNull(config, "config");
+        this.mergeOptions = Objects.requireNonNull(mergeOptions, "mergeOptions");
         OperationOptions defaults = config.defaultOptions();
         this.defaultsWithoutTtl = defaults.ttlSeconds() == null ? defaults : OperationOptions.builder()
                 .timeout(defaults.timeout()).includeMetadata(defaults.includeMetadata()).build();
@@ -98,9 +102,9 @@ public final class DefaultMulticloudDbClient implements MulticloudDbClient {
         this.expressionTranslator = translator;
     }
 
-    private static OperationOptions resolveOptions(OperationOptions options, OperationOptions defaults) {
-        return Objects.requireNonNull(options, "options must not be null; omit the options argument to use client defaults")
-                .withDefaults(defaults);
+    private OperationOptions resolveOptions(OperationOptions options, OperationOptions defaults) {
+        Objects.requireNonNull(options, "options must not be null; omit the options argument to use client defaults");
+        return mergeOptions.apply(options, defaults);
     }
 
     @Override

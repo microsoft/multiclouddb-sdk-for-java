@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static com.multiclouddb.api.TestOperationOptions.MERGE_OPTIONS;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -125,7 +126,7 @@ class DefaultMulticloudDbClientReadChangesTimeoutTest {
     }
 
     private DefaultMulticloudDbClient newClient() {
-        return new DefaultMulticloudDbClient(stubProvider(), CONFIG);
+        return new DefaultMulticloudDbClient(stubProvider(), CONFIG, MERGE_OPTIONS);
     }
 
     @Test
@@ -144,7 +145,7 @@ class DefaultMulticloudDbClientReadChangesTimeoutTest {
     void inheritedTimeoutAlsoWarns() throws Exception {
         var config = MulticloudDbClientConfig.builder().provider(ProviderId.COSMOS)
                 .defaultOptions(OperationOptions.withTimeout(Duration.ofSeconds(7))).build();
-        try (var client = new DefaultMulticloudDbClient(stubProvider(), config)) {
+        try (var client = new DefaultMulticloudDbClient(stubProvider(), config, MERGE_OPTIONS)) {
             client.readChanges(ADDR, ChangeFeedCursor.now());
             assertEquals(1, warnCount("readChanges: OperationOptions.timeout()"));
         }

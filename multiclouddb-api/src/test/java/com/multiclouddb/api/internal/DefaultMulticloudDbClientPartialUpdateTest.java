@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.multiclouddb.api.TestOperationOptions.MERGE_OPTIONS;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -134,7 +135,7 @@ class DefaultMulticloudDbClientPartialUpdateTest {
 
     private static DefaultMulticloudDbClient client(MulticloudDbProviderClient boundary, ProviderId provider) {
         return new DefaultMulticloudDbClient(boundary,
-                MulticloudDbClientConfig.builder().provider(provider).build());
+                MulticloudDbClientConfig.builder().provider(provider).build(), MERGE_OPTIONS);
     }
 
     private static void assertError(MulticloudDbException error, MulticloudDbErrorCategory category) {

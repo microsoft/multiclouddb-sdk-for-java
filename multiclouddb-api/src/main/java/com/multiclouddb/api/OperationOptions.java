@@ -62,7 +62,7 @@ public final class OperationOptions {
      * @param defaults fallback values for unspecified fields
      * @return the combined options
      */
-    public OperationOptions withDefaults(OperationOptions defaults) {
+    OperationOptions withDefaults(OperationOptions defaults) {
         Objects.requireNonNull(defaults, "defaults");
         if (defaults == DEFAULTS) {
             return this;
