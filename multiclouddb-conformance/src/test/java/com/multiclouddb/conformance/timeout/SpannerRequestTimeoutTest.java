@@ -3,6 +3,9 @@
 
 package com.multiclouddb.conformance.timeout;
 
+import com.google.api.gax.rpc.ApiCallContext;
+import com.google.auth.oauth2.AccessToken;
+import com.google.auth.oauth2.OAuth2Credentials;
 import com.google.cloud.spanner.ErrorCode;
 import com.google.cloud.spanner.SpannerException;
 import com.google.cloud.spanner.SpannerOptions;
@@ -13,7 +16,12 @@ import com.google.protobuf.Value;
 import com.google.spanner.v1.*;
 import com.multiclouddb.api.*;
 import io.grpc.Context;
+import io.grpc.Metadata;
+import io.grpc.MethodDescriptor;
 import io.grpc.Server;
+import io.grpc.ServerCall;
+import io.grpc.ServerCallHandler;
+import io.grpc.ServerInterceptor;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.grpc.stub.StreamObserver;
 import org.junit.jupiter.api.AfterEach;
@@ -25,6 +33,8 @@ import org.junit.jupiter.api.function.Executable;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -35,6 +45,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SpannerRequestTimeoutTest {
     private static final Duration RPC_TIMEOUT = Duration.ofMillis(300);
+    private static final String TEST_TOKEN = "loopback-test-only";
+    private static final Metadata.Key<String> CALLER_HEADER =
+            Metadata.Key.of("x-test-caller", Metadata.ASCII_STRING_MARSHALLER);
+    private static final Metadata.Key<String> AUTHORIZATION =
+            Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
+    private final Map<String, Boolean> receivedCallerSettings = new ConcurrentHashMap<>();
     private final AtomicInteger sessionIds = new AtomicInteger();
     private final ScheduledExecutorService replies = Executors.newSingleThreadScheduledExecutor();
     private volatile long rpcTimeoutMillis;
@@ -45,6 +61,15 @@ class SpannerRequestTimeoutTest {
     @BeforeEach
     void start() throws Exception {
         server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .intercept(new ServerInterceptor() {
+                    @Override public <Q, R> ServerCall.Listener<Q> interceptCall(
+                            ServerCall<Q, R> call, Metadata headers, ServerCallHandler<Q, R> next) {
+                        String method = call.getMethodDescriptor().getBareMethodName();
+                        receivedCallerSettings.put(method, method.equals(headers.get(CALLER_HEADER))
+                                && ("Bearer " + TEST_TOKEN).equals(headers.get(AUTHORIZATION)));
+                        return next.startCall(call, headers);
+                    }
+                })
                 .addService(new SpannerGrpc.SpannerImplBase() {
                     @Override public void batchCreateSessions(BatchCreateSessionsRequest req, StreamObserver<BatchCreateSessionsResponse> out) {
                         var result = BatchCreateSessionsResponse.newBuilder();
@@ -136,6 +161,37 @@ class SpannerRequestTimeoutTest {
 
             assertNotNull(client.read(ADDRESS, KEY).result().metadata());
             assertRpcTimeout(defaults.timeout());
+        }
+    }
+
+    @Test
+    void timedRpcsPreserveCallerCredentialsAndHeaders() throws Exception {
+        var credentials = OAuth2Credentials.create(new AccessToken(TEST_TOKEN, null));
+        var overrides = new SpannerOptions.CallContextConfigurator() {
+            @Override public <Q, R> ApiCallContext configure(ApiCallContext base, Q request, MethodDescriptor<Q, R> method) {
+                return base.withCredentials(credentials)
+                        .withExtraHeaders(Map.of(CALLER_HEADER.name(), List.of(method.getBareMethodName())))
+                        .withTimeout(org.threeten.bp.Duration.ofSeconds(3))
+                        .withStreamWaitTimeout(org.threeten.bp.Duration.ofMillis(150));
+            }
+        };
+        Context caller = Context.current().withValue(SpannerOptions.CALL_CONTEXT_CONFIGURATOR_KEY, overrides);
+        Context previous = caller.attach();
+        try (var client = open(LONG)) {
+            delayCompletion = true; // Longer than the caller's stream wait, shorter than the client timeout.
+            client.query(ADDRESS, PAGE);
+            assertEquals(Boolean.TRUE, receivedCallerSettings.get("ExecuteStreamingSql"), "query credentials and header");
+            assertRpcTimeout(LONG.timeout());
+
+            delayCompletion = false;
+            var override = Duration.ofSeconds(2);
+            client.create(ADDRESS, KEY, DOC, OperationOptions.withTimeout(override));
+            assertEquals(Boolean.TRUE, receivedCallerSettings.get("BeginTransaction"), "untargeted RPC credentials and header");
+            assertEquals(Boolean.TRUE, receivedCallerSettings.get("Commit"), "commit credentials and header");
+            assertRpcTimeout(override);
+            assertSame(caller, Context.current());
+        } finally {
+            caller.detach(previous);
         }
     }
 

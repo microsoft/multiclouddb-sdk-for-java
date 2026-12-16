@@ -36,9 +36,13 @@ import com.google.cloud.spanner.SpannerException;
 
 import java.util.Map;
 import com.google.cloud.spanner.SpannerOptions;
+import com.google.cloud.spanner.SpannerOptions.CallContextConfigurator;
+import com.google.cloud.spanner.SpannerOptions.SpannerCallContextTimeoutConfigurator;
 import com.google.cloud.spanner.Statement;
+import com.google.api.gax.rpc.ApiCallContext;
 import com.google.api.gax.rpc.FixedHeaderProvider;
 import io.grpc.Context;
+import io.grpc.MethodDescriptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -181,11 +185,30 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         var timeout = MulticloudDbProviderClient.requestTimeout(config, options);
         if (timeout == null) return () -> {};
         var duration = org.threeten.bp.Duration.ofSeconds(timeout.getSeconds(), timeout.getNano());
-        var rpcOptions = SpannerOptions.SpannerCallContextTimeoutConfigurator.create()
+        var rpcOptions = SpannerCallContextTimeoutConfigurator.create()
                 .withExecuteQueryTimeout(duration).withCommitTimeout(duration);
-        Context context = Context.current().withValue(SpannerOptions.CALL_CONTEXT_CONFIGURATOR_KEY, rpcOptions);
+        var key = SpannerOptions.CALL_CONTEXT_CONFIGURATOR_KEY;
+        var caller = key.get();
+        Context context = Context.current().withValue(key,
+                caller == null ? rpcOptions : new TimedRpcConfigurator(caller, rpcOptions));
         Context previous = context.attach();
         return () -> context.detach(previous);
+    }
+
+    private record TimedRpcConfigurator(CallContextConfigurator caller, SpannerCallContextTimeoutConfigurator timeouts)
+            implements CallContextConfigurator {
+        @Override
+        public <Q, R> ApiCallContext configure(ApiCallContext base, Q request, MethodDescriptor<Q, R> method) {
+            var settings = caller.configure(base, request, method);
+            var timeout = timeouts.configure(base, request, method);
+            if (settings == null) return timeout;
+            if (timeout == null) return settings;
+
+            // GAX withTimeout only tightens an existing value; replace just the RPC timeout.
+            var result = settings.withTimeout(null).withTimeout(timeout.getTimeout());
+            var streamWait = timeout.getStreamWaitTimeout();
+            return streamWait == null ? result : result.withStreamWaitTimeout(streamWait);
+        }
     }
 
     /**

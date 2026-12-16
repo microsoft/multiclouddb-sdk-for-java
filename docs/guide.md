@@ -538,7 +538,8 @@ or pass `OperationOptions.withTimeout(duration)` to override it for one call.
 Without either setting, the native SDK keeps its defaults. For supported CRUD
 and query requests, Cosmos DB uses its end-to-end request policy, DynamoDB uses
 `apiCallTimeout` (including retries of that AWS call), and Spanner sets timeouts
-on query and commit RPCs. Precision and retry behavior follow the native SDK.
+on query and commit RPCs without replacing caller-supplied RPC credentials or
+headers. Precision and retry behavior follow the native SDK.
 
 For DynamoDB, use **at least 1 ms** to enable the AWS API-call timer. The AWS SDK
 truncates to whole milliseconds: a positive timeout below 1 ms disables that
