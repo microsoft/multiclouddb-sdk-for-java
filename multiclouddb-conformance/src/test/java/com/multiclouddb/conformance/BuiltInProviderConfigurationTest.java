@@ -5,12 +5,17 @@ package com.multiclouddb.conformance;
 
 import com.azure.cosmos.CosmosClient;
 import com.azure.cosmos.CosmosClientBuilder;
+import com.google.cloud.spanner.DatabaseId;
 import com.google.cloud.spanner.Spanner;
 import com.google.cloud.spanner.SpannerOptions;
 import com.multiclouddb.api.MulticloudDbClientConfig;
 import com.multiclouddb.api.MulticloudDbClientFactory;
 import com.multiclouddb.api.ProviderId;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
 
@@ -62,10 +67,7 @@ class BuiltInProviderConfigurationTest {
         var connection = Map.of("projectId", "project", "instanceId", "instance", "databaseId", "database",
                 "emulatorHost", "localhost:9010", "changeStream.orders", "orders_changes");
         var sdk = mock(Spanner.class);
-        var builder = mock(SpannerOptions.Builder.class, RETURNS_SELF);
-        var options = mock(SpannerOptions.class);
-        when(builder.build()).thenReturn(options);
-        when(options.getService()).thenReturn(sdk);
+        var builder = spannerBuilder(sdk);
         try (var nativeOptions = mockStatic(SpannerOptions.class)) {
             nativeOptions.when(SpannerOptions::newBuilder).thenReturn(builder);
             for (String invalid : List.of("ProjectId", "changeStreams.orders", "changeStream.", "changeStream.  ")) {
@@ -76,6 +78,76 @@ class BuiltInProviderConfigurationTest {
             nativeOptions.verifyNoInteractions();
             assertAccepted(config(ProviderId.SPANNER, connection));
         }
+    }
+
+    @Test
+    @DisabledIfEnvironmentVariable(named = "SPANNER_EMULATOR_HOST", matches = ".*\\S.*")
+    void spannerRejectsMissingOrBlankLiveProjectBeforeBuildingTheClient() {
+        var connection = Map.of("instanceId", "instance", "databaseId", "database");
+        try (var nativeOptions = mockStatic(SpannerOptions.class)) {
+            var sdkBuilder = spannerBuilder(mock(Spanner.class));
+            nativeOptions.when(SpannerOptions::newBuilder).thenReturn(sdkBuilder);
+            for (var builder : List.of(
+                    config(ProviderId.SPANNER, connection),
+                    config(ProviderId.SPANNER, connection).connection("projectId", ""),
+                    config(ProviderId.SPANNER, connection).connection("projectId", "  "),
+                    config(ProviderId.SPANNER, connection).connection("emulatorHost", "  "))) {
+                var error = assertThrows(IllegalArgumentException.class, () -> assertAccepted(builder));
+                assertTrue(error.getMessage().contains("connection.projectId"));
+            }
+            nativeOptions.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "SPANNER_EMULATOR_HOST", matches = ".*\\S.*")
+    void spannerKeepsTheDefaultProjectForTheSdkEmulatorEnvironmentVariable() throws Exception {
+        assertSpannerProject(null, null, "test-project");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "live-project, , live-project",
+            ", localhost:9010, test-project",
+            "'  ', localhost:9010, test-project",
+            "local-project, localhost:9010, local-project"
+    })
+    void spannerUsesTheResolvedProjectForTheClientAndDatabase(
+            String projectId, String emulatorHost, String expectedProject) throws Exception {
+        assertSpannerProject(projectId, emulatorHost, expectedProject);
+    }
+
+    private static void assertSpannerProject(String projectId, String emulatorHost, String expectedProject)
+            throws Exception {
+        var config = config(ProviderId.SPANNER, Map.of("instanceId", "instance", "databaseId", "database"));
+        if (projectId != null) {
+            config.connection("projectId", projectId);
+        }
+        if (emulatorHost != null) {
+            config.connection("emulatorHost", emulatorHost);
+        }
+
+        var sdk = mock(Spanner.class);
+        var builder = spannerBuilder(sdk);
+        try (var nativeOptions = mockStatic(SpannerOptions.class)) {
+            nativeOptions.when(SpannerOptions::newBuilder).thenReturn(builder);
+            assertAccepted(config);
+            verify(builder).setProjectId(expectedProject);
+            if (emulatorHost != null) {
+                verify(builder).setEmulatorHost(emulatorHost);
+            } else {
+                verify(builder, never()).setEmulatorHost(anyString());
+            }
+            verify(sdk).getDatabaseClient(DatabaseId.of(expectedProject, "instance", "database"));
+        }
+    }
+
+    private static SpannerOptions.Builder spannerBuilder(Spanner sdk) {
+        var builder = mock(SpannerOptions.Builder.class, RETURNS_SELF);
+        var options = mock(SpannerOptions.class);
+        when(builder.build()).thenReturn(options);
+        when(options.getService()).thenReturn(sdk);
+        return builder;
     }
 
     private static MulticloudDbClientConfig.Builder config(ProviderId provider, Map<String, String> connection) {

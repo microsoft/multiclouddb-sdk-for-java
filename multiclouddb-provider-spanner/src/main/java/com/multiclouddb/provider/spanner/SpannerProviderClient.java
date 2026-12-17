@@ -49,7 +49,7 @@ import java.util.regex.Pattern;
  * <p>
  * Connection config keys:
  * <ul>
- * <li>{@code projectId} - GCP project ID</li>
+ * <li>{@code projectId} - GCP project ID (required for live connections)</li>
  * <li>{@code instanceId} - Spanner instance ID</li>
  * <li>{@code databaseId} - Spanner database ID</li>
  * <li>{@code emulatorHost} - Optional emulator host (e.g.,
@@ -174,14 +174,16 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
     /**
      * Constructs a Cloud Spanner provider client from the supplied configuration.
      * <p>
-     * If {@code connection.emulatorHost} is set (e.g. {@code localhost:9010}), the
-     * Spanner emulator is targeted instead of the live Cloud Spanner service.
+     * A non-blank {@code connection.emulatorHost} takes precedence over the Spanner SDK's
+     * {@code SPANNER_EMULATOR_HOST} environment variable. Only emulator connections
+     * default a missing or blank project ID to {@code test-project}.
      * Application Default Credentials are used when connecting to the live service;
      * no explicit credential config is needed when running on GCP with a service account.
      *
      * @param config client configuration carrying connection, auth, and options
-     * @throws IllegalArgumentException if {@code connection.instanceId} or
-     *         {@code connection.databaseId} is missing or blank, or a connection or auth key is unsupported
+     * @throws IllegalArgumentException if the instance or database ID is missing or blank,
+     *         a live connection has no non-blank {@code connection.projectId},
+     *         or a connection or auth key is unsupported
      * @throws MulticloudDbException with category {@code UNSUPPORTED_CAPABILITY}
      *         if extended Change Feed retention is requested while unsupported
      */
@@ -198,7 +200,6 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         }
         validateConfigKeys(config);
         this.config = config;
-        this.projectId = config.connection().getOrDefault(SpannerConstants.CONFIG_PROJECT_ID, SpannerConstants.CONFIG_PROJECT_ID_DEFAULT);
         this.instanceId = config.connection().get(SpannerConstants.CONFIG_INSTANCE_ID);
         this.databaseId = config.connection().get(SpannerConstants.CONFIG_DATABASE_ID);
         String emulatorHost = config.connection().get(SpannerConstants.CONFIG_EMULATOR_HOST);
@@ -210,6 +211,17 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
         if (databaseId == null || databaseId.isBlank()) {
             throw new IllegalArgumentException(SpannerConstants.ERR_DATABASE_ID_REQUIRED);
         }
+
+        String configuredProjectId = config.connection().get(SpannerConstants.CONFIG_PROJECT_ID);
+        if (configuredProjectId == null || configuredProjectId.isBlank()) {
+            // The Spanner SDK reads SPANNER_EMULATOR_HOST when we do not set a host on the builder.
+            String host = emulatorMode ? emulatorHost : System.getenv("SPANNER_EMULATOR_HOST");
+            if (host == null || host.isBlank()) {
+                throw new IllegalArgumentException(SpannerConstants.ERR_PROJECT_ID_REQUIRED);
+            }
+            configuredProjectId = SpannerConstants.CONFIG_PROJECT_ID_DEFAULT;
+        }
+        this.projectId = configuredProjectId;
 
         SpannerOptions.Builder builder = SpannerOptions.newBuilder()
                 .setProjectId(projectId)

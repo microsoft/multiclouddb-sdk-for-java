@@ -437,10 +437,10 @@ selection policy, not a negotiated Gateway version. See the
 
 | Key | Value |
 |-----|-------|
-| `multiclouddb.connection.projectId` | GCP project ID |
+| `multiclouddb.connection.projectId` | Required for live Spanner connections. A missing or blank project ID defaults to `test-project` only when `emulatorHost` or `SPANNER_EMULATOR_HOST` is non-blank. |
 | `multiclouddb.connection.instanceId` | Spanner instance ID |
 | `multiclouddb.connection.databaseId` | Spanner database ID |
-| `multiclouddb.connection.emulatorHost` | `localhost:9010` (Spanner Emulator) or omit for GCP |
+| `multiclouddb.connection.emulatorHost` | For example, `localhost:9010`. Leave both this setting and `SPANNER_EMULATOR_HOST` unset for GCP. |
 
 ---
 

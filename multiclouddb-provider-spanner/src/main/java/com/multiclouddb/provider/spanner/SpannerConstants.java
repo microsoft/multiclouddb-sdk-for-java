@@ -31,7 +31,7 @@ public final class SpannerConstants {
     /** Connection config key for the Spanner emulator host (e.g. {@code localhost:9010}). */
     public static final String CONFIG_EMULATOR_HOST = "emulatorHost";
 
-    /** Default project ID used when {@code projectId} is not configured. */
+    /** Default emulator project ID when {@code projectId} is missing or blank. */
     public static final String CONFIG_PROJECT_ID_DEFAULT = "test-project";
 
     // ── Document / column names ───────────────────────────────────────────────
@@ -114,6 +114,9 @@ public final class SpannerConstants {
     public static final String DIAG_PREFIX = "spanner.diagnostics";
 
     // ── Error / validation messages ───────────────────────────────────────────
+
+    static final String ERR_PROJECT_ID_REQUIRED =
+            "Spanner " + CONFIG_CONNECTION_SECTION + "." + CONFIG_PROJECT_ID + " is required for live connections";
 
     /** Error thrown when instanceId config key is absent or blank. */
     public static final String ERR_INSTANCE_ID_REQUIRED =
