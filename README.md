@@ -769,6 +769,9 @@ provider emulator, verifying portable behavior with real data.
 > queryNonexistentPartition) that validate the `QueryRequest.partitionKey()`
 > API across all providers.
 
+For live Cosmos DB validation in Azure DevOps, see the
+[live Cosmos pipeline runbook](scripts/live-cosmos/README.md).
+
 ---
 
 ## Project Structure
