@@ -52,6 +52,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- Report credential lookup and known token/signature errors as `AUTHENTICATION_FAILED`,
+  and socket timeouts or connection resets as `TRANSIENT_FAILURE`.
+  ([PR #166](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/166))
 - Treat invalid native capacity as unavailable without failing successful operations.
   ([PR #133](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/133))
 - Decode exponent-only numbers (for example `1E+3`) as Double in reads, queries

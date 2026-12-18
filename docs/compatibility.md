@@ -87,18 +87,22 @@ The raw HTTP or gRPC status code is also available via `error.statusCode()`.
 
 | Category  | Cosmos DB  | DynamoDB  | Spanner  |
 |-----------|------------|-----------|----------|
-| `INVALID_REQUEST`  | HTTP 400, 413  | ValidationException, HTTP 400  | INVALID_ARGUMENT, FAILED_PRECONDITION  |
-| `AUTHENTICATION_FAILED`  | HTTP 401  | UnrecognizedClientException, HTTP 401/403  | UNAUTHENTICATED  |
+| `INVALID_REQUEST`  | HTTP 400, 413  | ValidationException, HTTP 400 fallback  | INVALID_ARGUMENT, FAILED_PRECONDITION  |
+| `AUTHENTICATION_FAILED`  | HTTP 401  | Credential resolution failure, UnrecognizedClientException, known token/signature errors, HTTP 401/403 fallback  | UNAUTHENTICATED  |
 | `AUTHORIZATION_FAILED`  | HTTP 403  | AccessDeniedException  | PERMISSION_DENIED  |
 | `NOT_FOUND`  | HTTP 404  | ResourceNotFoundException, HTTP 404; update existence-condition failure | NOT_FOUND  |
 | `CONFLICT` (409 - duplicate key)  | HTTP 409  | `ConditionalCheckFailedException` from `create()` - `attribute_not_exists` guard fails when the item already exists  | ALREADY_EXISTS  |
 | `CONFLICT` (412 - precondition)  | HTTP 412  | Other native conditional failures¹ | ABORTED  |
 | `THROTTLED`  | HTTP 429  | ProvisionedThroughputExceededException, ThrottlingException  | RESOURCE_EXHAUSTED  |
-| `TRANSIENT_FAILURE`  | HTTP 449, 500, 502, 503  | HTTP 500–5xx  | UNAVAILABLE  |
+| `TRANSIENT_FAILURE`  | HTTP 449, 500, 502, 503  | Socket timeouts/connection failures, HTTP 500/502/503  | UNAVAILABLE, natively retryable INTERNAL transport failures  |
 | `PERMANENT_FAILURE`  | -  | ItemCollectionSizeLimitExceededException  | -  |
 | `UNSUPPORTED_CAPABILITY`  | HTTP 400 with AVAD-not-enabled fingerprint (`providerDetails.reason="avad_not_enabled"`)  | `InvalidArgumentException` / `ResourceNotFoundException` for streams not enabled (`reason="stream_not_enabled"`)  | UNIMPLEMENTED, plus change-stream-not-provisioned (`reason="stream_not_enabled"`)  |
 | `CURSOR_EXPIRED` (change-feed) | HTTP 410 GONE (`reason="PROVIDER_TRIMMED"`)  | `TrimmedDataAccessException` (`reason="PROVIDER_TRIMMED"`), `ExpiredIteratorException` (`reason="ITERATOR_EXPIRED"`)  | `INVALID_ARGUMENT` / `OUT_OF_RANGE` / `NOT_FOUND` for partition outside retention (`reason="PROVIDER_TRIMMED"`)  |
-| `PROVIDER_ERROR`  | Other  | Other  | INTERNAL, Other  |
+| `PROVIDER_ERROR`  | Other  | Other  | Non-retryable INTERNAL, other unmapped errors  |
+
+Spanner's retry hint for an ordinary `RESOURCE_EXHAUSTED` failure is true only
+when the server supplies a positive retry delay. A missing delay alone does not
+identify the cause. See [Error Handling](guide.md#error-handling) before retrying writes.
 
 Document size limits depend on the provider. The SDK does not check payload size before sending a write. If a write fails because the payload is too large, reduce the payload or split the data across multiple documents before retrying; retrying the same payload will not resolve the error.
 

@@ -7,10 +7,20 @@ import com.multiclouddb.api.MulticloudDbError;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
 import com.multiclouddb.api.MulticloudDbException;
 import com.multiclouddb.api.ProviderId;
+import software.amazon.awssdk.core.exception.AbortedException;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
+import software.amazon.awssdk.core.exception.NonRetryableException;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.dynamodb.model.DynamoDbException;
 
+import javax.net.ssl.SSLHandshakeException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Maps DynamoDB exceptions to portable {@link MulticloudDbException} instances.
@@ -20,36 +30,63 @@ public final class DynamoErrorMapper {
     private DynamoErrorMapper() {
     }
 
+    static MulticloudDbException map(SdkException e, String operation) {
+        if (e instanceof DynamoDbException serviceError) {
+            return map(serviceError, operation);
+        }
+        MulticloudDbErrorCategory category = clientErrorCategory(e);
+        return new MulticloudDbException(new MulticloudDbError(category, e.getMessage(),
+                ProviderId.DYNAMO, operation, category.equals(MulticloudDbErrorCategory.TRANSIENT_FAILURE),
+                Map.of("exceptionType", e.getClass().getName())), e);
+    }
+
+    private static MulticloudDbErrorCategory clientErrorCategory(SdkException e) {
+        boolean socketFailure = false;
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable cause = e; cause != null && visited.add(cause); cause = cause.getCause()) {
+            if (cause instanceof DynamoDefaultCredentialsProvider.ResolutionFailure) {
+                return MulticloudDbErrorCategory.AUTHENTICATION_FAILED;
+            }
+            if (cause instanceof SSLHandshakeException || cause instanceof InterruptedException
+                    || cause instanceof AbortedException || cause instanceof ApiCallTimeoutException
+                    || cause instanceof NonRetryableException) {
+                return MulticloudDbErrorCategory.PROVIDER_ERROR;
+            }
+            if (cause instanceof SocketTimeoutException || cause instanceof SocketException) {
+                socketFailure = true;
+            }
+        }
+        return socketFailure ? MulticloudDbErrorCategory.TRANSIENT_FAILURE : MulticloudDbErrorCategory.PROVIDER_ERROR;
+    }
+
     public static MulticloudDbException map(DynamoDbException e, String operation) {
         int httpStatus = e.statusCode();
-        MulticloudDbErrorCategory category = mapCategory(e);
-        boolean retryable = isRetryable(e);
-
+        var awsDetails = e.awsErrorDetails();
+        String errorCode = awsDetails == null ? null : awsDetails.errorCode();
         Map<String, String> details = new LinkedHashMap<>();
-        if (e.awsErrorDetails() != null) {
-            details.put("errorCode", e.awsErrorDetails().errorCode());
-            details.put("serviceName", e.awsErrorDetails().serviceName());
+        if (errorCode != null) {
+            details.put("errorCode", errorCode);
+        }
+        if (awsDetails != null && awsDetails.serviceName() != null) {
+            details.put("serviceName", awsDetails.serviceName());
         }
         if (e.requestId() != null) {
             details.put("requestId", e.requestId());
         }
 
         MulticloudDbError error = new MulticloudDbError(
-                category,
+                mapCategory(errorCode == null ? "" : errorCode, httpStatus),
                 e.getMessage(),
                 ProviderId.DYNAMO,
                 operation,
-                retryable,
+                isRetryable(e),
                 httpStatus,
                 details);
         return new MulticloudDbException(error, e)
                 .withDiagnostics(DynamoDiagnosticsMapper.from(e, operation));
     }
 
-    private static MulticloudDbErrorCategory mapCategory(DynamoDbException e) {
-        int statusCode = e.statusCode();
-        String errorCode = e.awsErrorDetails() != null ? e.awsErrorDetails().errorCode() : "";
-
+    private static MulticloudDbErrorCategory mapCategory(String errorCode, int statusCode) {
         // Map by error code first for precision
         return switch (errorCode) {
             // ConditionalCheckFailedException has two semantics depending on which operation raised it:
@@ -62,7 +99,9 @@ public final class DynamoErrorMapper {
             case "ResourceNotFoundException" -> MulticloudDbErrorCategory.NOT_FOUND;
             case "ValidationException" -> MulticloudDbErrorCategory.INVALID_REQUEST;
             case "AccessDeniedException" -> MulticloudDbErrorCategory.AUTHORIZATION_FAILED;
-            case "UnrecognizedClientException" -> MulticloudDbErrorCategory.AUTHENTICATION_FAILED;
+            case "UnrecognizedClientException", "ExpiredTokenException", "MissingAuthenticationTokenException",
+                    "IncompleteSignatureException", "InvalidSignatureException" ->
+                MulticloudDbErrorCategory.AUTHENTICATION_FAILED;
             case "ProvisionedThroughputExceededException",
                     "ThrottlingException",
                     "RequestLimitExceeded" ->
