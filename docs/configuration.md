@@ -23,8 +23,9 @@ on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need non
 
 ### Request timeout
 
-Set the default timeout that the adapters pass to the native SDK for supported
-CRUD and query requests. A per-request timeout overrides it for that call only.
+Set a default **native request timeout** for CRUD and query calls. A per-call
+timeout overrides it for that call only. The timeout does not cover the entire
+`MulticloudDbClient` call, which can take longer and still succeed.
 
 ```java
 var config = MulticloudDbClientConfig.builder()
@@ -34,9 +35,9 @@ var config = MulticloudDbClientConfig.builder()
         .build();
 
 try (var client = MulticloudDbClientFactory.create(config)) {
-    client.read(address, key); // two seconds
+    client.read(address, key); // AWS API call timeout: 2 seconds
     client.read(address, key, OperationOptions.withTimeout(Duration.ofSeconds(5)));
-    client.read(address, key); // two seconds again
+    client.read(address, key); // AWS API call timeout: 2 seconds again
 }
 ```
 
