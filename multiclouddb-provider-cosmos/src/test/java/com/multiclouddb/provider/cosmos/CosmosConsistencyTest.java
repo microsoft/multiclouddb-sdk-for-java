@@ -5,12 +5,12 @@ package com.multiclouddb.provider.cosmos;
 
 import com.azure.core.credential.TokenCredential;
 import com.azure.cosmos.ConsistencyLevel;
-import com.azure.cosmos.CosmosClient;
+import com.azure.cosmos.CosmosAsyncClient;
 import com.azure.cosmos.CosmosClientBuilder;
 import com.azure.identity.DefaultAzureCredential;
 import com.azure.identity.DefaultAzureCredentialBuilder;
-import com.azure.cosmos.CosmosDatabase;
-import com.azure.cosmos.CosmosContainer;
+import com.azure.cosmos.CosmosAsyncDatabase;
+import com.azure.cosmos.CosmosAsyncContainer;
 import com.azure.cosmos.models.CosmosItemRequestOptions;
 import com.azure.cosmos.models.CosmosPatchItemRequestOptions;
 import com.azure.cosmos.models.CosmosPatchOperations;
@@ -18,7 +18,7 @@ import com.azure.cosmos.models.CosmosItemResponse;
 import com.azure.cosmos.models.CosmosQueryRequestOptions;
 import com.azure.cosmos.models.PartitionKey;
 import com.azure.cosmos.models.SqlQuerySpec;
-import com.azure.cosmos.util.CosmosPagedIterable;
+import com.azure.cosmos.util.CosmosPagedFlux;
 import com.multiclouddb.api.MulticloudDbClientConfig;
 import com.multiclouddb.api.ProviderId;
 import com.multiclouddb.api.ResourceAddress;
@@ -26,12 +26,13 @@ import com.multiclouddb.api.MulticloudDbKey;
 import com.multiclouddb.api.QueryRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Mono;
+import reactor.core.publisher.Flux;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -79,20 +80,20 @@ class CosmosConsistencyTest {
             // Explicit no-op client stub: construction-only tests don't invoke operations,
             // but stubbing explicitly prevents silent NullPointerException if a future test
             // accidentally calls an operation after construction.
-            CosmosClient noOpClient = mock(CosmosClient.class);
-            when(mock.buildClient()).thenReturn(noOpClient);
+            CosmosAsyncClient noOpClient = mock(CosmosAsyncClient.class);
+            when(mock.buildAsyncClient()).thenReturn(noOpClient);
         };
     }
 
     /**
-     * Builder mock setup that makes {@code buildClient()} return the supplied client mock.
+     * Builder mock setup that makes {@code buildAsyncClient()} return the supplied client mock.
      * Composes from {@link #builderDefaultAnswer()} to avoid duplicating the 7 shared stubs —
      * if a new builder call is added to the constructor, only {@code builderDefaultAnswer} needs updating.
      */
-    private MockedConstruction.MockInitializer<CosmosClientBuilder> builderAnswerWithClient(CosmosClient client) {
+    private MockedConstruction.MockInitializer<CosmosClientBuilder> builderAnswerWithClient(CosmosAsyncClient client) {
         return (mock, ctx) -> {
             builderDefaultAnswer().prepare(mock, ctx);
-            when(mock.buildClient()).thenReturn(client);
+            when(mock.buildAsyncClient()).thenReturn(client);
         };
     }
 
@@ -118,7 +119,7 @@ class CosmosConsistencyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"STRONG", "EVENTUAL", " strong ", " eventual "})
-    @DisplayName("Supported consistency override is applied before buildClient()")
+    @DisplayName("Supported consistency override is applied before buildAsyncClient()")
     void consistencyConfigCallsBuilderConsistencyLevel(String value) {
         MulticloudDbClientConfig config = MulticloudDbClientConfig.builder()
                 .provider(ProviderId.COSMOS)
@@ -136,7 +137,7 @@ class CosmosConsistencyTest {
             org.mockito.InOrder order = inOrder(builder);
             order.verify(builder).consistencyLevel(
                     ConsistencyLevel.valueOf(value.strip().toUpperCase(java.util.Locale.ROOT)));
-            order.verify(builder).buildClient();
+            order.verify(builder).buildAsyncClient();
         }
     }
 
@@ -204,7 +205,7 @@ class CosmosConsistencyTest {
 
             List<CosmosClientBuilder> builders = cosmosBuilderMocked.constructed();
             assertEquals(1, builders.size());
-            verify(builders.get(0)).buildClient();
+            verify(builders.get(0)).buildAsyncClient();
             verify(builders.get(0)).credential(mockCredential);
             verify(builders.get(0)).consistencyLevel(ConsistencyLevel.EVENTUAL);
         }
@@ -341,9 +342,9 @@ class CosmosConsistencyTest {
                 .connection(CosmosConstants.CONFIG_CONSISTENCY_LEVEL, "EVENTUAL")
                 .build();
 
-        CosmosContainer mockContainer = mock(CosmosContainer.class);
-        CosmosDatabase mockDatabase = mock(CosmosDatabase.class);
-        CosmosClient mockClient = mock(CosmosClient.class);
+        CosmosAsyncContainer mockContainer = mock(CosmosAsyncContainer.class);
+        CosmosAsyncDatabase mockDatabase = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncClient mockClient = mock(CosmosAsyncClient.class);
         when(mockClient.getDatabase(anyString())).thenReturn(mockDatabase);
         when(mockDatabase.getContainer(anyString())).thenReturn(mockContainer);
 
@@ -352,7 +353,7 @@ class CosmosConsistencyTest {
         when(mockResponse.getStatusCode()).thenReturn(200);
         when(mockContainer.readItem(anyString(), any(PartitionKey.class),
                 any(CosmosItemRequestOptions.class), eq(Map.class)))
-                .thenReturn(mockResponse);
+                .thenReturn(Mono.just(mockResponse));
 
         try (MockedConstruction<CosmosClientBuilder> ignored =
                      mockConstruction(CosmosClientBuilder.class, builderAnswerWithClient(mockClient))) {
@@ -381,9 +382,9 @@ class CosmosConsistencyTest {
                 .connection(CosmosConstants.CONFIG_KEY, DUMMY_KEY)
                 .build();
 
-        CosmosContainer mockContainer = mock(CosmosContainer.class);
-        CosmosDatabase mockDatabase = mock(CosmosDatabase.class);
-        CosmosClient mockClient = mock(CosmosClient.class);
+        CosmosAsyncContainer mockContainer = mock(CosmosAsyncContainer.class);
+        CosmosAsyncDatabase mockDatabase = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncClient mockClient = mock(CosmosAsyncClient.class);
         when(mockClient.getDatabase(anyString())).thenReturn(mockDatabase);
         when(mockDatabase.getContainer(anyString())).thenReturn(mockContainer);
 
@@ -392,7 +393,7 @@ class CosmosConsistencyTest {
         when(mockResponse.getStatusCode()).thenReturn(200);
         when(mockContainer.readItem(anyString(), any(PartitionKey.class),
                 any(CosmosItemRequestOptions.class), eq(Map.class)))
-                .thenReturn(mockResponse);
+                .thenReturn(Mono.just(mockResponse));
 
         try (MockedConstruction<CosmosClientBuilder> ignored =
                      mockConstruction(CosmosClientBuilder.class, builderAnswerWithClient(mockClient))) {
@@ -423,16 +424,16 @@ class CosmosConsistencyTest {
                 .connection(CosmosConstants.CONFIG_CONSISTENCY_LEVEL, "EVENTUAL")
                 .build();
 
-        CosmosContainer mockContainer = mock(CosmosContainer.class);
-        CosmosDatabase mockDatabase = mock(CosmosDatabase.class);
-        CosmosClient mockClient = mock(CosmosClient.class);
+        CosmosAsyncContainer mockContainer = mock(CosmosAsyncContainer.class);
+        CosmosAsyncDatabase mockDatabase = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncClient mockClient = mock(CosmosAsyncClient.class);
         when(mockClient.getDatabase(anyString())).thenReturn(mockDatabase);
         when(mockDatabase.getContainer(anyString())).thenReturn(mockContainer);
 
-        CosmosPagedIterable<Object> mockPagedIterable =
-                mock(CosmosPagedIterable.class);
-        when(mockPagedIterable.iterableByPage(anyInt())).thenReturn(Collections.emptyList());
-        when(mockPagedIterable.iterableByPage(anyString(), anyInt())).thenReturn(Collections.emptyList());
+        CosmosPagedFlux<Object> mockPagedIterable =
+                mock(CosmosPagedFlux.class);
+        when(mockPagedIterable.byPage(anyInt())).thenReturn(Flux.empty());
+        when(mockPagedIterable.byPage(anyString(), anyInt())).thenReturn(Flux.empty());
         when(mockContainer.queryItems(any(SqlQuerySpec.class),
                 any(CosmosQueryRequestOptions.class),
                 eq(Object.class)))
@@ -466,16 +467,16 @@ class CosmosConsistencyTest {
                 .connection(CosmosConstants.CONFIG_CONSISTENCY_LEVEL, "EVENTUAL")
                 .build();
 
-        CosmosContainer mockContainer = mock(CosmosContainer.class);
-        CosmosDatabase mockDatabase = mock(CosmosDatabase.class);
-        CosmosClient mockClient = mock(CosmosClient.class);
+        CosmosAsyncContainer mockContainer = mock(CosmosAsyncContainer.class);
+        CosmosAsyncDatabase mockDatabase = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncClient mockClient = mock(CosmosAsyncClient.class);
         when(mockClient.getDatabase(anyString())).thenReturn(mockDatabase);
         when(mockDatabase.getContainer(anyString())).thenReturn(mockContainer);
 
-        CosmosPagedIterable<Object> mockPagedIterable =
-                mock(CosmosPagedIterable.class);
-        when(mockPagedIterable.iterableByPage(anyInt())).thenReturn(Collections.emptyList());
-        when(mockPagedIterable.iterableByPage(anyString(), anyInt())).thenReturn(Collections.emptyList());
+        CosmosPagedFlux<Object> mockPagedIterable =
+                mock(CosmosPagedFlux.class);
+        when(mockPagedIterable.byPage(anyInt())).thenReturn(Flux.empty());
+        when(mockPagedIterable.byPage(anyString(), anyInt())).thenReturn(Flux.empty());
         when(mockContainer.queryItems(any(SqlQuerySpec.class),
                 any(CosmosQueryRequestOptions.class),
                 eq(Object.class)))
@@ -514,16 +515,16 @@ class CosmosConsistencyTest {
                 .connection(CosmosConstants.CONFIG_KEY, DUMMY_KEY)
                 .build();
 
-        CosmosContainer mockContainer = mock(CosmosContainer.class);
-        CosmosDatabase mockDatabase = mock(CosmosDatabase.class);
-        CosmosClient mockClient = mock(CosmosClient.class);
+        CosmosAsyncContainer mockContainer = mock(CosmosAsyncContainer.class);
+        CosmosAsyncDatabase mockDatabase = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncClient mockClient = mock(CosmosAsyncClient.class);
         when(mockClient.getDatabase(anyString())).thenReturn(mockDatabase);
         when(mockDatabase.getContainer(anyString())).thenReturn(mockContainer);
 
-        CosmosPagedIterable<Object> mockPagedIterable =
-                mock(CosmosPagedIterable.class);
-        when(mockPagedIterable.iterableByPage(anyInt())).thenReturn(Collections.emptyList());
-        when(mockPagedIterable.iterableByPage(anyString(), anyInt())).thenReturn(Collections.emptyList());
+        CosmosPagedFlux<Object> mockPagedIterable =
+                mock(CosmosPagedFlux.class);
+        when(mockPagedIterable.byPage(anyInt())).thenReturn(Flux.empty());
+        when(mockPagedIterable.byPage(anyString(), anyInt())).thenReturn(Flux.empty());
         when(mockContainer.queryItems(any(SqlQuerySpec.class),
                 any(CosmosQueryRequestOptions.class),
                 eq(Object.class)))
@@ -556,16 +557,16 @@ class CosmosConsistencyTest {
                 .connection(CosmosConstants.CONFIG_KEY, DUMMY_KEY)
                 .build();
 
-        CosmosContainer mockContainer = mock(CosmosContainer.class);
-        CosmosDatabase mockDatabase = mock(CosmosDatabase.class);
-        CosmosClient mockClient = mock(CosmosClient.class);
+        CosmosAsyncContainer mockContainer = mock(CosmosAsyncContainer.class);
+        CosmosAsyncDatabase mockDatabase = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncClient mockClient = mock(CosmosAsyncClient.class);
         when(mockClient.getDatabase(anyString())).thenReturn(mockDatabase);
         when(mockDatabase.getContainer(anyString())).thenReturn(mockContainer);
 
-        CosmosPagedIterable<Object> mockPagedIterable =
-                mock(CosmosPagedIterable.class);
-        when(mockPagedIterable.iterableByPage(anyInt())).thenReturn(Collections.emptyList());
-        when(mockPagedIterable.iterableByPage(anyString(), anyInt())).thenReturn(Collections.emptyList());
+        CosmosPagedFlux<Object> mockPagedIterable =
+                mock(CosmosPagedFlux.class);
+        when(mockPagedIterable.byPage(anyInt())).thenReturn(Flux.empty());
+        when(mockPagedIterable.byPage(anyString(), anyInt())).thenReturn(Flux.empty());
         when(mockContainer.queryItems(any(SqlQuerySpec.class),
                 any(CosmosQueryRequestOptions.class),
                 eq(Object.class)))
@@ -614,9 +615,9 @@ class CosmosConsistencyTest {
                 .connection(CosmosConstants.CONFIG_CONSISTENCY_LEVEL, "EVENTUAL")
                 .build();
 
-        CosmosContainer mockContainer = mock(CosmosContainer.class);
-        CosmosDatabase mockDatabase = mock(CosmosDatabase.class);
-        CosmosClient mockClient = mock(CosmosClient.class);
+        CosmosAsyncContainer mockContainer = mock(CosmosAsyncContainer.class);
+        CosmosAsyncDatabase mockDatabase = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncClient mockClient = mock(CosmosAsyncClient.class);
         when(mockClient.getDatabase(anyString())).thenReturn(mockDatabase);
         when(mockDatabase.getContainer(anyString())).thenReturn(mockContainer);
 
@@ -624,7 +625,7 @@ class CosmosConsistencyTest {
         when(mockResponse.getStatusCode()).thenReturn(201);
         when(mockContainer.createItem(any(Map.class), any(PartitionKey.class),
                 any(CosmosItemRequestOptions.class)))
-                .thenReturn(mockResponse);
+                .thenReturn(Mono.just(mockResponse));
 
         try (MockedConstruction<CosmosClientBuilder> ignored =
                      mockConstruction(CosmosClientBuilder.class, builderAnswerWithClient(mockClient))) {
@@ -654,9 +655,9 @@ class CosmosConsistencyTest {
                 .connection(CosmosConstants.CONFIG_CONSISTENCY_LEVEL, "EVENTUAL")
                 .build();
 
-        CosmosContainer mockContainer = mock(CosmosContainer.class);
-        CosmosDatabase mockDatabase = mock(CosmosDatabase.class);
-        CosmosClient mockClient = mock(CosmosClient.class);
+        CosmosAsyncContainer mockContainer = mock(CosmosAsyncContainer.class);
+        CosmosAsyncDatabase mockDatabase = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncClient mockClient = mock(CosmosAsyncClient.class);
         when(mockClient.getDatabase(anyString())).thenReturn(mockDatabase);
         when(mockDatabase.getContainer(anyString())).thenReturn(mockContainer);
 
@@ -664,7 +665,7 @@ class CosmosConsistencyTest {
         when(mockResponse.getStatusCode()).thenReturn(200);
         when(mockContainer.patchItem(anyString(), any(PartitionKey.class),
                 any(CosmosPatchOperations.class), any(CosmosPatchItemRequestOptions.class), eq(Map.class)))
-                .thenReturn(mockResponse);
+                .thenReturn(Mono.just(mockResponse));
 
         try (MockedConstruction<CosmosClientBuilder> ignored =
                      mockConstruction(CosmosClientBuilder.class, builderAnswerWithClient(mockClient))) {
@@ -694,9 +695,9 @@ class CosmosConsistencyTest {
                 .connection(CosmosConstants.CONFIG_CONSISTENCY_LEVEL, "EVENTUAL")
                 .build();
 
-        CosmosContainer mockContainer = mock(CosmosContainer.class);
-        CosmosDatabase mockDatabase = mock(CosmosDatabase.class);
-        CosmosClient mockClient = mock(CosmosClient.class);
+        CosmosAsyncContainer mockContainer = mock(CosmosAsyncContainer.class);
+        CosmosAsyncDatabase mockDatabase = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncClient mockClient = mock(CosmosAsyncClient.class);
         when(mockClient.getDatabase(anyString())).thenReturn(mockDatabase);
         when(mockDatabase.getContainer(anyString())).thenReturn(mockContainer);
 
@@ -704,7 +705,7 @@ class CosmosConsistencyTest {
         when(mockResponse.getStatusCode()).thenReturn(200);
         when(mockContainer.upsertItem(any(Map.class), any(PartitionKey.class),
                 any(CosmosItemRequestOptions.class)))
-                .thenReturn(mockResponse);
+                .thenReturn(Mono.just(mockResponse));
 
         try (MockedConstruction<CosmosClientBuilder> ignored =
                      mockConstruction(CosmosClientBuilder.class, builderAnswerWithClient(mockClient))) {
@@ -734,9 +735,9 @@ class CosmosConsistencyTest {
                 .connection(CosmosConstants.CONFIG_CONSISTENCY_LEVEL, "EVENTUAL")
                 .build();
 
-        CosmosContainer mockContainer = mock(CosmosContainer.class);
-        CosmosDatabase mockDatabase = mock(CosmosDatabase.class);
-        CosmosClient mockClient = mock(CosmosClient.class);
+        CosmosAsyncContainer mockContainer = mock(CosmosAsyncContainer.class);
+        CosmosAsyncDatabase mockDatabase = mock(CosmosAsyncDatabase.class);
+        CosmosAsyncClient mockClient = mock(CosmosAsyncClient.class);
         when(mockClient.getDatabase(anyString())).thenReturn(mockDatabase);
         when(mockDatabase.getContainer(anyString())).thenReturn(mockContainer);
 
@@ -744,7 +745,7 @@ class CosmosConsistencyTest {
         when(mockResponse.getStatusCode()).thenReturn(204);
         when(mockContainer.deleteItem(anyString(), any(PartitionKey.class),
                 any(CosmosItemRequestOptions.class)))
-                .thenReturn(mockResponse);
+                .thenReturn(Mono.just(mockResponse));
 
         try (MockedConstruction<CosmosClientBuilder> ignored =
                      mockConstruction(CosmosClientBuilder.class, builderAnswerWithClient(mockClient))) {

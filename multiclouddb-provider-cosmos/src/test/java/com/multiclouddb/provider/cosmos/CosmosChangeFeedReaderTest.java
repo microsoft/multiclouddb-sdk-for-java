@@ -3,12 +3,12 @@
 
 package com.multiclouddb.provider.cosmos;
 
-import com.azure.cosmos.CosmosContainer;
+import com.azure.cosmos.CosmosAsyncContainer;
 import com.azure.cosmos.CosmosException;
 import com.azure.cosmos.models.CosmosChangeFeedRequestOptions;
 import com.azure.cosmos.models.FeedRange;
 import com.azure.cosmos.models.FeedResponse;
-import com.azure.cosmos.util.CosmosPagedIterable;
+import com.azure.cosmos.util.CosmosPagedFlux;
 import com.multiclouddb.api.MulticloudDbException;
 import com.multiclouddb.api.MulticloudDbErrorCategory;
 import com.multiclouddb.api.MulticloudDbKey;
@@ -27,11 +27,12 @@ import com.multiclouddb.api.changefeed.internal.CursorToken;
 import com.multiclouddb.api.changefeed.internal.PartitionPosition;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Mono;
+import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,7 +50,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 /**
- * Unit tests for {@link CosmosChangeFeedReader#listCursors(CosmosContainer, ResourceAddress)}.
+ * Unit tests for {@link CosmosChangeFeedReader#listCursors(CosmosAsyncContainer, ResourceAddress)}.
  * <p>
  * Focuses on the invariant that the {@code issuedAtEpochMillis} stamped on each
  * minted {@link com.multiclouddb.api.changefeed.internal.CursorToken} reflects
@@ -78,12 +79,12 @@ class CosmosChangeFeedReaderTest {
     @Test
     @SuppressWarnings("unchecked")
     void emptyFeedPageRetainsNativeMetadataAndObservedZero() {
-        CosmosContainer container = mock(CosmosContainer.class);
-        CosmosPagedIterable<Object> pages = mock(CosmosPagedIterable.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
+        CosmosPagedFlux<Object> pages = mock(CosmosPagedFlux.class);
         FeedResponse<Object> response = mock(FeedResponse.class);
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenReturn(pages);
-        when(pages.iterableByPage()).thenReturn(List.of(response));
+        when(pages.byPage()).thenReturn(Flux.just(response));
         when(response.getResults()).thenReturn(List.of());
         when(response.getContinuationToken()).thenReturn("next");
         when(response.getActivityId()).thenReturn("feed-activity");
@@ -106,7 +107,7 @@ class CosmosChangeFeedReaderTest {
 
     @Test
     void specializedFeedFailuresRetainNativeMetadataAndCause() {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         var cursor = new ChangeFeedCursor(new CursorToken(ProviderId.COSMOS, ADDR, System.currentTimeMillis(),
                 CursorAnchor.NOW, List.of(new PartitionPosition(FeedRange.forFullRange().toString(), "@@FROM_NOW"))));
         for (int status : List.of(410, 400)) {
@@ -147,9 +148,9 @@ class CosmosChangeFeedReaderTest {
     @Test
     @DisplayName("PIT fallback: issuedAt equals @@PIT:<suffix> exactly (warmup throws)")
     void pitFallback_issuedAtEqualsPitSuffix_warmupThrows() {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         FeedRange range = mockRange("range-0");
-        when(container.getFeedRanges()).thenReturn(List.of(range));
+        when(container.getFeedRanges()).thenReturn(Mono.just(List.of(range)));
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenThrow(new RuntimeException("simulated warmup failure"));
 
@@ -171,20 +172,15 @@ class CosmosChangeFeedReaderTest {
     @DisplayName("PIT fallback: issuedAt equals @@PIT:<suffix> exactly (warmup returns blank continuation)")
     @SuppressWarnings("unchecked")
     void pitFallback_issuedAtEqualsPitSuffix_blankContinuation() {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         FeedRange range = mockRange("range-0");
-        when(container.getFeedRanges()).thenReturn(List.of(range));
+        when(container.getFeedRanges()).thenReturn(Mono.just(List.of(range)));
 
-        CosmosPagedIterable<Object> paged = mock(CosmosPagedIterable.class);
-        Iterable<FeedResponse<Object>> pages = mock(Iterable.class);
-        Iterator<FeedResponse<Object>> it = mock(Iterator.class);
+        CosmosPagedFlux<Object> paged = mock(CosmosPagedFlux.class);
         FeedResponse<Object> resp = mock(FeedResponse.class);
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenReturn(paged);
-        when(paged.iterableByPage()).thenReturn(pages);
-        when(pages.iterator()).thenReturn(it);
-        when(it.hasNext()).thenReturn(true);
-        when(it.next()).thenReturn(resp);
+        when(paged.byPage()).thenReturn(Flux.just(resp));
         when(resp.getContinuationToken()).thenReturn("   "); // blank → triggers fallback
 
         List<ChangeFeedCursor> cursors = newReader().listCursors(container, ADDR);
@@ -205,24 +201,19 @@ class CosmosChangeFeedReaderTest {
     @DisplayName("Warmup success: issuedAt is captured after getContinuationToken() returns")
     @SuppressWarnings("unchecked")
     void warmupSuccess_issuedAtCapturedAfterContinuation() {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         // Use a real FeedRange — CosmosChangeFeedRequestOptions.createForProcessingFromNow
         // casts the FeedRange to its concrete internal type, so a Mockito-mocked FeedRange
         // throws inside the warmup and silently sends the call down the PIT fallback path
         // (which would defeat the purpose of this test).
         FeedRange range = FeedRange.forFullRange();
-        when(container.getFeedRanges()).thenReturn(List.of(range));
+        when(container.getFeedRanges()).thenReturn(Mono.just(List.of(range)));
 
-        CosmosPagedIterable<Object> paged = mock(CosmosPagedIterable.class);
-        Iterable<FeedResponse<Object>> pages = mock(Iterable.class);
-        Iterator<FeedResponse<Object>> it = mock(Iterator.class);
+        CosmosPagedFlux<Object> paged = mock(CosmosPagedFlux.class);
         FeedResponse<Object> resp = mock(FeedResponse.class);
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenReturn(paged);
-        when(paged.iterableByPage()).thenReturn(pages);
-        when(pages.iterator()).thenReturn(it);
-        when(it.hasNext()).thenReturn(true);
-        when(it.next()).thenReturn(resp);
+        when(paged.byPage()).thenReturn(Flux.just(resp));
         when(resp.getContinuationToken()).thenReturn("real-cosmos-continuation-token-xyz");
 
         long preCall = System.currentTimeMillis();
@@ -248,11 +239,11 @@ class CosmosChangeFeedReaderTest {
     @Test
     @DisplayName("Multi-range: each cursor carries its own issuedAt (not a shared pre-loop timestamp)")
     void multiRange_eachCursorHasIndependentIssuedAt() {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
         FeedRange r1 = mockRange("range-1");
         FeedRange r2 = mockRange("range-2");
         FeedRange r3 = mockRange("range-3");
-        when(container.getFeedRanges()).thenReturn(List.of(r1, r2, r3));
+        when(container.getFeedRanges()).thenReturn(Mono.just(List.of(r1, r2, r3)));
         // Force all three ranges down the PIT fallback path; each cursor's
         // issuedAt is then deterministically equal to the @@PIT: suffix captured
         // for that range's iteration. The point of this test is that each
@@ -292,8 +283,8 @@ class CosmosChangeFeedReaderTest {
     @Test
     @DisplayName("Empty getFeedRanges() falls back to FeedRange.forFullRange() and still mints a cursor")
     void emptyRanges_fallsBackToFullRange() {
-        CosmosContainer container = mock(CosmosContainer.class);
-        when(container.getFeedRanges()).thenReturn(Collections.emptyList());
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
+        when(container.getFeedRanges()).thenReturn(Mono.just(Collections.emptyList()));
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenThrow(new RuntimeException("forced PIT fallback"));
 
@@ -311,7 +302,7 @@ class CosmosChangeFeedReaderTest {
     @DisplayName("readChanges() rotates: a 3-range cursor visits each range in round-robin order")
     @SuppressWarnings("unchecked")
     void readChangesRotatesAcrossMultiRangeCursor() {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
 
         // Build a multi-range CursorToken using real FeedRange-encoded
         // partition ids (the reader calls FeedRange.fromString() on them).
@@ -332,16 +323,11 @@ class CosmosChangeFeedReaderTest {
 
         // Each queryChangeFeed call returns an empty page with a fresh
         // continuation; we just want to observe the head-partition rotation.
-        CosmosPagedIterable<Object> paged = mock(CosmosPagedIterable.class);
-        Iterable<FeedResponse<Object>> pages = mock(Iterable.class);
-        Iterator<FeedResponse<Object>> it = mock(Iterator.class);
+        CosmosPagedFlux<Object> paged = mock(CosmosPagedFlux.class);
         FeedResponse<Object> resp = mock(FeedResponse.class);
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenReturn(paged);
-        when(paged.iterableByPage()).thenReturn(pages);
-        when(pages.iterator()).thenReturn(it);
-        when(it.hasNext()).thenReturn(true);
-        when(it.next()).thenReturn(resp);
+        when(paged.byPage()).thenReturn(Flux.just(resp));
         when(resp.getResults()).thenReturn(List.of());
         when(resp.getContinuationToken()).thenReturn("next-continuation");
 
@@ -372,7 +358,7 @@ class CosmosChangeFeedReaderTest {
     @DisplayName("readChanges(): AVAD DELETE-tombstone (empty current, keys in metadata) maps cleanly")
     @SuppressWarnings("unchecked")
     void readChanges_avadDeleteTombstone_recoversKeysFromMetadata() throws Exception {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
 
         Object envelope = Map.of("current", Map.of(), "metadata", Map.of(
                 "lsn", 50, "crts", 1700000000, "operationType", "delete", "previousImageLSN", 49,
@@ -385,16 +371,11 @@ class CosmosChangeFeedReaderTest {
                 List.of(new PartitionPosition(rangeA, "@@FROM_NOW")));
         ChangeFeedCursor cursor = new ChangeFeedCursor(seed);
 
-        CosmosPagedIterable<Object> paged = mock(CosmosPagedIterable.class);
-        Iterable<FeedResponse<Object>> pages = mock(Iterable.class);
-        Iterator<FeedResponse<Object>> it = mock(Iterator.class);
+        CosmosPagedFlux<Object> paged = mock(CosmosPagedFlux.class);
         FeedResponse<Object> resp = mock(FeedResponse.class);
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenReturn(paged);
-        when(paged.iterableByPage()).thenReturn(pages);
-        when(pages.iterator()).thenReturn(it);
-        when(it.hasNext()).thenReturn(true);
-        when(it.next()).thenReturn(resp);
+        when(paged.byPage()).thenReturn(Flux.just(resp));
         when(resp.getResults()).thenReturn(List.of(envelope));
         when(resp.getContinuationToken()).thenReturn("next-continuation");
 
@@ -416,7 +397,7 @@ class CosmosChangeFeedReaderTest {
     @DisplayName("readChanges(): AVAD DELETE with metadata.partitionKey as bare string is also recovered")
     @SuppressWarnings("unchecked")
     void readChanges_avadDelete_metadataPkAsBareString_recovers() throws Exception {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
 
         // Defensive: tolerate a future / alternative shape where the value
         // arrives as a bare string instead of a nested {path:value} object.
@@ -431,16 +412,11 @@ class CosmosChangeFeedReaderTest {
                 List.of(new PartitionPosition(rangeA, "@@FROM_NOW")));
         ChangeFeedCursor cursor = new ChangeFeedCursor(seed);
 
-        CosmosPagedIterable<Object> paged = mock(CosmosPagedIterable.class);
-        Iterable<FeedResponse<Object>> pages = mock(Iterable.class);
-        Iterator<FeedResponse<Object>> it = mock(Iterator.class);
+        CosmosPagedFlux<Object> paged = mock(CosmosPagedFlux.class);
         FeedResponse<Object> resp = mock(FeedResponse.class);
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenReturn(paged);
-        when(paged.iterableByPage()).thenReturn(pages);
-        when(pages.iterator()).thenReturn(it);
-        when(it.hasNext()).thenReturn(true);
-        when(it.next()).thenReturn(resp);
+        when(paged.byPage()).thenReturn(Flux.just(resp));
         when(resp.getResults()).thenReturn(List.of(envelope));
         when(resp.getContinuationToken()).thenReturn("next-continuation");
 
@@ -455,7 +431,7 @@ class CosmosChangeFeedReaderTest {
     @DisplayName("readChanges(): AVAD DELETE with `previous` present uses the document body for keys")
     @SuppressWarnings("unchecked")
     void readChanges_avadDelete_previousPresent_usesBodyForKeys() throws Exception {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
 
         Object envelope = Map.of("current", Map.of(),
                 "previous", Map.of("id", "cf-delete-prev", "partitionKey", "cf-delete-prev", "v", 1,
@@ -471,16 +447,11 @@ class CosmosChangeFeedReaderTest {
                 List.of(new PartitionPosition(rangeA, "@@FROM_NOW")));
         ChangeFeedCursor cursor = new ChangeFeedCursor(seed);
 
-        CosmosPagedIterable<Object> paged = mock(CosmosPagedIterable.class);
-        Iterable<FeedResponse<Object>> pages = mock(Iterable.class);
-        Iterator<FeedResponse<Object>> it = mock(Iterator.class);
+        CosmosPagedFlux<Object> paged = mock(CosmosPagedFlux.class);
         FeedResponse<Object> resp = mock(FeedResponse.class);
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenReturn(paged);
-        when(paged.iterableByPage()).thenReturn(pages);
-        when(pages.iterator()).thenReturn(it);
-        when(it.hasNext()).thenReturn(true);
-        when(it.next()).thenReturn(resp);
+        when(paged.byPage()).thenReturn(Flux.just(resp));
         when(resp.getResults()).thenReturn(List.of(envelope));
         when(resp.getContinuationToken()).thenReturn("next-continuation");
 
@@ -586,12 +557,12 @@ class CosmosChangeFeedReaderTest {
 
     @SuppressWarnings("unchecked")
     private ChangeEvent readEnvelope(Object envelope) {
-        CosmosContainer container = mock(CosmosContainer.class);
-        CosmosPagedIterable<Object> paged = mock(CosmosPagedIterable.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
+        CosmosPagedFlux<Object> paged = mock(CosmosPagedFlux.class);
         FeedResponse<Object> response = mock(FeedResponse.class);
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenReturn(paged);
-        when(paged.iterableByPage()).thenReturn(List.of(response));
+        when(paged.byPage()).thenReturn(Flux.just(response));
         when(response.getResults()).thenReturn(List.of(envelope));
         when(response.getContinuationToken()).thenReturn("next");
         var cursor = new ChangeFeedCursor(new CursorToken(ProviderId.COSMOS, ADDR, System.currentTimeMillis(),
@@ -603,7 +574,7 @@ class CosmosChangeFeedReaderTest {
     @DisplayName("readChanges(): envelope with neither body keys nor metadata keys → PROVIDER_ERROR")
     @SuppressWarnings("unchecked")
     void readChanges_envelopeMissingAllKeys_throwsProviderError() throws Exception {
-        CosmosContainer container = mock(CosmosContainer.class);
+        CosmosAsyncContainer container = mock(CosmosAsyncContainer.class);
 
         // Pathological: a DELETE envelope where the metadata block has no
         // id/partitionKey at all and the bodies are empty. The reader must
@@ -618,16 +589,11 @@ class CosmosChangeFeedReaderTest {
                 List.of(new PartitionPosition(rangeA, "@@FROM_NOW")));
         ChangeFeedCursor cursor = new ChangeFeedCursor(seed);
 
-        CosmosPagedIterable<Object> paged = mock(CosmosPagedIterable.class);
-        Iterable<FeedResponse<Object>> pages = mock(Iterable.class);
-        Iterator<FeedResponse<Object>> it = mock(Iterator.class);
+        CosmosPagedFlux<Object> paged = mock(CosmosPagedFlux.class);
         FeedResponse<Object> resp = mock(FeedResponse.class);
         when(container.queryChangeFeed(any(CosmosChangeFeedRequestOptions.class), eq(Object.class)))
                 .thenReturn(paged);
-        when(paged.iterableByPage()).thenReturn(pages);
-        when(pages.iterator()).thenReturn(it);
-        when(it.hasNext()).thenReturn(true);
-        when(it.next()).thenReturn(resp);
+        when(paged.byPage()).thenReturn(Flux.just(resp));
         when(resp.getResults()).thenReturn(List.of(envelope));
         when(resp.getContinuationToken()).thenReturn("next-continuation");
 
