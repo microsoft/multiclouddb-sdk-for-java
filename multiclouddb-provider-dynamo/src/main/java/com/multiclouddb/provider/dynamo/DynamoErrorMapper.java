@@ -47,9 +47,11 @@ public final class DynamoErrorMapper {
             if (cause instanceof DynamoDefaultCredentialsProvider.ResolutionFailure) {
                 return MulticloudDbErrorCategory.AUTHENTICATION_FAILED;
             }
+            if (cause instanceof ApiCallTimeoutException) {
+                return MulticloudDbErrorCategory.TIMEOUT;
+            }
             if (cause instanceof SSLHandshakeException || cause instanceof InterruptedException
-                    || cause instanceof AbortedException || cause instanceof ApiCallTimeoutException
-                    || cause instanceof NonRetryableException) {
+                    || cause instanceof AbortedException || cause instanceof NonRetryableException) {
                 return MulticloudDbErrorCategory.PROVIDER_ERROR;
             }
             if (cause instanceof SocketTimeoutException || cause instanceof SocketException) {

@@ -19,6 +19,7 @@ import software.amazon.awssdk.services.dynamodb.model.*;
 import software.amazon.awssdk.services.dynamodb.streams.DynamoDbStreamsClient;
 import software.amazon.awssdk.services.dynamodb.streams.DynamoDbStreamsClientBuilder;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
@@ -33,6 +34,29 @@ class DynamoNativeWriteMappingTest {
             MulticloudDbKey.of("tenant", "record"), MulticloudDbKey.of("tenant"));
     private static final List<OperationOptions> OPTIONS = List.of(
             OperationOptions.defaults(), OperationOptions.builder().ttlSeconds(120).build());
+
+    @Test
+    void timedRequestSetsOnlyTheAwsTotalCallTimer() throws Exception {
+        var sdk = mock(DynamoDbClient.class);
+        var builder = mock(DynamoDbClientBuilder.class, RETURNS_SELF);
+        when(builder.build()).thenReturn(sdk);
+        when(sdk.getItem(any(GetItemRequest.class))).thenReturn(GetItemResponse.builder().build());
+        var timeout = Duration.ofSeconds(2).plusNanos(987_654);
+        try (var factories = mockStatic(DynamoDbClient.class)) {
+            factories.when(DynamoDbClient::builder).thenReturn(builder);
+            try (var client = MulticloudDbClientFactory.create(MulticloudDbClientConfig.builder()
+                    .provider(ProviderId.DYNAMO).build())) {
+                client.read(ADDRESS, KEYS.get(0), OperationOptions.withTimeout(timeout));
+                client.read(ADDRESS, KEYS.get(0));
+                var requests = org.mockito.ArgumentCaptor.forClass(GetItemRequest.class);
+                verify(sdk, times(2)).getItem(requests.capture());
+                var timed = requests.getAllValues().get(0).overrideConfiguration().orElseThrow();
+                assertEquals(timeout, timed.apiCallTimeout().orElseThrow());
+                assertTrue(timed.apiCallAttemptTimeout().isEmpty());
+                assertTrue(requests.getValue().overrideConfiguration().isEmpty());
+            }
+        }
+    }
 
     @Test
     void missingUpdateRetainsHttpHeaderIdInDiagnostics() {

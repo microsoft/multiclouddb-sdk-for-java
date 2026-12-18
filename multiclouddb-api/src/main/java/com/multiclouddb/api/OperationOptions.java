@@ -8,8 +8,12 @@ import java.time.Duration;
 /**
  * Portable operation options: timeout, TTL, and metadata controls.
  * <p>
- * All options are hints and may be honoured on a best-effort basis by provider
- * adapters. Use {@link #builder()} for the full set of options; the static
+ * A positive timeout applies to the native request or RPC for supported CRUD
+ * and query calls. It excludes work the Multicloud SDK does before and after
+ * the request, so the public method can take longer and still succeed.
+ * A per-call value overrides the client default; if neither is set, native defaults apply.
+ * Change Feed is not covered. A timed-out write may already have committed.
+ * Use {@link #builder()} for the full set of options; the static
  * factory methods {@link #defaults()} and {@link #withTimeout(Duration)} are
  * backward-compatible shortcuts.
  */
@@ -34,9 +38,16 @@ public final class OperationOptions {
         return DEFAULTS;
     }
 
-    /** Backward-compatible shortcut for setting only a timeout. */
+    /** Sets only the native request timeout; null leaves it unset. Nonpositive durations are rejected. */
     public static OperationOptions withTimeout(Duration timeout) {
-        return new OperationOptions(timeout, null, false);
+        return new OperationOptions(checkedTimeout(timeout), null, false);
+    }
+
+    private static Duration checkedTimeout(Duration timeout) {
+        if (timeout != null && (timeout.isNegative() || timeout.isZero())) {
+            throw new IllegalArgumentException("timeout must be positive");
+        }
+        return timeout;
     }
 
     /** Returns a new {@link Builder} for constructing options with full control. */
@@ -45,7 +56,8 @@ public final class OperationOptions {
     }
 
     /**
-     * Returns the caller-specified timeout, or {@code null} if not set (use provider defaults).
+     * Returns the specified timeout, or {@code null} if unset. A request with no
+     * timeout uses the client timeout, if configured; otherwise native defaults apply.
      */
     public Duration timeout() {
         return timeout;
@@ -77,13 +89,13 @@ public final class OperationOptions {
         }
 
         /**
-         * Sets the operation timeout.
+         * Sets the native request timeout, not a deadline for the entire client call.
          *
-         * @param timeout duration (must be positive)
+         * @param timeout positive native request timeout, or null to leave it unset
          * @return this builder
          */
         public Builder timeout(Duration timeout) {
-            this.timeout = timeout;
+            this.timeout = checkedTimeout(timeout);
             return this;
         }
 

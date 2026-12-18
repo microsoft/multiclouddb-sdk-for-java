@@ -22,6 +22,7 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- Pass CRUD/query timeouts to the native Cosmos request latency policy. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
 - Reduce excessive Cosmos query read-ahead when returning one page; native SDK
   prefetch can still occur. ([PR #170](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/170))
 - **Breaking:** Client creation rejects unknown connection keys and any `auth` entries.

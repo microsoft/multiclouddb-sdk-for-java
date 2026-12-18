@@ -21,6 +21,31 @@ on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need non
 | `multiclouddb.provider` | Provider ID | `cosmos`, `dynamo`, `spanner` |
 | `multiclouddb.feature.*` | Feature flags | Provider-specific opt-ins |
 
+### Request timeout
+
+Set a default **native request timeout** for CRUD and query calls. A per-call
+timeout overrides it for that call only. The timeout does not cover the entire
+`MulticloudDbClient` call, which can take longer and still succeed.
+
+```java
+var config = MulticloudDbClientConfig.builder()
+        .provider(ProviderId.DYNAMO)
+        .connection("region", "us-east-1")
+        .defaultOptions(OperationOptions.withTimeout(Duration.ofSeconds(2)))
+        .build();
+
+try (var client = MulticloudDbClientFactory.create(config)) {
+    client.read(address, key); // AWS API call timeout: 2 seconds
+    client.read(address, key, OperationOptions.withTimeout(Duration.ofSeconds(5)));
+    client.read(address, key); // AWS API call timeout: 2 seconds again
+}
+```
+
+If neither timeout is set, native defaults apply. Zero and negative durations
+are rejected. There is no portable `.properties` timeout key. See
+[request timeouts](guide.md#request-timeouts) for provider behavior, including
+the 1 ms minimum for an active DynamoDB API-call timer.
+
 ### Native diagnostics logging
 
 The Java builder's `nativeDiagnosticsEnabled(true)` logs available native details.
