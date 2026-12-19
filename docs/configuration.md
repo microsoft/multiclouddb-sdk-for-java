@@ -342,10 +342,10 @@ and [Spanner reads](https://docs.cloud.google.com/spanner/docs/reads).
 
 | Key | Description |
 |-----|-------------|
-| `multiclouddb.connection.projectId` | GCP project ID |
+| `multiclouddb.connection.projectId` | Required for live Spanner connections. A missing or blank project ID defaults to `test-project` only when `emulatorHost` or `SPANNER_EMULATOR_HOST` is non-blank. |
 | `multiclouddb.connection.instanceId` | Spanner instance ID |
 | `multiclouddb.connection.databaseId` | Spanner database ID |
-| `multiclouddb.connection.emulatorHost` | Emulator host:port (omit for GCP) |
+| `multiclouddb.connection.emulatorHost` | Emulator host:port. A non-blank value overrides `SPANNER_EMULATOR_HOST`. Leave both unset for GCP. |
 | `multiclouddb.connection.changeStream.<collection>` | Per-collection change-stream name override (optional). Defaults to `<collection>_changes`. Provision the stream outside the SDK with `CREATE CHANGE STREAM <name> FOR <collection> OPTIONS (value_capture_type='NEW_ROW')`. Retention settings are also operator-managed; client configuration never emits DDL. See [retention guidance](guide.md#extending-change-feed-history-beyond-24-hours). |
 
 ---

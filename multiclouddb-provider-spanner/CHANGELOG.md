@@ -31,6 +31,9 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Live Spanner connections now require a non-blank `connection.projectId`.
+  Only emulator connections default to `test-project`.
+  ([Issue #156](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/156))
 - **Breaking:** Client creation rejects unknown connection keys and any `auth` entries.
   ([PR #165](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/165))
 - **Breaking:** Query SPI returns `OperationResponse<QueryPage>` with diagnostics on the response.
