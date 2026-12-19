@@ -532,23 +532,32 @@ Query Map/Object contracts are unchanged.
 
 ### Request timeouts
 
+The timeout applies to the **native SDK request or RPC**, not the entire
+`MulticloudDbClient` call. It excludes the time the Multicloud SDK spends
+preparing the request and processing the response. The Multicloud SDK does
+not enforce a single deadline across native calls and retries.
+
+For example, a 2-second timeout on a Spanner `create()` applies to the commit
+RPC, not to the wait for a session. If acquiring a session takes 1.5 seconds
+and the commit takes another 1.5 seconds, the call can succeed after about
+3 seconds.
+
 On Cosmos DB, DynamoDB and Spanner, set a positive `Duration` in
 [`defaultOptions(...)`](configuration.md#request-timeout)
 or pass `OperationOptions.withTimeout(duration)` to override it for one call.
-Without either setting, the native SDK keeps its defaults. For supported CRUD
-and query requests, Cosmos DB uses its end-to-end request policy, DynamoDB uses
-`apiCallTimeout` (including retries of that AWS call), and Spanner sets timeouts
-on query and commit RPCs without replacing caller-supplied RPC credentials or
-headers. Precision and retry behavior follow the native SDK.
+Without either setting, the native SDK keeps its defaults. Change Feed calls
+do not use this option.
+
+For CRUD and queries, Cosmos DB applies its end-to-end latency policy to the
+native request. DynamoDB uses `apiCallTimeout`, which includes retries of that
+AWS call. Spanner sets timeouts on query and commit RPCs without replacing
+caller-supplied RPC credentials or headers. Each native SDK controls timeout
+precision and retry behavior.
 
 For DynamoDB, use **at least 1 ms** to enable the AWS API-call timer. The AWS SDK
 truncates to whole milliseconds: a positive timeout below 1 ms disables that
 timer, even when it overrides a longer client default. Other native timeouts
 still apply.
-
-The portable client does not time the whole method:
-for example, waiting for a Spanner session is outside the RPC timeout. Change
-Feed calls do not use this option.
 
 If the native SDK reports a request timeout, the client surfaces it as
 `MulticloudDbException` with category `TIMEOUT`. A timed-out write may already
@@ -1379,6 +1388,23 @@ Continuation tokens are **opaque strings** - their format differs by provider
 (Cosmos uses its own JSON token, DynamoDB uses an encoded last-evaluated-key,
 Spanner uses a numeric offset). Never parse or construct them manually.
 
+**Cosmos query buffering:** The adapter requests one native response page and
+cancels its subscription after receiving it, rather than consuming through the
+native blocking iterator. It uses the smallest positive native buffering setting
+independently of `maxPageSize`. The public API remains synchronous.
+Cancellation applies to that query's subscription, not to the client or other
+query subscriptions; it does not call `client.close()`.
+
+This reduces excessive read-ahead but is **not a no-prefetch guarantee**:
+`azure-cosmos` 4.82.0 can issue subsequent document-query requests before
+cancellation reaches its internal pipeline, even for a single logical partition.
+In a 128-response loopback HTTPS fixture, the bounded consumer issued 2 document
+queries versus 128 with the previous iterator; these counts describe that fixture,
+not a universal request bound or measured live RU savings. Metadata, query
+plans, retries, empty native pages, and partition merging can also require
+multiple requests to produce one returned page. Cancellation cannot undo
+already-started work. `maxPageSize` is not a request-count or prefetch budget.
+
 ### Full Scan (No Filter)
 
 To retrieve all documents in a collection (a full scan), omit the expression:
@@ -1753,24 +1779,25 @@ portable error category:
 
 ```java
 try {
-    client.upsert(addr, key, doc);
+    client.read(addr, key);
 } catch (MulticloudDbException e) {
-    MulticloudDbErrorCategory cat = e.error().category();
-    if (MulticloudDbErrorCategory.THROTTLED.equals(cat)) {
-        retryWithBackoff();
-    } else if (MulticloudDbErrorCategory.NOT_FOUND.equals(cat)) {
-        createResource();
-    } else if (MulticloudDbErrorCategory.CONFLICT.equals(cat)) {
-        resolveConflict();
-    } else if (MulticloudDbErrorCategory.AUTHENTICATION_FAILED.equals(cat)) {
+    MulticloudDbError error = e.error();
+    if (MulticloudDbErrorCategory.AUTHENTICATION_FAILED.equals(error.category())) {
         refreshCredentials();
+    } else if (error.retryable()) {
+        scheduleReadWithBoundedBackoff(addr, key); // Application retry policy for this read
     } else {
-        log.error("Operation failed: provider={}, operation={}, category={}, status={}, retryable={}",
-                e.error().provider(), e.error().operation(), cat,
-                e.error().statusCode(), e.error().retryable());
+        throw e;
     }
 }
 ```
+
+`category()` describes the failure; `retryable()` indicates whether another
+attempt may succeed. Neither guarantees safe replay. A write may have committed
+before a timeout or connection reset: for example, repeating a successful
+`create` whose response was lost can return `CONFLICT`. Check the stored state
+or use an idempotent operation before resubmitting a write. Native SDK retries
+may already have run before the error reached your application.
 
 For native exceptions handled by the provider error mappers, the SDK already
 preserves the native message in both `e.getMessage()` and `e.error().message()`,

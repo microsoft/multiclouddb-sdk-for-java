@@ -3,7 +3,7 @@
 
 package com.multiclouddb.provider.cosmos;
 
-import com.azure.cosmos.CosmosContainer;
+import com.azure.cosmos.CosmosAsyncContainer;
 import com.azure.cosmos.CosmosException;
 import com.azure.cosmos.models.CosmosChangeFeedRequestOptions;
 import com.azure.cosmos.models.FeedRange;
@@ -43,9 +43,9 @@ import java.util.Map;
  * Maps the {@link com.multiclouddb.api.MulticloudDbClient} change-feed primitives
  * onto Cosmos DB's pull-model change-feed API:
  * <ul>
- *   <li>{@link CosmosContainer#getFeedRanges()} → one cursor per feed range from
+ *   <li>{@link CosmosAsyncContainer#getFeedRanges()} → one cursor per feed range from
  *       {@link #listCursors}.</li>
- *   <li>{@link CosmosContainer#queryChangeFeed(CosmosChangeFeedRequestOptions, Class)}
+ *   <li>{@link CosmosAsyncContainer#queryChangeFeed(CosmosChangeFeedRequestOptions, Class)}
  *       drives every {@link #readChanges} call, always in
  *       <b>All-Versions-and-Deletes (AVAD)</b> mode via
  *       {@link CosmosChangeFeedRequestOptions#allVersionsAndDeletes()}.</li>
@@ -110,6 +110,13 @@ final class CosmosChangeFeedReader {
         this.effectiveRetentionMillis = effectiveRetentionMillis;
     }
 
+    private static CosmosPagedIterable<Object> queryChangeFeed(CosmosAsyncContainer container,
+            CosmosChangeFeedRequestOptions options) {
+        // Preserve the synchronous SDK's change-feed bridge and native budget.
+        options.setMaxPrefetchPageCount(1);
+        return new CosmosPagedIterable<>(container.queryChangeFeed(options, Object.class));
+    }
+
     /**
      * Enumerate the container's feed ranges and mint one {@link ChangeFeedCursor}
      * per range, each positioned at the live tip.
@@ -139,9 +146,9 @@ final class CosmosChangeFeedReader {
      * {@link #readChanges} (which captures {@code System.currentTimeMillis()}
      * after each page is read).
      */
-    List<ChangeFeedCursor> listCursors(CosmosContainer container, ResourceAddress address) {
+    List<ChangeFeedCursor> listCursors(CosmosAsyncContainer container, ResourceAddress address) {
         try {
-            List<FeedRange> ranges = container.getFeedRanges();
+            List<FeedRange> ranges = container.getFeedRanges().block();
             if (ranges == null || ranges.isEmpty()) {
                 ranges = Collections.singletonList(FeedRange.forFullRange());
             }
@@ -232,14 +239,14 @@ final class CosmosChangeFeedReader {
      * encoded anchor and the {@code issuedAtEpochMillis} stamped on the cursor
      * agree by construction.
      */
-    private WarmupResult warmupContinuation(CosmosContainer container, FeedRange range) {
+    private WarmupResult warmupContinuation(CosmosAsyncContainer container, FeedRange range) {
         try {
             CosmosChangeFeedRequestOptions warmup =
                     CosmosChangeFeedRequestOptions.createForProcessingFromNow(range)
                             .allVersionsAndDeletes();
             warmup.setMaxItemCount(1);
             Iterator<FeedResponse<Object>> it =
-                    container.queryChangeFeed(warmup, Object.class).iterableByPage().iterator();
+                    queryChangeFeed(container, warmup).iterableByPage().iterator();
             if (it.hasNext()) {
                 String c = it.next().getContinuationToken();
                 // Capture wall-clock immediately after the bookmark materialises so
@@ -262,7 +269,7 @@ final class CosmosChangeFeedReader {
      * Drain one page of events from the given cursor. The returned page carries
      * a fresh {@code nextCursor()} with refreshed continuation tokens.
      */
-    ChangeFeedPage readChanges(CosmosContainer container, ResourceAddress address,
+    ChangeFeedPage readChanges(CosmosAsyncContainer container, ResourceAddress address,
                                ChangeFeedCursor cursor, OperationOptions options) {
         CursorToken token;
         if (cursor.isUnhydratedSentinel()) {
@@ -324,7 +331,7 @@ final class CosmosChangeFeedReader {
         opts.setMaxItemCount(DEFAULT_PAGE_SIZE);
 
         try {
-            CosmosPagedIterable<Object> iterable = container.queryChangeFeed(opts, Object.class);
+            CosmosPagedIterable<Object> iterable = queryChangeFeed(container, opts);
             Iterator<FeedResponse<Object>> pageIter = iterable.iterableByPage().iterator();
 
             List<ChangeEvent> events = new ArrayList<>();

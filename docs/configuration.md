@@ -25,7 +25,7 @@ on each `toToken`/`fromToken` call; CRUD, queries and in-memory cursors need non
 
 Choose the settings you want most requests to use when you create the client.
 For example, you might want reads to request metadata and use a two-second
-timeout. An `OperationOptions` object holds those settings. Pass it to
+native request timeout. An `OperationOptions` object holds those settings. Pass it to
 `defaultOptions(...)` on the client configuration builder to set them once.
 
 After that, you don't need to pass options on every call. If one read needs
@@ -44,13 +44,13 @@ var config = MulticloudDbClientConfig.builder()
         .build();
 
 try (var client = MulticloudDbClientFactory.create(config)) {
-    // Use the client's settings: two seconds, with metadata.
+    // Request metadata and use the client's two-second AWS API call timeout.
     client.read(address, key);
 
-    // Change only the timeout for this read. Metadata is still requested.
+    // Give this AWS API call five seconds. Metadata is still requested.
     client.read(address, key, OperationOptions.withTimeout(Duration.ofSeconds(5)));
 
-    // Turn off metadata for this read. The timeout is still two seconds.
+    // Turn off metadata for this read. The AWS API call timeout is back to two seconds.
     client.read(address, key, OperationOptions.builder().includeMetadata(false).build());
 }
 ```
@@ -72,8 +72,9 @@ store settings that control expiry.
 
 For supported CRUD and query calls, the adapter passes the selected positive
 timeout to the native SDK. If neither the request nor the client specifies one,
-native defaults apply. Zero and negative durations are rejected. There is no
-portable `.properties` timeout key or deadline on the whole Java call.
+native defaults apply. The timeout does not cover the entire `MulticloudDbClient`
+call, which can take longer and still succeed. Zero and negative durations are
+rejected. There is no portable `.properties` timeout key.
 See [request timeouts](guide.md#request-timeouts) for provider behavior,
 including the 1 ms minimum for an active DynamoDB API-call timer.
 

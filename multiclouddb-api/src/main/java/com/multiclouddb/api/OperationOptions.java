@@ -9,9 +9,10 @@ import java.util.Objects;
 /**
  * Portable operation options: timeout, TTL, and metadata controls.
  * <p>
- * A positive timeout is passed to the native SDK for supported CRUD and query
- * requests. A per-call value overrides the client default; if neither is set,
- * native defaults apply. It is not a wall-clock limit on the public method.
+ * A positive timeout applies to the native request or RPC for supported CRUD
+ * and query calls. It excludes work the Multicloud SDK does before and after
+ * the request, so the public method can take longer and still succeed.
+ * A per-call value overrides the client default; if neither is set, native defaults apply.
  * Change Feed is not covered. A timed-out write may already have committed.
  * Use {@link #builder()} for the full set of options; the static
  * factory methods {@link #defaults()} and {@link #withTimeout(Duration)} are
@@ -38,7 +39,7 @@ public final class OperationOptions {
         return DEFAULTS;
     }
 
-    /** Sets only the call timeout; null leaves it unset. Nonpositive durations are rejected. */
+    /** Sets only the native request timeout; null leaves it unset. Nonpositive durations are rejected. */
     public static OperationOptions withTimeout(Duration timeout) {
         return new OperationOptions(checkedTimeout(timeout), null, null);
     }
@@ -108,7 +109,7 @@ public final class OperationOptions {
         }
 
         /**
-         * Sets the operation timeout.
+         * Sets the native request timeout, not a deadline for the entire client call.
          *
          * @param timeout positive native request timeout, or null to leave it unset
          * @return this builder
