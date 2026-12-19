@@ -7,6 +7,7 @@ import com.multiclouddb.api.changefeed.ChangeFeedConfig;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MulticloudDbClientConfigTest {
@@ -21,6 +22,28 @@ class MulticloudDbClientConfigTest {
         assertTrue(config.connection().isEmpty());
         assertTrue(config.auth().isEmpty());
         assertNotNull(config.defaultOptions());
+    }
+
+    @Test
+    void configuredTimeoutMustBePositiveOrUnset() {
+        for (var invalid : List.of(Duration.ZERO, Duration.ofNanos(-1))) {
+            assertThrows(IllegalArgumentException.class, () -> OperationOptions.withTimeout(invalid));
+            assertThrows(IllegalArgumentException.class, () -> OperationOptions.builder().timeout(invalid));
+        }
+        assertNull(OperationOptions.withTimeout(null).timeout());
+    }
+
+    @Test
+    void clientDefaultsRejectItemTtlAtBuildTime() {
+        var ttl = OperationOptions.builder().ttlSeconds(60).build();
+        var mixed = OperationOptions.builder().timeout(Duration.ofSeconds(2))
+                .includeMetadata(true).ttlSeconds(60).build();
+        for (var options : List.of(ttl, mixed)) {
+            var builder = MulticloudDbClientConfig.builder().provider(ProviderId.COSMOS).defaultOptions(options);
+            var error = assertThrows(IllegalArgumentException.class, builder::build);
+            assertTrue(error.getMessage().contains("ttlSeconds"));
+            assertTrue(error.getMessage().contains("create() or upsert()"));
+        }
     }
 
     @Test

@@ -51,6 +51,8 @@ public final class CosmosErrorMapper {
             case 401 -> MulticloudDbErrorCategory.AUTHENTICATION_FAILED;
             case 403 -> MulticloudDbErrorCategory.AUTHORIZATION_FAILED;
             case 404 -> MulticloudDbErrorCategory.NOT_FOUND;
+            case 408 -> subStatusCode == CosmosConstants.CLIENT_OPERATION_TIMEOUT
+                    ? MulticloudDbErrorCategory.TIMEOUT : MulticloudDbErrorCategory.PROVIDER_ERROR;
             case 409 -> MulticloudDbErrorCategory.CONFLICT;
             case 412 -> MulticloudDbErrorCategory.CONFLICT; // Precondition failed
             case 429 -> MulticloudDbErrorCategory.THROTTLED;

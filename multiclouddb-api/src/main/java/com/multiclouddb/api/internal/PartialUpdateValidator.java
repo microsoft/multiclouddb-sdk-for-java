@@ -48,7 +48,7 @@ final class PartialUpdateValidator {
                                 "maximumFieldNameBytes", String.valueOf(MAX_FIELD_NAME_BYTES)));
             }
         }
-        if (options != null && options.ttlSeconds() != null) {
+        if (options.ttlSeconds() != null) {
             throw invalid("ttlSeconds is supported only by create() and upsert(), not update().",
                     Map.of("reason", "partial_update_ttl_option"));
         }

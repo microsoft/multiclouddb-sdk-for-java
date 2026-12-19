@@ -31,7 +31,7 @@ public final class SpannerErrorMapper {
 
     public static MulticloudDbException map(SpannerException e, String operation) {
         ErrorCode errorCode = e.getErrorCode();
-        boolean retryable = e.isRetryable();
+        boolean retryable = errorCode != ErrorCode.DEADLINE_EXCEEDED && e.isRetryable();
         MulticloudDbErrorCategory category = mapCategory(errorCode, retryable);
 
         Map<String, String> details = new LinkedHashMap<>();
@@ -81,6 +81,7 @@ public final class SpannerErrorMapper {
             case RESOURCE_EXHAUSTED -> MulticloudDbErrorCategory.THROTTLED;
             case FAILED_PRECONDITION -> MulticloudDbErrorCategory.INVALID_REQUEST;
             case ABORTED -> MulticloudDbErrorCategory.CONFLICT;
+            case DEADLINE_EXCEEDED -> MulticloudDbErrorCategory.TIMEOUT;
             case UNIMPLEMENTED -> MulticloudDbErrorCategory.UNSUPPORTED_CAPABILITY;
             case INTERNAL -> retryable
                     ? MulticloudDbErrorCategory.TRANSIENT_FAILURE : MulticloudDbErrorCategory.PROVIDER_ERROR;

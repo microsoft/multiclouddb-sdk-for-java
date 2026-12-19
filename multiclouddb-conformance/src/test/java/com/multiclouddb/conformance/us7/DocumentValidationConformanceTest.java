@@ -19,6 +19,14 @@ class DocumentValidationConformanceTest {
     private static final MulticloudDbKey KEY = MulticloudDbKey.of("tenant", "id");
     private static final OperationOptions OPTIONS = OperationOptions.defaults();
 
+    private static MulticloudDbClient validationClient(MulticloudDbProviderClient boundary, ProviderId provider) {
+        var config = MulticloudDbClientConfig.builder().provider(provider).build();
+        return new DefaultMulticloudDbClient(boundary, config, (request, defaults) -> {
+            assertSame(OPTIONS, defaults, "Document validation fixture must not configure client defaults");
+            return request;
+        });
+    }
+
     @Test
     void numericPolicyIsIdenticalAcrossProvidersWritesAndNesting() throws Exception {
         List<Number> allowed = List.of(Integer.MIN_VALUE, Integer.MAX_VALUE,
@@ -41,8 +49,7 @@ class DocumentValidationConformanceTest {
                     new OperationResponse<>(null, OperationDiagnostics.builder(provider, "update").build()));
             when(boundary.upsert(any(), any(), anyMap(), any())).thenReturn(
                     new OperationResponse<>(null, OperationDiagnostics.builder(provider, "upsert").build()));
-            try (var client = new DefaultMulticloudDbClient(boundary,
-                    MulticloudDbClientConfig.builder().provider(provider).build())) {
+            try (var client = validationClient(boundary, provider)) {
                 for (String operation : List.of("create", "update", "upsert")) {
                     for (boolean valid : List.of(true, false)) {
                         for (Number number : valid ? allowed : rejected) {
@@ -73,8 +80,7 @@ class DocumentValidationConformanceTest {
     void existingReadAndQueryValuesAreNotSubjectToWriteBounds() throws Exception {
         for (ProviderId provider : List.of(ProviderId.COSMOS, ProviderId.DYNAMO, ProviderId.SPANNER)) {
             var boundary = mock(MulticloudDbProviderClient.class);
-            try (var client = new DefaultMulticloudDbClient(boundary,
-                    MulticloudDbClientConfig.builder().provider(provider).build())) {
+            try (var client = validationClient(boundary, provider)) {
                 Map<String, Object> legacy = Map.of("n", 9_007_199_254_740_992L);
                 var result = new DocumentResult(legacy, null);
                 when(boundary.read(eq(ADDRESS), eq(KEY), any())).thenReturn(
@@ -107,8 +113,7 @@ class DocumentValidationConformanceTest {
                     new OperationResponse<>(null, OperationDiagnostics.builder(provider, "update").build()));
             when(boundary.upsert(any(), any(), anyMap(), any())).thenReturn(
                     new OperationResponse<>(null, OperationDiagnostics.builder(provider, "upsert").build()));
-            try (var client = new DefaultMulticloudDbClient(boundary,
-                    MulticloudDbClientConfig.builder().provider(provider).build())) {
+            try (var client = validationClient(boundary, provider)) {
                 for (String operation : List.of("create", "update", "upsert")) {
                     for (int depth : new int[]{0, 31, 32, 33}) {
                         Object nested = "leaf";
@@ -141,8 +146,7 @@ class DocumentValidationConformanceTest {
     @Test
     void closedClientStillPrecedesInputValidation() throws Exception {
         var boundary = mock(MulticloudDbProviderClient.class);
-        var client = new DefaultMulticloudDbClient(boundary,
-                MulticloudDbClientConfig.builder().provider(ProviderId.DYNAMO).build());
+        var client = validationClient(boundary, ProviderId.DYNAMO);
         client.close();
         clearInvocations(boundary);
         for (String operation : List.of("create", "update", "upsert")) {

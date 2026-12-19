@@ -54,6 +54,10 @@ public final class MulticloudDbClientConfig {
         this.connection = builder.connection != null ? Map.copyOf(builder.connection) : Collections.emptyMap();
         this.auth = builder.auth != null ? Map.copyOf(builder.auth) : Collections.emptyMap();
         this.defaultOptions = builder.defaultOptions != null ? builder.defaultOptions : OperationOptions.defaults();
+        if (defaultOptions.ttlSeconds() != null) {
+            throw new IllegalArgumentException(
+                    "ttlSeconds is not allowed in defaultOptions; pass it to create() or upsert() instead");
+        }
         this.nativeDiagnosticsEnabled = builder.nativeDiagnosticsEnabled;
         this.userAgentSuffix = builder.userAgentSuffix;
         this.changeFeed = builder.changeFeed != null ? builder.changeFeed : ChangeFeedConfig.defaults();
@@ -84,7 +88,11 @@ public final class MulticloudDbClientConfig {
         return auth;
     }
 
-    /** Default operation options applied when per-call options are omitted. */
+    /**
+     * Default timeout and metadata settings for operations with omitted or
+     * partially specified options. Requests can override either for one call.
+     * An item TTL can only be set on an individual create or upsert request.
+     */
     public OperationOptions defaultOptions() {
         return defaultOptions;
     }
@@ -184,7 +192,10 @@ public final class MulticloudDbClientConfig {
             return this;
         }
 
-        /** Set the default operation options. */
+        /**
+         * Set the default timeout and metadata settings. If {@link OperationOptions#ttlSeconds()}
+         * is non-null, {@link #build()} throws {@link IllegalArgumentException}.
+         */
         public Builder defaultOptions(OperationOptions options) {
             this.defaultOptions = options;
             return this;
@@ -263,8 +274,11 @@ public final class MulticloudDbClientConfig {
             return this;
         }
 
-        /** Build and return an immutable {@link MulticloudDbClientConfig}. */
-
+        /**
+         * Build and return an immutable {@link MulticloudDbClientConfig}.
+         *
+         * @throws IllegalArgumentException if the default operation options specify an item TTL
+         */
         public MulticloudDbClientConfig build() {
             return new MulticloudDbClientConfig(this);
         }

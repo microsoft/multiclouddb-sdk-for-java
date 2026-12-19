@@ -31,7 +31,7 @@ only when your own mapping or cursor JSON callbacks use them.
 | `DocumentMetadata` | Write timestamps, TTL expiry, and version/ETag |
 | `CapabilitySet` | Runtime introspection of supported provider capabilities |
 | `MulticloudDbException` | Structured error with portable error category |
-| `OperationOptions` | Per-operation timeout, TTL, and metadata controls |
+| `OperationOptions` | [Native request timeout](guide.md#request-timeouts), read metadata, and [explicit item TTL on create/upsert](guide.md#document-ttl-time-to-live) |
 | `OperationDiagnostics` | Wrapper start/end, monotonic duration, outcome, native status/domain and available resource consumption |
 | `ResourceConsumption` | Observed amount with resource unit and coverage; absent is distinct from measured zero |
 

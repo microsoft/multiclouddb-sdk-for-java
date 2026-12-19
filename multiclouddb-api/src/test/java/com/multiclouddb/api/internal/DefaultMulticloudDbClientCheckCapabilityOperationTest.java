@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 
+import static com.multiclouddb.api.TestOperationOptions.MERGE_OPTIONS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -73,7 +74,7 @@ class DefaultMulticloudDbClientCheckCapabilityOperationTest {
         MulticloudDbClientConfig cfg = MulticloudDbClientConfig.builder()
                 .provider(pc.providerId())
                 .build();
-        return new DefaultMulticloudDbClient(pc, cfg);
+        return new DefaultMulticloudDbClient(pc, cfg, MERGE_OPTIONS);
     }
 
     @Test

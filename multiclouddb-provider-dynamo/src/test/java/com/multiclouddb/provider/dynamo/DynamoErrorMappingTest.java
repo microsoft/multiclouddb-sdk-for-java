@@ -79,29 +79,36 @@ class DynamoErrorMappingTest {
         var timeout = new SocketTimeoutException("timed out");
         var reset = new SocketException("connection reset");
         return Stream.of(
-                Arguments.of(SdkClientException.create("transport", new IOException(reset)), true),
-                Arguments.of(SdkClientException.create("transport", timeout), true),
-                Arguments.of(SdkClientException.create("unrelated I/O", new IOException()), false),
-                Arguments.of(SdkClientException.create("TLS", new SSLHandshakeException("handshake").initCause(reset)), false),
-                Arguments.of(AbortedException.create("interrupted", timeout), false),
-                Arguments.of(ApiCallTimeoutException.create("deadline expired", timeout), false),
-                Arguments.of(StsException.builder().message("unmarked service error").statusCode(403).build(), false),
-                Arguments.of(SdkClientException.create("Unable to load credentials"), false));
+                Arguments.of(SdkClientException.create("transport", new IOException(reset)),
+                        MulticloudDbErrorCategory.TRANSIENT_FAILURE, true),
+                Arguments.of(SdkClientException.create("transport", timeout),
+                        MulticloudDbErrorCategory.TRANSIENT_FAILURE, true),
+                Arguments.of(SdkClientException.create("unrelated I/O", new IOException()),
+                        MulticloudDbErrorCategory.PROVIDER_ERROR, false),
+                Arguments.of(SdkClientException.create("TLS", new SSLHandshakeException("handshake").initCause(reset)),
+                        MulticloudDbErrorCategory.PROVIDER_ERROR, false),
+                Arguments.of(AbortedException.create("interrupted", timeout),
+                        MulticloudDbErrorCategory.PROVIDER_ERROR, false),
+                Arguments.of(ApiCallTimeoutException.create("deadline expired", timeout),
+                        MulticloudDbErrorCategory.TIMEOUT, false),
+                Arguments.of(StsException.builder().message("unmarked service error").statusCode(403).build(),
+                        MulticloudDbErrorCategory.PROVIDER_ERROR, false),
+                Arguments.of(SdkClientException.create("Unable to load credentials"),
+                        MulticloudDbErrorCategory.PROVIDER_ERROR, false));
     }
 
     @ParameterizedTest
     @MethodSource("clientFailures")
     void publicReadClassifiesClientFailureWithoutInventingHttpStatus(
-            SdkException nativeError, boolean transientFailure) throws Exception {
+            SdkException nativeError, MulticloudDbErrorCategory expectedCategory, boolean retryable) throws Exception {
         var sdk = mock(DynamoDbClient.class);
         when(sdk.getItem(any(GetItemRequest.class))).thenThrow(nativeError);
         var builder = mock(DynamoDbClientBuilder.class, RETURNS_SELF);
         when(builder.build()).thenReturn(sdk);
         try (var client = openClient(builder)) {
             var failure = readFailure(client);
-            assertEquals(transientFailure ? MulticloudDbErrorCategory.TRANSIENT_FAILURE
-                    : MulticloudDbErrorCategory.PROVIDER_ERROR, failure.error().category());
-            assertEquals(transientFailure, failure.error().retryable());
+            assertEquals(expectedCategory, failure.error().category());
+            assertEquals(retryable, failure.error().retryable());
             assertNull(failure.error().statusCode());
             assertNull(failure.diagnostics().statusCodeDomain());
             assertSame(nativeError, failure.getCause());

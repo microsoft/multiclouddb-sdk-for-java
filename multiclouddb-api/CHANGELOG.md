@@ -24,6 +24,10 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Breaking:** Requests inherit timeout and metadata defaults; passing `null` instead of omitting options throws `NullPointerException`.
+  A previously ignored `ttlSeconds` in client defaults now causes `build()` to throw `IllegalArgumentException`; [set TTL per `create()` or `upsert()`](../docs/guide.md#document-ttl-time-to-live). ([PR #168](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/168))
+- **Breaking:** Previously ignored CRUD/query timeouts are now passed to the native SDK, so requests can fail with `TIMEOUT`.
+  Leave both client and request timeouts unset to keep native defaults; zero and negative durations are rejected. ([PR #171](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/171))
 - Clarify that `MulticloudDbError.retryable()` is a hint, not a guarantee that a write is safe to replay.
   ([PR #166](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/166))
 - **Breaking:** Query API/SPI returns `OperationResponse<QueryPage>`; remove diagnostics from `QueryPage`.

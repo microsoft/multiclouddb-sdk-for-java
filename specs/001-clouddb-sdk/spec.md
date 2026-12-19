@@ -702,6 +702,11 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
 - **FR-008**: When an operation cannot be provided with the same behavior across providers, the SDK MUST clearly flag the difference in a provider-neutral way (documentation and/or structured metadata) before users rely on it.
 - **FR-009**: When a requested operation requires an unsupported capability, the SDK MUST fail fast with a structured, actionable error (not a silent no-op).
 - **FR-010**: Each operation MUST support caller-controlled timeout and cancellation.
+  For supported CRUD and query requests, pass the positive per-request timeout
+  or, if absent, the configured client timeout to the native SDK. If neither is
+  set, retain native defaults. The native SDK controls expiry and retries; there
+  is no portable whole-call deadline or write rollback guarantee. Caller
+  cancellation (#103) and Change Feed timeouts (T174) are separate.
 - **FR-011**: The SDK MUST expose retry behavior controls and MUST default to retrying only operations that are safe to retry.
 - **FR-012**: The SDK MUST expose diagnostic metadata for each operation (at minimum: provider identifier, operation name, duration, and a correlation/request identifier when available).
 - **FR-013**: The SDK MUST provide a standardized, provider-neutral error model that categorizes failures and includes a “retryable” signal. The signal describes whether another attempt may succeed for this failure; it is not determined solely by the category and does not guarantee safe replay of a write whose outcome is unknown.
@@ -787,6 +792,7 @@ The SDK enforces a strict no-code-escape-hatch policy to preserve portability:
 #### Document TTL and Write Metadata Requirements
 
 - **FR-056**: The SDK MUST support setting a time-to-live (TTL) duration (in seconds) on individual documents during create or upsert operations. When set, the provider MUST automatically remove the document after the specified duration.
+  Item TTL is explicit per write: building a client configuration with `ttlSeconds` in `defaultOptions` MUST fail with `IllegalArgumentException`. Omitting the request TTL MUST NOT add an SDK item TTL or disable the store's expiry policy.
 - **FR-057**: Row-level TTL MUST be a capability-gated feature. When TTL is set on a provider that does not support row-level TTL, the SDK MUST raise a clear error indicating the capability is unavailable.
 - **FR-058**: When reading a document, the SDK MUST return available document metadata — including approximate remaining TTL (when set) and last write timestamp — in a portable metadata envelope alongside the document payload.
 - **FR-059**: Document metadata retrieval MUST be optional and opt-in. Applications that do not request metadata MUST NOT incur additional overhead or behavioral changes.
