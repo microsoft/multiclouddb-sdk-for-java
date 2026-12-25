@@ -88,6 +88,8 @@ and this module adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- Spanner query diagnostics now report the number of rows returned on the page, excluding the lookahead row.
+  ([Issue #161](https://github.com/microsoft/multiclouddb-sdk-for-java/issues/161))
 - Report `INTERNAL` transport errors as `TRANSIENT_FAILURE` when Spanner marks them retryable.
   ([PR #166](https://github.com/microsoft/multiclouddb-sdk-for-java/pull/166))
 - When `FIELD_DATA` is missing/malformed (including JSON null), reads return all

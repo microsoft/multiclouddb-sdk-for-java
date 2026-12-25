@@ -830,7 +830,8 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
                     : null;
             logQueryDiagnostics(OperationNames.QUERY_WITH_TRANSLATION, address, items.size(), hasMore);
             return new OperationResponse<>(new QueryPage(items, continuationToken),
-                    OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.QUERY_WITH_TRANSLATION).build());
+                    OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.QUERY_WITH_TRANSLATION)
+                            .itemCount(items.size()).build());
         } catch (SpannerException e) {
             throw SpannerErrorMapper.map(e, OperationNames.QUERY_WITH_TRANSLATION);
         }
@@ -1054,7 +1055,8 @@ public class SpannerProviderClient implements MulticloudDbProviderClient {
                 : null;
         logQueryDiagnostics(OperationNames.QUERY, null, items.size(), hasMore);
         return new OperationResponse<>(new QueryPage(items, continuationToken),
-                OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.QUERY).build());
+                OperationDiagnostics.builder(ProviderId.SPANNER, OperationNames.QUERY)
+                        .itemCount(items.size()).build());
     }
 
     /**
